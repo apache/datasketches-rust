@@ -6,7 +6,7 @@ All significant changes to this project will be documented in this file.
 
 ### New features
 
-* Add `QuantilesSketch` behind the `quantiles` feature for Classic Quantiles over ordered items, with merging across precisions, exact extrema, and rank, quantile, CDF, and PMF queries.
+* Add Classic Quantiles (`QuantilesSketch`, `quantiles` feature) for ordered items, with exact extrema, merging across precisions, and compact interchange with DataSketches Java and C++.
 
 ### Performance improvements
 
