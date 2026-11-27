@@ -4,6 +4,10 @@ All significant changes to this project will be documented in this file.
 
 ## Unreleased
 
+### New features
+
+* Add `QuantilesSketch` behind the `quantiles` feature for Classic Quantiles over ordered items, with merging across precisions, exact extrema, and rank, quantile, CDF, and PMF queries.
+
 ### Performance improvements
 
 * Speed up large weighted updates to populated KLL sketches and reduce temporary allocations.
