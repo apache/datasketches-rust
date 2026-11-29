@@ -478,7 +478,6 @@ fn deserialize_native<W: DdSketchWeight>(bytes: &[u8]) -> Result<DdSketch<W>, Er
         !neg_weight.is_zero(),
         !zero_weight.is_zero(),
         !pos_weight.is_zero(),
-        false,
     )?;
 
     let trailing = cursor.remaining().len();
@@ -509,7 +508,6 @@ fn validate_summary_against_stores<W: DdSketchWeight>(
     neg_non_empty: bool,
     zero_non_empty: bool,
     pos_non_empty: bool,
-    allow_underflowed_stores: bool,
 ) -> Result<(), Error> {
     let SummaryState::Active { min, max, sum } = summary else {
         return Ok(());
@@ -524,10 +522,11 @@ fn validate_summary_against_stores<W: DdSketchWeight>(
             "DDSketch exact_max ({max}) must be positive when positive store is non-empty"
         )));
     }
-    // In `varfloat64` compatibility images with `f64` weights, positive weights `<= 2^-53` round to
-    // `0.0` while exact summary extrema remain finite. Only enforce empty-sign bound exclusion
-    // when weights cannot underflow to zero on the wire.
-    if !allow_underflowed_stores {
+    // For `f64` weights, `varfloat64` compatibility encoding rounds positive weights `<= 2^-53` to
+    // `0.0` while preserving exact summary extrema, so a valid decoded sketch (and any native image
+    // serialized from it) can have an empty sign store with bounds extending into that sign. Only
+    // enforce empty-sign bound exclusion when weights cannot underflow to zero.
+    if !W::ALLOWS_UNDERFLOW {
         if !neg_non_empty && !zero_non_empty && min <= 0.0 {
             return Err(Error::deserial(format!(
                 "DDSketch exact_min ({min}) must be positive when only positive store is non-empty"
@@ -543,13 +542,13 @@ fn validate_summary_against_stores<W: DdSketchWeight>(
         let sum_consistent = if min == 0.0 && max == 0.0 {
             sum == 0.0
         } else if min >= 0.0 {
-            if W::ALLOWS_SUBUNIT_SUM_UNDERFLOW {
+            if W::ALLOWS_UNDERFLOW {
                 sum >= 0.0
             } else {
                 sum > 0.0
             }
         } else if max <= 0.0 {
-            if W::ALLOWS_SUBUNIT_SUM_UNDERFLOW {
+            if W::ALLOWS_UNDERFLOW {
                 sum <= 0.0
             } else {
                 sum < 0.0
@@ -645,7 +644,7 @@ fn choose_native_bin_encoding<W: DdSketchWeight>(store: &Store<W>) -> (NativeBin
             + uvarint64_size(num_bins)
             + varint64_size(i64::from(min_index))
             + sparse_counts_bytes
-            + num_zero_bins * W::NATIVE_ZERO_BYTES;
+            + num_zero_bins * W::NATIVE_MIN_BYTES;
         if contiguous.len() > MAX_SPARSE_ENCODED_DENSE_SPAN || dense_bytes <= best_sparse_bytes {
             return (
                 NativeBinChoice::ContiguousCounts {
@@ -1262,7 +1261,6 @@ fn scan_datadog_stream<W: DdSketchWeight>(
             neg_range.bounds.is_some(),
             !zero_weight.is_zero(),
             pos_range.bounds.is_some(),
-            W::COMPAT_WEIGHTS_CAN_UNDERFLOW,
         )?;
         active
     };

@@ -108,7 +108,13 @@ enum CollapseMode {
 }
 
 #[derive(Debug, Clone)]
-pub enum Store<W> {
+pub struct Store<W> {
+    count: W,
+    inner: StoreInner<W>,
+}
+
+#[derive(Debug, Clone)]
+enum StoreInner<W> {
     Dense(DenseStore<W>),
     Sparse(SparseStore<W>),
 }
@@ -116,15 +122,19 @@ pub enum Store<W> {
 impl<W: DdSketchWeight> Store<W> {
     pub fn new(kind: StoreKind) -> Result<Self, Error> {
         validate_store_kind(kind)?;
-        Ok(match kind {
+        let inner = match kind {
             StoreKind::CollapsingLowestDense { max_num_bins } => {
-                Self::Dense(DenseStore::new(CollapseMode::Lowest(max_num_bins)))
+                StoreInner::Dense(DenseStore::new(CollapseMode::Lowest(max_num_bins)))
             }
             StoreKind::CollapsingHighestDense { max_num_bins } => {
-                Self::Dense(DenseStore::new(CollapseMode::Highest(max_num_bins)))
+                StoreInner::Dense(DenseStore::new(CollapseMode::Highest(max_num_bins)))
             }
-            StoreKind::UnboundedDense => Self::Dense(DenseStore::new(CollapseMode::None)),
-            StoreKind::Sparse => Self::Sparse(SparseStore::new()),
+            StoreKind::UnboundedDense => StoreInner::Dense(DenseStore::new(CollapseMode::None)),
+            StoreKind::Sparse => StoreInner::Sparse(SparseStore::new()),
+        };
+        Ok(Self {
+            count: W::ZERO,
+            inner,
         })
     }
 
@@ -133,7 +143,7 @@ impl<W: DdSketchWeight> Store<W> {
     /// [`add_in_bounds`](Self::add_in_bounds).
     pub fn with_wire_bounds(kind: StoreKind, bounds: Option<(i32, i32)>) -> Result<Self, Error> {
         let mut store = Self::new(kind)?;
-        if let (Self::Dense(dense), Some((wire_min, wire_max))) = (&mut store, bounds) {
+        if let (StoreInner::Dense(dense), Some((wire_min, wire_max))) = (&mut store.inner, bounds) {
             dense.init_for_wire_bounds(wire_min, wire_max);
         }
         Ok(store)
@@ -141,8 +151,8 @@ impl<W: DdSketchWeight> Store<W> {
 
     #[inline]
     pub const fn kind(&self) -> StoreKind {
-        match self {
-            Self::Dense(dense) => match dense.mode {
+        match &self.inner {
+            StoreInner::Dense(dense) => match dense.mode {
                 CollapseMode::None => StoreKind::UnboundedDense,
                 CollapseMode::Lowest(max_num_bins) => {
                     StoreKind::CollapsingLowestDense { max_num_bins }
@@ -151,47 +161,41 @@ impl<W: DdSketchWeight> Store<W> {
                     StoreKind::CollapsingHighestDense { max_num_bins }
                 }
             },
-            Self::Sparse(_) => StoreKind::Sparse,
+            StoreInner::Sparse(_) => StoreKind::Sparse,
         }
     }
 
     #[inline]
     pub fn is_empty(&self) -> bool {
-        match self {
-            Self::Dense(dense) => dense.occupied == 0,
-            Self::Sparse(sparse) => sparse.bins.is_empty(),
-        }
+        self.count.is_zero()
     }
 
     #[inline]
     pub const fn total_weight(&self) -> W {
-        match self {
-            Self::Dense(dense) => dense.count,
-            Self::Sparse(sparse) => sparse.count,
-        }
+        self.count
     }
 
     #[inline]
     pub fn num_occupied(&self) -> usize {
-        match self {
-            Self::Dense(dense) => dense.occupied,
-            Self::Sparse(sparse) => sparse.bins.len(),
+        match &self.inner {
+            StoreInner::Dense(dense) => dense.occupied,
+            StoreInner::Sparse(sparse) => sparse.bins.len(),
         }
     }
 
     #[inline]
     pub fn min_index(&self) -> Option<i32> {
-        match self {
-            Self::Dense(dense) => dense.min_index(),
-            Self::Sparse(sparse) => sparse.min_index(),
+        match &self.inner {
+            StoreInner::Dense(dense) => dense.min_index(),
+            StoreInner::Sparse(sparse) => sparse.min_index(),
         }
     }
 
     #[inline]
     pub fn max_index(&self) -> Option<i32> {
-        match self {
-            Self::Dense(dense) => dense.max_index(),
-            Self::Sparse(sparse) => sparse.max_index(),
+        match &self.inner {
+            StoreInner::Dense(dense) => dense.max_index(),
+            StoreInner::Sparse(sparse) => sparse.max_index(),
         }
     }
 
@@ -199,7 +203,7 @@ impl<W: DdSketchWeight> Store<W> {
         if other.is_empty() {
             return Ok(());
         }
-        if let Self::Dense(dst) = self {
+        if let StoreInner::Dense(dst) = &self.inner {
             if matches!(dst.mode, CollapseMode::None) {
                 let other_min = other.min_index().expect("non-empty store has min_index");
                 let other_max = other.max_index().expect("non-empty store has max_index");
@@ -224,10 +228,18 @@ impl<W: DdSketchWeight> Store<W> {
         if weight.is_zero() {
             return;
         }
-        match self {
-            Self::Dense(dense) => dense.add(index, weight),
-            Self::Sparse(sparse) => sparse.add(index, weight),
+        let next_count = self.count.add_bounded(weight);
+        self.add_with_next_count(index, weight, next_count);
+    }
+
+    #[inline]
+    pub fn add_with_next_count(&mut self, index: i32, weight: W, next_count: W) {
+        debug_assert!(!weight.is_zero());
+        match &mut self.inner {
+            StoreInner::Dense(dense) => dense.add(index, weight, self.count),
+            StoreInner::Sparse(sparse) => sparse.add(index, weight),
         }
+        self.count = next_count;
     }
 
     /// Adds `weight` at `index` into a store initialized via
@@ -237,41 +249,41 @@ impl<W: DdSketchWeight> Store<W> {
         if weight.is_zero() {
             return;
         }
-        match self {
-            Self::Dense(dense) => dense.add_in_bounds(index, weight),
-            Self::Sparse(sparse) => sparse.add(index, weight),
+        match &mut self.inner {
+            StoreInner::Dense(dense) => dense.add_in_bounds(index, weight),
+            StoreInner::Sparse(sparse) => sparse.add(index, weight),
         }
+        self.count = self.count.add_bounded(weight);
     }
 
     pub fn merge_from(&mut self, other: &Self) {
         if other.is_empty() {
             return;
         }
-        match (self, other) {
-            (Self::Dense(dst), Self::Dense(src)) => dst.merge_dense(src),
-            (Self::Dense(dst), Self::Sparse(src)) => dst.merge_sparse(src),
-            (Self::Sparse(dst), src) => {
-                let next_count = dst.count.add_unchecked(src.total_weight());
-                for (index, weight) in src.iter_asc() {
+        match (&mut self.inner, &other.inner) {
+            (StoreInner::Dense(dst), StoreInner::Dense(src)) => dst.merge_dense(src, self.count),
+            (StoreInner::Dense(dst), StoreInner::Sparse(src)) => dst.merge_sparse(src, self.count),
+            (StoreInner::Sparse(dst), _) => {
+                for (index, weight) in other.iter_asc() {
                     let entry = dst.bins.entry(index).or_insert(W::ZERO);
-                    *entry = entry.add_capped(weight, next_count);
+                    *entry = entry.add_bounded(weight);
                 }
-                dst.count = next_count;
             }
         }
+        self.count = self.count.add_bounded(other.count);
     }
 
     pub fn key_at_rank_asc(&self, rank: W) -> i32 {
-        match self {
-            Self::Dense(dense) => dense.key_at_rank_asc(rank),
-            Self::Sparse(sparse) => sparse.key_at_rank_asc(rank),
+        match &self.inner {
+            StoreInner::Dense(dense) => dense.key_at_rank_asc(rank),
+            StoreInner::Sparse(sparse) => sparse.key_at_rank_asc(rank),
         }
     }
 
     pub fn key_at_rank_desc(&self, rank: W) -> i32 {
-        match self {
-            Self::Dense(dense) => dense.key_at_rank_desc(rank),
-            Self::Sparse(sparse) => sparse.key_at_rank_desc(rank),
+        match &self.inner {
+            StoreInner::Dense(dense) => dense.key_at_rank_desc(rank),
+            StoreInner::Sparse(sparse) => sparse.key_at_rank_desc(rank),
         }
     }
 
@@ -286,8 +298,8 @@ impl<W: DdSketchWeight> Store<W> {
         if ranks.peek().is_none() {
             return;
         }
-        match self {
-            Self::Dense(dense) => {
+        match &self.inner {
+            StoreInner::Dense(dense) => {
                 let start = dense.pos(dense.min_index);
                 let end = dense.pos(dense.max_index);
                 let slice = &dense.bins[start..=end];
@@ -296,13 +308,13 @@ impl<W: DdSketchWeight> Store<W> {
                 for (target, pos) in ranks {
                     while offset + 1 < slice.len() && target >= cumul_end {
                         offset += 1;
-                        cumul_end = cumul_end.add_unchecked(slice[offset]);
+                        cumul_end = cumul_end.add_bounded(slice[offset]);
                     }
                     let idx = (i64::from(dense.min_index) + (offset as i64)) as i32;
                     emit(pos, idx);
                 }
             }
-            Self::Sparse(sparse) => {
+            StoreInner::Sparse(sparse) => {
                 let mut iter = sparse.bins.iter();
                 let (&first_idx, &first_w) = iter.next().expect("non-empty sparse store");
                 let mut cur_idx = first_idx;
@@ -313,7 +325,7 @@ impl<W: DdSketchWeight> Store<W> {
                             break;
                         };
                         cur_idx = idx;
-                        cumul_end = cumul_end.add_unchecked(w);
+                        cumul_end = cumul_end.add_bounded(w);
                     }
                     emit(pos, cur_idx);
                 }
@@ -332,8 +344,8 @@ impl<W: DdSketchWeight> Store<W> {
         if ranks.peek().is_none() {
             return;
         }
-        match self {
-            Self::Dense(dense) => {
+        match &self.inner {
+            StoreInner::Dense(dense) => {
                 let start = dense.pos(dense.min_index);
                 let end = dense.pos(dense.max_index);
                 let slice = &dense.bins[start..=end];
@@ -342,13 +354,13 @@ impl<W: DdSketchWeight> Store<W> {
                 for (target, pos) in ranks {
                     while offset > 0 && target >= cumul_end {
                         offset -= 1;
-                        cumul_end = cumul_end.add_unchecked(slice[offset]);
+                        cumul_end = cumul_end.add_bounded(slice[offset]);
                     }
                     let idx = (i64::from(dense.min_index) + (offset as i64)) as i32;
                     emit(pos, idx);
                 }
             }
-            Self::Sparse(sparse) => {
+            StoreInner::Sparse(sparse) => {
                 let mut iter = sparse.bins.iter().rev();
                 let (&first_idx, &first_w) = iter.next().expect("non-empty sparse store");
                 let mut cur_idx = first_idx;
@@ -359,7 +371,7 @@ impl<W: DdSketchWeight> Store<W> {
                             break;
                         };
                         cur_idx = idx;
-                        cumul_end = cumul_end.add_unchecked(w);
+                        cumul_end = cumul_end.add_bounded(w);
                     }
                     emit(pos, cur_idx);
                 }
@@ -368,16 +380,17 @@ impl<W: DdSketchWeight> Store<W> {
     }
 
     pub fn reset(&mut self) {
-        match self {
-            Self::Dense(dense) => dense.reset(),
-            Self::Sparse(sparse) => sparse.reset(),
+        match &mut self.inner {
+            StoreInner::Dense(dense) => dense.reset(),
+            StoreInner::Sparse(sparse) => sparse.reset(),
         }
+        self.count = W::ZERO;
     }
 
     pub fn estimated_size(&self) -> usize {
-        match self {
-            Self::Dense(dense) => dense.bins.capacity().saturating_mul(size_of::<W>()),
-            Self::Sparse(sparse) => sparse
+        match &self.inner {
+            StoreInner::Dense(dense) => dense.bins.capacity().saturating_mul(size_of::<W>()),
+            StoreInner::Sparse(sparse) => sparse
                 .bins
                 .len()
                 .saturating_mul(size_of::<i32>() + size_of::<W>() + 16),
@@ -386,31 +399,31 @@ impl<W: DdSketchWeight> Store<W> {
 
     #[inline]
     pub fn iter_asc(&self) -> StoreIter<'_, W> {
-        match self {
-            Self::Dense(dense) => StoreIter::Dense(dense.iter_asc()),
-            Self::Sparse(sparse) => StoreIter::Sparse(sparse.bins.iter()),
+        match &self.inner {
+            StoreInner::Dense(dense) => StoreIter::Dense(dense.iter_asc()),
+            StoreInner::Sparse(sparse) => StoreIter::Sparse(sparse.bins.iter()),
         }
     }
 
     #[inline]
     pub fn dense_contiguous_slice(&self) -> Option<(i32, &[W])> {
-        match self {
-            Self::Dense(dense) => dense.active_slice(),
-            Self::Sparse(_) => None,
+        match &self.inner {
+            StoreInner::Dense(dense) => dense.active_slice(),
+            StoreInner::Sparse(_) => None,
         }
     }
 
     #[inline]
     pub const fn is_collapsed(&self) -> bool {
-        match self {
-            Self::Dense(dense) => dense.is_collapsed,
-            Self::Sparse(_) => false,
+        match &self.inner {
+            StoreInner::Dense(dense) => dense.is_collapsed,
+            StoreInner::Sparse(_) => false,
         }
     }
 
     #[inline]
     pub fn set_collapsed(&mut self, collapsed: bool) {
-        if let Self::Dense(dense) = self {
+        if let StoreInner::Dense(dense) = &mut self.inner {
             if let CollapseMode::Lowest(max_bins) | CollapseMode::Highest(max_bins) = dense.mode {
                 debug_assert!(
                     !collapsed
@@ -440,8 +453,8 @@ impl<W: DdSketchWeight> Store<W> {
             return Ok((W::ZERO, None));
         }
         let last_index = (i64::from(first_index) + (num_bins as i64) - 1) as i32;
-        match self {
-            Self::Dense(dense) => {
+        let (sum, wire_bounds) = match &mut self.inner {
+            StoreInner::Dense(dense) => {
                 let cap = dense.exact_len(num_bins as u64);
                 debug_assert!(dense.occupied == 0 && num_bins <= cap);
                 dense.grow_bins(cap);
@@ -473,12 +486,11 @@ impl<W: DdSketchWeight> Store<W> {
                     dense.min_index = lo;
                     dense.max_index = hi;
                     dense.occupied = occupied;
-                    dense.count = sum;
                     (lo, hi)
                 });
-                Ok((sum, wire_bounds))
+                (sum, wire_bounds)
             }
-            Self::Sparse(sparse) => {
+            StoreInner::Sparse(sparse) => {
                 let mut sum = W::ZERO;
                 let mut first_nz: Option<usize> = None;
                 let mut last_nz = 0_usize;
@@ -502,16 +514,17 @@ impl<W: DdSketchWeight> Store<W> {
                         (i64::from(first_index) + (last_nz as i64)) as i32,
                     )
                 });
-                Ok((sum, wire_bounds))
+                (sum, wire_bounds)
             }
-        }
+        };
+        self.count = sum;
+        Ok((sum, wire_bounds))
     }
 }
 
 #[derive(Debug, Clone)]
-pub struct DenseStore<W> {
+struct DenseStore<W> {
     bins: Vec<W>,
-    count: W,
     occupied: usize,
     offset: i32,
     min_index: i32,
@@ -524,7 +537,6 @@ impl<W: DdSketchWeight> DenseStore<W> {
     const fn new(mode: CollapseMode) -> Self {
         Self {
             bins: Vec::new(),
-            count: W::ZERO,
             occupied: 0,
             offset: 0,
             min_index: 0,
@@ -572,22 +584,21 @@ impl<W: DdSketchWeight> DenseStore<W> {
         if self.bins[pos].is_zero() {
             self.occupied += 1;
         }
-        self.bins[pos] = self.bins[pos].add_unchecked(weight);
-        self.count = self.count.add_unchecked(weight);
+        self.bins[pos] = self.bins[pos].add_bounded(weight);
     }
 
     #[inline]
-    fn add(&mut self, index: i32, weight: W) {
+    fn add(&mut self, index: i32, weight: W, current_count: W) {
         if self.occupied > 0 && index >= self.min_index && index <= self.max_index {
             let pos = self.pos(index);
             self.record_at(pos, weight);
             return;
         }
-        self.add_cold(index, weight);
+        self.add_cold(index, weight, current_count);
     }
 
     #[cold]
-    fn add_cold(&mut self, index: i32, weight: W) {
+    fn add_cold(&mut self, index: i32, weight: W, current_count: W) {
         if self.occupied == 0 {
             let len = self.desired_len(1);
             self.grow_bins(len);
@@ -605,7 +616,7 @@ impl<W: DdSketchWeight> DenseStore<W> {
                 self.record_at(0, weight);
                 return;
             }
-            self.extend_range(index, self.max_index);
+            self.extend_range(index, self.max_index, current_count);
             if matches!(self.mode, CollapseMode::Lowest(_)) && self.is_collapsed {
                 self.record_at(0, weight);
                 return;
@@ -616,7 +627,7 @@ impl<W: DdSketchWeight> DenseStore<W> {
                 self.record_at(last, weight);
                 return;
             }
-            self.extend_range(self.min_index, index);
+            self.extend_range(self.min_index, index, current_count);
             if matches!(self.mode, CollapseMode::Highest(_)) && self.is_collapsed {
                 let last = self.bins.len() - 1;
                 self.record_at(last, weight);
@@ -688,15 +699,6 @@ impl<W: DdSketchWeight> DenseStore<W> {
         self.record_at(pos, weight);
     }
 
-    #[inline]
-    fn add_bin_in_bounds_capped(&mut self, index: i32, weight: W, cap: W) {
-        let pos = self.in_bounds_pos(index);
-        if self.bins[pos].is_zero() {
-            self.occupied += 1;
-        }
-        self.bins[pos] = self.bins[pos].add_capped(weight, cap);
-    }
-
     fn grow_bins(&mut self, target_len: usize) {
         if target_len > self.bins.len() {
             let additional = target_len - self.bins.len();
@@ -739,7 +741,7 @@ impl<W: DdSketchWeight> DenseStore<W> {
         }
     }
 
-    fn extend_range(&mut self, req_min: i32, req_max: i32) {
+    fn extend_range(&mut self, req_min: i32, req_max: i32, current_count: W) {
         debug_assert!(self.occupied > 0);
         let new_min = self.min_index.min(req_min);
         let new_max = self.max_index.max(req_max);
@@ -771,7 +773,7 @@ impl<W: DdSketchWeight> DenseStore<W> {
 
                 if collapsed_min >= self.max_index {
                     self.bins[old_start..=old_end].fill(W::ZERO);
-                    self.bins[0] = self.count;
+                    self.bins[0] = current_count;
                     self.occupied = 1;
                     self.offset = collapsed_min;
                     self.min_index = collapsed_min;
@@ -785,7 +787,7 @@ impl<W: DdSketchWeight> DenseStore<W> {
                     let mut collapsed_weight = W::ZERO;
                     for slot in &mut self.bins[old_start..collapse_end] {
                         if !slot.is_zero() {
-                            collapsed_weight = collapsed_weight.add_capped(*slot, self.count);
+                            collapsed_weight = collapsed_weight.add_bounded(*slot);
                             *slot = W::ZERO;
                             self.occupied -= 1;
                         }
@@ -795,7 +797,7 @@ impl<W: DdSketchWeight> DenseStore<W> {
                             self.occupied += 1;
                         }
                         self.bins[collapse_end] =
-                            self.bins[collapse_end].add_capped(collapsed_weight, self.count);
+                            self.bins[collapse_end].add_bounded(collapsed_weight);
                     }
                     collapsed_min
                 } else {
@@ -815,7 +817,7 @@ impl<W: DdSketchWeight> DenseStore<W> {
 
                 if collapsed_max <= self.min_index {
                     self.bins[old_start..=old_end].fill(W::ZERO);
-                    self.bins[max_bins - 1] = self.count;
+                    self.bins[max_bins - 1] = current_count;
                     self.occupied = 1;
                     self.offset = new_min;
                     self.min_index = new_min;
@@ -829,7 +831,7 @@ impl<W: DdSketchWeight> DenseStore<W> {
                     let mut collapsed_weight = W::ZERO;
                     for slot in &mut self.bins[(collapse_pos + 1)..=old_end] {
                         if !slot.is_zero() {
-                            collapsed_weight = collapsed_weight.add_capped(*slot, self.count);
+                            collapsed_weight = collapsed_weight.add_bounded(*slot);
                             *slot = W::ZERO;
                             self.occupied -= 1;
                         }
@@ -839,7 +841,7 @@ impl<W: DdSketchWeight> DenseStore<W> {
                             self.occupied += 1;
                         }
                         self.bins[collapse_pos] =
-                            self.bins[collapse_pos].add_capped(collapsed_weight, self.count);
+                            self.bins[collapse_pos].add_bounded(collapsed_weight);
                     }
                     collapsed_max
                 } else {
@@ -879,7 +881,7 @@ impl<W: DdSketchWeight> DenseStore<W> {
         self.offset = new_offset;
     }
 
-    fn merge_dense(&mut self, other: &Self) {
+    fn merge_dense(&mut self, other: &Self, current_count: W) {
         debug_assert!(other.occupied > 0);
         if self.occupied == 0 {
             let src_start = other.pos(other.min_index);
@@ -896,7 +898,6 @@ impl<W: DdSketchWeight> DenseStore<W> {
                 self.offset = offset;
                 self.min_index = other.min_index;
                 self.max_index = other.max_index;
-                self.count = other.count;
                 self.occupied = other.occupied;
                 self.is_collapsed = other.mode == self.mode && other.is_collapsed;
                 return;
@@ -906,10 +907,9 @@ impl<W: DdSketchWeight> DenseStore<W> {
             for (i, &w) in src_slice.iter().enumerate() {
                 if !w.is_zero() {
                     let idx = (i64::from(other.min_index) + (i as i64)) as i32;
-                    self.add_bin_in_bounds_capped(idx, w, other.count);
+                    self.add_in_bounds(idx, w);
                 }
             }
-            self.count = other.count;
             return;
         }
 
@@ -920,7 +920,7 @@ impl<W: DdSketchWeight> DenseStore<W> {
                 CollapseMode::None => false,
             };
             if !skip_extend {
-                self.extend_range(other.min_index, other.max_index);
+                self.extend_range(other.min_index, other.max_index, current_count);
             }
         }
 
@@ -928,7 +928,6 @@ impl<W: DdSketchWeight> DenseStore<W> {
             return;
         };
 
-        let next_count = self.count.add_unchecked(other.count);
         // Fast contiguous overlap path when the entire source span lies within `[min_index,
         // max_index]`.
         if other_min >= self.min_index && other.max_index <= self.max_index {
@@ -940,7 +939,7 @@ impl<W: DdSketchWeight> DenseStore<W> {
                     if dst.is_zero() {
                         newly_occupied += 1;
                     }
-                    *dst = dst.add_capped(w, next_count);
+                    *dst = dst.add_bounded(w);
                 }
             }
             self.occupied += newly_occupied;
@@ -948,26 +947,24 @@ impl<W: DdSketchWeight> DenseStore<W> {
             for (i, &w) in src_slice.iter().enumerate() {
                 if !w.is_zero() {
                     let idx = (i64::from(other_min) + (i as i64)) as i32;
-                    self.add_bin_in_bounds_capped(idx, w, next_count);
+                    self.add_in_bounds(idx, w);
                 }
             }
         }
-        self.count = next_count;
         if other.mode == self.mode && other.is_collapsed {
             self.is_collapsed = true;
         }
     }
 
-    fn merge_sparse(&mut self, src: &SparseStore<W>) {
+    fn merge_sparse(&mut self, src: &SparseStore<W>, current_count: W) {
         debug_assert!(!src.bins.is_empty());
         let src_min = src.min_index().expect("non-empty sparse store");
         let src_max = src.max_index().expect("non-empty sparse store");
         if self.occupied == 0 {
             self.init_for_wire_bounds(src_min, src_max);
             for (&idx, &w) in &src.bins {
-                self.add_bin_in_bounds_capped(idx, w, src.count);
+                self.add_in_bounds(idx, w);
             }
-            self.count = src.count;
             return;
         }
 
@@ -978,23 +975,30 @@ impl<W: DdSketchWeight> DenseStore<W> {
                 CollapseMode::None => false,
             };
             if !skip_extend {
-                self.extend_range(src_min, src_max);
+                self.extend_range(src_min, src_max, current_count);
             }
         }
-        let next_count = self.count.add_unchecked(src.count);
         for (&idx, &w) in &src.bins {
-            self.add_bin_in_bounds_capped(idx, w, next_count);
+            self.add_in_bounds(idx, w);
         }
-        self.count = next_count;
     }
 
-    fn key_at_rank_asc(&self, rank: W) -> i32 {
+    fn key_at_rank_asc(&self, mut rank: W) -> i32 {
         debug_assert!(self.occupied > 0);
         let start = self.pos(self.min_index);
         let end = self.pos(self.max_index);
+        if !W::ALLOWS_UNDERFLOW {
+            for (i, &w) in self.bins[start..=end].iter().enumerate() {
+                if rank < w {
+                    return (i64::from(self.min_index) + (i as i64)) as i32;
+                }
+                rank = rank.saturating_sub(w);
+            }
+            return self.max_index;
+        }
         let mut cumul = W::ZERO;
         for (i, &w) in self.bins[start..=end].iter().enumerate() {
-            cumul = cumul.add_unchecked(w);
+            cumul = cumul.add_bounded(w);
             if rank < cumul {
                 return (i64::from(self.min_index) + (i as i64)) as i32;
             }
@@ -1002,13 +1006,22 @@ impl<W: DdSketchWeight> DenseStore<W> {
         self.max_index
     }
 
-    fn key_at_rank_desc(&self, rank: W) -> i32 {
+    fn key_at_rank_desc(&self, mut rank: W) -> i32 {
         debug_assert!(self.occupied > 0);
         let start = self.pos(self.min_index);
         let end = self.pos(self.max_index);
+        if !W::ALLOWS_UNDERFLOW {
+            for (i, &w) in self.bins[start..=end].iter().enumerate().rev() {
+                if rank < w {
+                    return (i64::from(self.min_index) + (i as i64)) as i32;
+                }
+                rank = rank.saturating_sub(w);
+            }
+            return self.min_index;
+        }
         let mut cumul = W::ZERO;
         for (i, &w) in self.bins[start..=end].iter().enumerate().rev() {
-            cumul = cumul.add_unchecked(w);
+            cumul = cumul.add_bounded(w);
             if rank < cumul {
                 return (i64::from(self.min_index) + (i as i64)) as i32;
             }
@@ -1022,7 +1035,6 @@ impl<W: DdSketchWeight> DenseStore<W> {
             let end = self.pos(self.max_index);
             self.bins[start..=end].fill(W::ZERO);
         }
-        self.count = W::ZERO;
         self.occupied = 0;
         self.offset = 0;
         self.min_index = 0;
@@ -1046,16 +1058,14 @@ impl<W: DdSketchWeight> DenseStore<W> {
 }
 
 #[derive(Debug, Clone)]
-pub struct SparseStore<W> {
+struct SparseStore<W> {
     bins: BTreeMap<i32, W>,
-    count: W,
 }
 
 impl<W: DdSketchWeight> SparseStore<W> {
     const fn new() -> Self {
         Self {
             bins: BTreeMap::new(),
-            count: W::ZERO,
         }
     }
 
@@ -1069,18 +1079,17 @@ impl<W: DdSketchWeight> SparseStore<W> {
         self.bins.last_key_value().map(|(&idx, _)| idx)
     }
 
-    #[inline]
+    #[inline(never)]
     fn add(&mut self, index: i32, weight: W) {
         let entry = self.bins.entry(index).or_insert(W::ZERO);
-        *entry = entry.add_unchecked(weight);
-        self.count = self.count.add_unchecked(weight);
+        *entry = entry.add_bounded(weight);
     }
 
     fn key_at_rank_asc(&self, rank: W) -> i32 {
         debug_assert!(!self.bins.is_empty());
         let mut cumul = W::ZERO;
         for (&idx, &w) in &self.bins {
-            cumul = cumul.add_unchecked(w);
+            cumul = cumul.add_bounded(w);
             if rank < cumul {
                 return idx;
             }
@@ -1096,7 +1105,7 @@ impl<W: DdSketchWeight> SparseStore<W> {
         debug_assert!(!self.bins.is_empty());
         let mut cumul = W::ZERO;
         for (&idx, &w) in self.bins.iter().rev() {
-            cumul = cumul.add_unchecked(w);
+            cumul = cumul.add_bounded(w);
             if rank < cumul {
                 return idx;
             }
@@ -1110,7 +1119,6 @@ impl<W: DdSketchWeight> SparseStore<W> {
 
     fn reset(&mut self) {
         self.bins.clear();
-        self.count = W::ZERO;
     }
 }
 

@@ -55,22 +55,20 @@ mod private {
         const TYPE_NAME: &'static str;
         const NATIVE_CONFIG_FLAG: u32;
         const NATIVE_MIN_BYTES: usize;
-        const NATIVE_ZERO_BYTES: usize;
-        const ALLOWS_SUBUNIT_SUM_UNDERFLOW: bool;
-        const COMPAT_WEIGHTS_CAN_UNDERFLOW: bool;
+        const ALLOWS_UNDERFLOW: bool;
 
         fn is_zero(self) -> bool;
         fn is_one(self) -> bool;
         fn validate_update_weight(self) -> Self;
         fn checked_add(self, rhs: Self) -> Option<Self>;
-        fn add_unchecked(self, rhs: Self) -> Self;
-        /// Adds `rhs` to `self`, capping at `cap` if floating-point rounding overflows `f64::MAX`.
+        /// Adds `rhs` to `self` after entry-point [`checked_add`](Self::checked_add) has ruled out
+        /// total-weight overflow.
         ///
-        /// For `u64`, addition is exact and associative so any bin sum bounded by `cap` cannot
-        /// overflow. For `f64`, collapsing or merging bins near `f64::MAX` can round past
-        /// `f64::MAX` even when the store's `count` (`cap`) remained finite.
-        fn add_capped(self, rhs: Self, cap: Self) -> Self;
-        fn sub_saturating(self, rhs: Self) -> Self;
+        /// For `u64`, addition is exact and associative so `self + rhs` cannot overflow. For `f64`,
+        /// reordered bin summation during collapse or merge near `f64::MAX` can still round past
+        /// `f64::MAX`, so the result is clamped to `f64::MAX` to keep every stored weight finite.
+        fn add_bounded(self, rhs: Self) -> Self;
+        fn saturating_sub(self, rhs: Self) -> Self;
         fn to_f64(self) -> f64;
         fn total_cmp(self, rhs: Self) -> Ordering;
         fn target_rank(rank: f64, total: Self) -> Self;
@@ -101,9 +99,7 @@ impl private::DdSketchWeight for u64 {
     const TYPE_NAME: &'static str = "u64";
     const NATIVE_CONFIG_FLAG: u32 = 0;
     const NATIVE_MIN_BYTES: usize = 1;
-    const NATIVE_ZERO_BYTES: usize = 1;
-    const ALLOWS_SUBUNIT_SUM_UNDERFLOW: bool = false;
-    const COMPAT_WEIGHTS_CAN_UNDERFLOW: bool = false;
+    const ALLOWS_UNDERFLOW: bool = false;
 
     #[inline]
     fn is_zero(self) -> bool {
@@ -126,17 +122,12 @@ impl private::DdSketchWeight for u64 {
     }
 
     #[inline]
-    fn add_unchecked(self, rhs: Self) -> Self {
+    fn add_bounded(self, rhs: Self) -> Self {
         self + rhs
     }
 
     #[inline]
-    fn add_capped(self, rhs: Self, _cap: Self) -> Self {
-        self + rhs
-    }
-
-    #[inline]
-    fn sub_saturating(self, rhs: Self) -> Self {
+    fn saturating_sub(self, rhs: Self) -> Self {
         self.saturating_sub(rhs)
     }
 
@@ -228,9 +219,7 @@ impl private::DdSketchWeight for f64 {
     const TYPE_NAME: &'static str = "f64";
     const NATIVE_CONFIG_FLAG: u32 = CONFIG_FLOAT_WEIGHTS;
     const NATIVE_MIN_BYTES: usize = size_of::<f64>();
-    const NATIVE_ZERO_BYTES: usize = size_of::<f64>();
-    const ALLOWS_SUBUNIT_SUM_UNDERFLOW: bool = true;
-    const COMPAT_WEIGHTS_CAN_UNDERFLOW: bool = true;
+    const ALLOWS_UNDERFLOW: bool = true;
 
     #[inline]
     fn is_zero(self) -> bool {
@@ -258,18 +247,12 @@ impl private::DdSketchWeight for f64 {
     }
 
     #[inline]
-    fn add_unchecked(self, rhs: Self) -> Self {
-        self + rhs
+    fn add_bounded(self, rhs: Self) -> Self {
+        (self + rhs).min(f64::MAX)
     }
 
     #[inline]
-    fn add_capped(self, rhs: Self, cap: Self) -> Self {
-        let sum = self + rhs;
-        if sum.is_finite() { sum } else { cap }
-    }
-
-    #[inline]
-    fn sub_saturating(self, rhs: Self) -> Self {
+    fn saturating_sub(self, rhs: Self) -> Self {
         (self - rhs).max(0.0)
     }
 

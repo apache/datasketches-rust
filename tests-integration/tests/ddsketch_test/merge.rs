@@ -331,4 +331,27 @@ fn fractional_merge_combines_stores_and_rejects_f64_overflow_atomically() {
         let native_rt = DdSketch::<f64>::deserialize(&a.serialize()).unwrap();
         assert_eq!(native_rt.total_weight(), f64::MAX);
     }
+
+    // Reordered collapse summation can round a single bin to `f64::MAX` while the store's running
+    // count stayed at `f64::MAX.next_down()`; a subsequent valid update must saturate the bin at
+    // `f64::MAX` rather than producing `+Inf`.
+    let mut sparse_near_max = DdSketchBuilder::new(0.01)
+        .store(StoreKind::Sparse)
+        .build::<f64>()
+        .unwrap();
+    sparse_near_max.update_with_weight(1.0, f64::MAX.next_down());
+    sparse_near_max.update_with_weight(0.5, 0.375 * max_ulp);
+    sparse_near_max.update_with_weight(0.25, 0.375 * max_ulp);
+    assert_eq!(sparse_near_max.total_weight(), f64::MAX.next_down());
+
+    let mut collapsed = DdSketchBuilder::new(0.01)
+        .store(StoreKind::CollapsingLowestDense { max_num_bins: 1 })
+        .build::<f64>()
+        .unwrap();
+    collapsed.merge(&sparse_near_max).unwrap();
+    collapsed.update_with_weight(1.0, max_ulp);
+    assert_eq!(collapsed.total_weight(), f64::MAX);
+    assert!(collapsed.iter().all(|(_, w)| w.is_finite() && w > 0.0));
+    let native_rt = DdSketch::<f64>::deserialize(&collapsed.serialize()).unwrap();
+    assert_eq!(native_rt.total_weight(), f64::MAX);
 }

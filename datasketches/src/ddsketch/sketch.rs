@@ -313,8 +313,8 @@ impl<W: DdSketchWeight> DdSketch<W> {
     pub fn total_weight(&self) -> W {
         self.negative
             .total_weight()
-            .add_unchecked(self.zero_weight)
-            .add_unchecked(self.positive.total_weight())
+            .add_bounded(self.zero_weight)
+            .add_bounded(self.positive.total_weight())
     }
 
     /// Returns the accumulated stream weight in the zero bucket.
@@ -403,35 +403,59 @@ impl<W: DdSketchWeight> DdSketch<W> {
         }
 
         let min_indexable = self.mapping.min_indexable_value();
-        if value > min_indexable {
+        if !W::ALLOWS_UNDERFLOW {
+            // Exact integer addition is associative, so one total check before routing guarantees
+            // neither the destination store nor the combined total can overflow.
+            if self.total_weight().checked_add(weight).is_none() {
+                total_weight_overflow();
+            }
+            if value > min_indexable {
+                self.positive.add(self.mapping.index(value), weight);
+            } else if value < -min_indexable {
+                self.negative.add(self.mapping.index(-value), weight);
+            } else {
+                self.zero_weight = self.zero_weight.add_bounded(weight);
+            }
+        } else if value > min_indexable {
             let next_pos = self
                 .positive
                 .total_weight()
                 .checked_add(weight)
-                .expect("total stream weight overflow");
-            checked_combine_weights(self.negative.total_weight(), self.zero_weight, next_pos)
-                .expect("total stream weight overflow");
-            self.positive.add(self.mapping.index(value), weight);
+                .unwrap_or_else(|| total_weight_overflow());
+            if checked_combine_weights(self.negative.total_weight(), self.zero_weight, next_pos)
+                .is_none()
+            {
+                total_weight_overflow();
+            }
+            self.positive
+                .add_with_next_count(self.mapping.index(value), weight, next_pos);
         } else if value < -min_indexable {
             let next_neg = self
                 .negative
                 .total_weight()
                 .checked_add(weight)
-                .expect("total stream weight overflow");
-            checked_combine_weights(next_neg, self.zero_weight, self.positive.total_weight())
-                .expect("total stream weight overflow");
-            self.negative.add(self.mapping.index(-value), weight);
+                .unwrap_or_else(|| total_weight_overflow());
+            if checked_combine_weights(next_neg, self.zero_weight, self.positive.total_weight())
+                .is_none()
+            {
+                total_weight_overflow();
+            }
+            self.negative
+                .add_with_next_count(self.mapping.index(-value), weight, next_neg);
         } else {
             let next_zero = self
                 .zero_weight
                 .checked_add(weight)
-                .expect("total stream weight overflow");
-            checked_combine_weights(
+                .unwrap_or_else(|| total_weight_overflow());
+            if checked_combine_weights(
                 self.negative.total_weight(),
                 next_zero,
                 self.positive.total_weight(),
             )
-            .expect("total stream weight overflow");
+            .is_none()
+            {
+                total_weight_overflow();
+            }
             self.zero_weight = next_zero;
         }
         self.summary.record(value, weight.to_f64());
@@ -521,7 +545,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
 
         self.negative.merge_from(&other.negative);
         self.positive.merge_from(&other.positive);
-        self.zero_weight = self.zero_weight.add_unchecked(other.zero_weight);
+        self.zero_weight = self.zero_weight.add_bounded(other.zero_weight);
         self.summary.merge_non_empty(other.summary);
         Ok(())
     }
@@ -900,12 +924,12 @@ impl<W: DdSketchWeight> DdSketch<W> {
         if target < neg_weight {
             return -self.mapping.value(self.negative.key_at_rank_desc(target));
         }
-        let non_pos_weight = neg_weight.add_unchecked(self.zero_weight);
+        let non_pos_weight = neg_weight.add_bounded(self.zero_weight);
         if target < non_pos_weight {
             return 0.0;
         }
         if !self.positive.is_empty() {
-            let pos_rank = target.sub_saturating(non_pos_weight);
+            let pos_rank = target.saturating_sub(non_pos_weight);
             return self.mapping.value(self.positive.key_at_rank_asc(pos_rank));
         }
         self.bucket_max_value()
@@ -928,7 +952,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
 
     fn resolve_non_decreasing_ranks(&self, ranks: &[f64], total: W, out: &mut [f64]) {
         let neg_weight = self.negative.total_weight();
-        let non_pos_weight = neg_weight.add_unchecked(self.zero_weight);
+        let non_pos_weight = neg_weight.add_bounded(self.zero_weight);
 
         let neg_end = ranks.partition_point(|&r| W::target_rank(r, total) < neg_weight);
         let zero_end = ranks[neg_end..]
@@ -962,7 +986,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
                 let mut last_idx: Option<(i32, f64)> = None;
                 let iter = ranks[zero_end..].iter().enumerate().map(|(offset, &r)| {
                     (
-                        W::target_rank(r, total).sub_saturating(non_pos_weight),
+                        W::target_rank(r, total).saturating_sub(non_pos_weight),
                         zero_end + offset,
                     )
                 });
@@ -983,7 +1007,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
 
     fn resolve_sorted_targets(&self, sorted: &[(W, usize)], out: &mut [f64]) {
         let neg_weight = self.negative.total_weight();
-        let non_pos_weight = neg_weight.add_unchecked(self.zero_weight);
+        let non_pos_weight = neg_weight.add_bounded(self.zero_weight);
 
         let neg_end = sorted.partition_point(|&(target, _)| target < neg_weight);
         let zero_end =
@@ -1015,7 +1039,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
                 let mut last_idx: Option<(i32, f64)> = None;
                 let iter = sorted[zero_end..]
                     .iter()
-                    .map(|&(target, pos)| (target.sub_saturating(non_pos_weight), pos));
+                    .map(|&(target, pos)| (target.saturating_sub(non_pos_weight), pos));
                 self.positive.scan_ranks_asc(iter, |pos, idx| {
                     let val = match last_idx {
                         Some((cached_idx, cached_val)) if cached_idx == idx => cached_val,
@@ -1040,6 +1064,12 @@ impl<'a, W: DdSketchWeight> IntoIterator for &'a DdSketch<W> {
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
     }
+}
+
+#[cold]
+#[inline(never)]
+fn total_weight_overflow() -> ! {
+    panic!("total stream weight overflow");
 }
 
 #[inline]

@@ -1240,6 +1240,12 @@ fn fractional_native_and_compat_round_trips_and_validation() {
         assert_eq!(decoded.total_weight(), 1.0);
         assert_eq!(decoded.min_value(), Some(expected_min));
         assert_eq!(decoded.max_value(), Some(expected_max));
+
+        let native_rt = DdSketch::<f64>::deserialize(&decoded.serialize()).unwrap();
+        assert_eq!(native_rt.total_weight(), 1.0);
+        assert_eq!(native_rt.min_value(), Some(expected_min));
+        assert_eq!(native_rt.max_value(), Some(expected_max));
+        assert_eq!(native_rt.sum(), decoded.sum());
     }
 
     // 2. Non-empty `f64` sketches where every bin and `zero_weight` is `<= 2^-53` (even when their
