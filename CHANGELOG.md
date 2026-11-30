@@ -4,6 +4,8 @@ All significant changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v0.7.1
+
 ### New features
 
 * Add `ArrayOfDoublesSketch`, `CompactArrayOfDoublesSketch`, `ArrayOfDoublesUnion` (including direct compact result serialization via `ArrayOfDoublesUnion::serialize`), `ArrayOfDoublesIntersection`, and `ArrayOfDoublesANotB` behind the standalone `aod` feature for Theta-style distinct counts with contiguous fixed-size `f64` vector summaries, checked `num_values` compatibility, and cross-language compact serialization.
