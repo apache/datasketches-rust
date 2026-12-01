@@ -4,6 +4,10 @@ All significant changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Improvements
+
+* Allow `DdSketch<f64>` to round-trip and merge Java/Go compact images whose positive weights all rounded to `0.0` under `varfloat64` encoding (weights at or below `2^-53`) while retaining exact `min_value`, `max_value`, and `sum` summary statistics across `serialize_compat`, `deserialize_compat`, `merge`, `serialize`, and `deserialize`.
+
 ## v0.7.1
 
 ### New features

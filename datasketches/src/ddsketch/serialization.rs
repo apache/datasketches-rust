@@ -113,6 +113,8 @@ pub fn serialize_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Vec<u8> {
     let mapping = sketch.mapping();
     let is_empty = sketch.is_empty();
     let summary = sketch.summary_state();
+    let has_exact_summary = matches!(summary, SummaryState::Active { .. });
+    let write_empty_header = is_empty && !has_exact_summary;
     let (store_tag, max_bins_u32) = encode_store_kind(sketch.store_kind());
     let config_word = max_bins_u32 | W::NATIVE_CONFIG_FLAG;
     let mapping_tag = match mapping.kind() {
@@ -122,7 +124,7 @@ pub fn serialize_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Vec<u8> {
     };
 
     let mut flags = mapping_tag | (store_tag << STORE_SHIFT);
-    if is_empty {
+    if write_empty_header {
         flags |= FLAG_IS_EMPTY;
     } else {
         if sketch.negative_store().is_collapsed() {
@@ -131,27 +133,27 @@ pub fn serialize_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Vec<u8> {
         if sketch.positive_store().is_collapsed() {
             flags |= FLAG_POS_COLLAPSED;
         }
-        if matches!(summary, SummaryState::Active { .. }) {
+        if has_exact_summary {
             flags |= FLAG_HAS_EXACT_SUMMARY;
         }
     }
 
-    let (neg_choice, neg_bytes) = if is_empty {
+    let (neg_choice, neg_bytes) = if write_empty_header {
         (NativeBinChoice::Empty, 0)
     } else {
         choose_native_bin_encoding(sketch.negative_store())
     };
-    let (pos_choice, pos_bytes) = if is_empty {
+    let (pos_choice, pos_bytes) = if write_empty_header {
         (NativeBinChoice::Empty, 0)
     } else {
         choose_native_bin_encoding(sketch.positive_store())
     };
-    let summary_bytes = if matches!(summary, SummaryState::Active { .. }) {
+    let summary_bytes = if has_exact_summary {
         3 * size_of::<f64>()
     } else {
         0
     };
-    let payload_bytes = if is_empty {
+    let payload_bytes = if write_empty_header {
         0
     } else {
         summary_bytes + sketch.zero_weight().native_size() + neg_bytes + pos_bytes
@@ -166,7 +168,7 @@ pub fn serialize_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Vec<u8> {
     out.write_f64_le(mapping.gamma());
     out.write_f64_le(mapping.index_offset());
 
-    if is_empty {
+    if write_empty_header {
         return out.into_bytes();
     }
 
@@ -195,11 +197,16 @@ pub fn serialize_compat_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Resul
     };
 
     let total_weight = sketch.total_weight();
+    let encode_summary_count = total_weight.compat_encodes_nonzero();
     let summary = sketch.summary_state();
     let summary_bytes = match summary {
         SummaryState::Active { sum, .. } => {
             total_weight.check_compat_encode("total_weight")?;
-            let count_bytes = 1 + total_weight.compat_size();
+            let count_bytes = if encode_summary_count {
+                1 + total_weight.compat_size()
+            } else {
+                0
+            };
             let min_max_bytes = 2 * (1 + size_of::<f64>());
             let sum_bytes = if sum != 0.0 { 1 + size_of::<f64>() } else { 0 };
             count_bytes + min_max_bytes + sum_bytes
@@ -209,29 +216,23 @@ pub fn serialize_compat_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Resul
 
     let zero_weight = sketch.zero_weight();
     zero_weight.check_compat_encode("zero_weight")?;
-    let zero_bytes = if zero_weight.is_zero() {
-        0
-    } else {
+    let encode_zero = zero_weight.compat_encodes_nonzero();
+    let zero_bytes = if encode_zero {
         1 + zero_weight.compat_size()
+    } else {
+        0
     };
     let neg_plan = choose_compat_bin_encoding(sketch.negative_store())?;
     let pos_plan = choose_compat_bin_encoding(sketch.positive_store())?;
-    let has_nonzero_compat_weight = zero_weight.compat_encodes_nonzero()
-        || neg_plan.has_nonzero_weight
-        || pos_plan.has_nonzero_weight;
-    if !sketch.is_empty() && !has_nonzero_compat_weight {
-        return Err(Error::invalid_argument(format!(
-            "reference DDSketch compatibility format rounds all non-empty {} weights to zero",
-            W::TYPE_NAME
-        )));
-    }
 
     let mut out = SketchBytes::with_capacity(
         summary_bytes + 17 + zero_bytes + neg_plan.bytes + pos_plan.bytes,
     );
     if let SummaryState::Active { min, max, sum } = summary {
-        out.write_u8(DD_SUBFLAG_EXACT_COUNT | DD_FLAG_TYPE_SKETCH_FEATURES);
-        total_weight.encode_compat(&mut out);
+        if encode_summary_count {
+            out.write_u8(DD_SUBFLAG_EXACT_COUNT | DD_FLAG_TYPE_SKETCH_FEATURES);
+            total_weight.encode_compat(&mut out);
+        }
         out.write_u8(DD_SUBFLAG_EXACT_MIN | DD_FLAG_TYPE_SKETCH_FEATURES);
         out.write_f64_le(min);
         out.write_u8(DD_SUBFLAG_EXACT_MAX | DD_FLAG_TYPE_SKETCH_FEATURES);
@@ -245,7 +246,7 @@ pub fn serialize_compat_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Resul
     out.write_f64_le(mapping.gamma());
     out.write_f64_le(mapping.index_offset());
 
-    if !zero_weight.is_zero() {
+    if encode_zero {
         out.write_u8(DD_SUBFLAG_ZERO_COUNT | DD_FLAG_TYPE_SKETCH_FEATURES);
         zero_weight.encode_compat(&mut out);
     }
@@ -468,7 +469,7 @@ fn deserialize_native<W: DdSketchWeight>(bytes: &[u8]) -> Result<DdSketch<W>, Er
         .checked_add(zero_weight)
         .and_then(|acc| acc.checked_add(pos_weight))
         .ok_or_else(|| Error::deserial(format!("total_weight overflows {}", W::TYPE_NAME)))?;
-    if total_weight.is_zero() {
+    if total_weight.is_zero() && !(W::ALLOWS_UNDERFLOW && has_exact_summary) {
         return Err(Error::deserial(
             "non-empty DDSketch image must have positive total_weight",
         ));
@@ -910,7 +911,6 @@ enum CompatBinChoice {
 struct CompatBinPlan {
     choice: Option<CompatBinChoice>,
     bytes: usize,
-    has_nonzero_weight: bool,
 }
 
 fn choose_compat_bin_encoding<W: DdSketchWeight>(store: &Store<W>) -> Result<CompatBinPlan, Error> {
@@ -918,7 +918,6 @@ fn choose_compat_bin_encoding<W: DdSketchWeight>(store: &Store<W>) -> Result<Com
         return Ok(CompatBinPlan {
             choice: None,
             bytes: 0,
-            has_nonzero_weight: false,
         });
     }
 
@@ -941,6 +940,13 @@ fn choose_compat_bin_encoding<W: DdSketchWeight>(store: &Store<W>) -> Result<Com
             all_unit_weights = false;
         }
         prev_index = idx64;
+    }
+
+    if !has_nonzero_weight {
+        return Ok(CompatBinPlan {
+            choice: None,
+            bytes: 0,
+        });
     }
 
     let (best_sparse, best_sparse_bytes) = if all_unit_weights {
@@ -976,7 +982,6 @@ fn choose_compat_bin_encoding<W: DdSketchWeight>(store: &Store<W>) -> Result<Com
                     min_index,
                 }),
                 bytes: dense_bytes,
-                has_nonzero_weight,
             });
         }
     }
@@ -984,7 +989,6 @@ fn choose_compat_bin_encoding<W: DdSketchWeight>(store: &Store<W>) -> Result<Com
     Ok(CompatBinPlan {
         choice: Some(best_sparse),
         bytes: best_sparse_bytes,
-        has_nonzero_weight,
     })
 }
 
@@ -1236,12 +1240,28 @@ fn scan_datadog_stream<W: DdSketchWeight>(
 
     let saw_any_summary = saw_count || saw_sum || saw_min || saw_max;
     let summary = if total_weight.is_zero() {
-        if !summary_count.is_zero() || saw_min || saw_max || (saw_sum && summary_sum != 0.0) {
+        if !saw_any_summary
+            || (summary_count.is_zero() && !saw_min && !saw_max && (!saw_sum || summary_sum == 0.0))
+        {
+            SummaryState::Empty
+        } else if W::ALLOWS_UNDERFLOW {
+            if !saw_min || !saw_max || summary_min > summary_max {
+                return Err(Error::deserial(format!(
+                    "invalid reference DDSketch exact min/max summary statistics: min={summary_min}, max={summary_max}"
+                )));
+            }
+            let active = SummaryState::Active {
+                min: summary_min,
+                max: summary_max,
+                sum: canonical_zero(summary_sum),
+            };
+            validate_summary_against_stores::<W>(active, false, false, false)?;
+            active
+        } else {
             return Err(Error::deserial(
                 "non-empty exact summary statistics on an empty reference DDSketch",
             ));
         }
-        SummaryState::Empty
     } else if !saw_any_summary {
         SummaryState::Missing
     } else {
