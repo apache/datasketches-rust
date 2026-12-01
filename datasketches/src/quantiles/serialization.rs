@@ -187,7 +187,14 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
                 } else {
                     base_capacity
                 };
-                let expected_bytes = (2 + slots + num_upper_levels * k) * size_of::<f64>();
+                let expected_bytes = num_upper_levels
+                    .checked_mul(k)
+                    .and_then(|upper_slots| slots.checked_add(upper_slots))
+                    .and_then(|item_slots| item_slots.checked_add(2))
+                    .and_then(|item_slots| item_slots.checked_mul(size_of::<f64>()))
+                    .ok_or_else(|| {
+                        Error::deserial("noncompact item payload size overflows usize")
+                    })?;
                 if payload_bytes != expected_bytes {
                     return Err(Error::deserial(format!(
                         "invalid noncompact payload size: expected {expected_bytes} bytes, got {payload_bytes}"
