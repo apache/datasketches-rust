@@ -1481,25 +1481,52 @@ fn reference_fixtures_from_go_and_java_decode_query_merge_and_reencode() {
                     "{filename}"
                 );
 
-                // Merging the reference sketch into a fresh Rust sketch with the same mapping kind
-                // must succeed across Go and Java parameter formulas.
+                // Merging the reference sketch via both `merge` and `merge_compat` into a fresh
+                // Rust sketch with the same mapping kind must succeed and produce identical state.
                 let mut rust_peer = DdSketchBuilder::new(0.01)
                     .mapping(case.mapping)
                     .store(store)
                     .build::<f64>()
                     .unwrap();
                 rust_peer.update(42.0);
+                let mut rust_peer_compat = rust_peer.clone();
                 rust_peer.merge(&decoded_f64).unwrap();
+                rust_peer_compat.merge_compat(&bytes).unwrap();
                 assert!(
                     (rust_peer.total_weight() - (case.expected_total + 1.0)).abs() <= 1e-12,
+                    "{filename}"
+                );
+                assert_eq!(
+                    rust_peer_compat.total_weight().to_bits(),
+                    rust_peer.total_weight().to_bits(),
+                    "{filename}"
+                );
+                assert_eq!(
+                    rust_peer_compat.min_value(),
+                    rust_peer.min_value(),
+                    "{filename}"
+                );
+                assert_eq!(
+                    rust_peer_compat.max_value(),
+                    rust_peer.max_value(),
+                    "{filename}"
+                );
+                assert_eq!(
+                    rust_peer_compat.sum().map(f64::to_bits),
+                    rust_peer.sum().map(f64::to_bits),
+                    "{filename}"
+                );
+                assert_eq!(
+                    rust_peer_compat.iter().collect::<Vec<_>>(),
+                    rust_peer.iter().collect::<Vec<_>>(),
                     "{filename}"
                 );
                 if case.expected_total > 0.0 && !case.exact_summary {
                     assert_eq!(rust_peer.min_value(), None, "{filename}");
                 }
 
-                // Integer-weight fixtures also decode with `DdSketch<u64>`, while fractional-weight
-                // fixtures are rejected by `DdSketch<u64>`.
+                // Integer-weight fixtures also decode and merge with `DdSketch<u64>`, while
+                // fractional-weight fixtures are rejected by `DdSketch<u64>`.
                 if case.integer_weights {
                     let decoded_u64 = DdSketch::<u64>::deserialize_compat(&bytes, store).unwrap();
                     assert_eq!(
@@ -1512,6 +1539,20 @@ fn reference_fixtures_from_go_and_java_decode_query_merge_and_reencode() {
                         decoded_f64.quantiles(&ranks).unwrap(),
                         "{filename}"
                     );
+                    let mut u64_peer = DdSketchBuilder::new(0.01)
+                        .mapping(case.mapping)
+                        .store(store)
+                        .build::<u64>()
+                        .unwrap();
+                    u64_peer.update(42.0);
+                    let mut u64_peer_compat = u64_peer.clone();
+                    u64_peer.merge(&decoded_u64).unwrap();
+                    u64_peer_compat.merge_compat(&bytes).unwrap();
+                    assert_eq!(
+                        u64_peer_compat.iter().collect::<Vec<_>>(),
+                        u64_peer.iter().collect::<Vec<_>>(),
+                        "{filename}"
+                    );
                 } else {
                     assert_eq!(
                         DdSketch::<u64>::deserialize_compat(&bytes, store)
@@ -1520,10 +1561,219 @@ fn reference_fixtures_from_go_and_java_decode_query_merge_and_reencode() {
                         ErrorKind::InvalidData,
                         "{filename} should be rejected by u64 decoder"
                     );
+                    let mut u64_peer = DdSketchBuilder::new(0.01)
+                        .mapping(case.mapping)
+                        .store(store)
+                        .build::<u64>()
+                        .unwrap();
+                    assert_eq!(
+                        u64_peer.merge_compat(&bytes).unwrap_err().kind(),
+                        ErrorKind::InvalidData,
+                        "{filename} should be rejected by u64 merge_compat"
+                    );
                 }
             }
         }
     }
+}
+
+#[test]
+fn merge_compat_matches_deserialize_then_merge_and_is_atomic_on_error() {
+    let mappings = [
+        MappingKind::Cubic,
+        MappingKind::Linear,
+        MappingKind::Logarithmic,
+    ];
+    let dst_stores = [
+        StoreKind::CollapsingLowestDense { max_num_bins: 2048 },
+        StoreKind::CollapsingLowestDense { max_num_bins: 16 },
+        StoreKind::CollapsingHighestDense { max_num_bins: 16 },
+        StoreKind::UnboundedDense,
+        StoreKind::Sparse,
+    ];
+
+    for mapping in mappings {
+        // Build diverse partials covering empty, zero-only, unit-sparse, dense-contiguous,
+        // and wide collapsing spans across negative, zero, and positive values.
+        let p_empty = DdSketchBuilder::new(0.01)
+            .mapping(mapping)
+            .store(StoreKind::UnboundedDense)
+            .build::<u64>()
+            .unwrap();
+        let mut p_zero = p_empty.clone();
+        p_zero.update_with_weight(0.0, 5);
+
+        let mut p_sparse = p_empty.clone();
+        for v in [-1e9, -10.0, 0.0, 10.0, 1e9] {
+            p_sparse.update(v);
+        }
+
+        let mut p_dense = p_empty.clone();
+        for i in 0..80 {
+            let v = 1.02_f64.powi(i - 40);
+            p_dense.update_with_weight(-v, (i as u64 % 3) + 1);
+            p_dense.update_with_weight(v, (i as u64 % 5) + 1);
+        }
+
+        let mut p_wide = p_empty.clone();
+        for i in 0..120 {
+            let v = 1.05_f64.powi(i - 60);
+            p_wide.update_with_weight(-v, 2);
+            p_wide.update_with_weight(v, 3);
+        }
+
+        let payloads: Vec<Vec<u8>> = [&p_empty, &p_zero, &p_sparse, &p_dense, &p_wide]
+            .into_iter()
+            .map(|s| s.serialize_compat().unwrap())
+            .collect();
+
+        for store in dst_stores {
+            for reversed in [false, true] {
+                let mut expected = DdSketchBuilder::new(0.01)
+                    .mapping(mapping)
+                    .store(store)
+                    .build::<u64>()
+                    .unwrap();
+                let mut direct = expected.clone();
+
+                // Exercise post-`reset()` buffer reuse on the destination sketch.
+                expected.update(42.0);
+                expected.reset();
+                direct.update(42.0);
+                direct.reset();
+
+                let iter: Box<dyn Iterator<Item = &Vec<u8>>> = if reversed {
+                    Box::new(payloads.iter().rev())
+                } else {
+                    Box::new(payloads.iter())
+                };
+                for bytes in iter {
+                    let decoded = DdSketch::<u64>::deserialize_compat(bytes, store).unwrap();
+                    expected.merge(&decoded).unwrap();
+                    direct.merge_compat(bytes).unwrap();
+                }
+
+                assert_eq!(direct.store_kind(), store);
+                assert_eq!(direct.total_weight(), expected.total_weight());
+                assert_eq!(direct.zero_weight(), expected.zero_weight());
+                assert_eq!(direct.min_value(), expected.min_value());
+                assert_eq!(direct.max_value(), expected.max_value());
+                assert_eq!(direct.sum(), expected.sum());
+                assert_eq!(
+                    direct.iter().collect::<Vec<_>>(),
+                    expected.iter().collect::<Vec<_>>()
+                );
+                assert_eq!(
+                    direct.quantiles(&[0.0, 0.25, 0.5, 0.75, 1.0]).unwrap(),
+                    expected.quantiles(&[0.0, 0.25, 0.5, 0.75, 1.0]).unwrap()
+                );
+
+                // Follow-up updates must preserve identical collapse state.
+                for follow_up in [-1e-12, -1e12, 1e-12, 1e12] {
+                    expected.update(follow_up);
+                    direct.update(follow_up);
+                }
+                assert_eq!(
+                    direct.iter().collect::<Vec<_>>(),
+                    expected.iter().collect::<Vec<_>>()
+                );
+            }
+        }
+    }
+
+    // Error contracts and atomicity: malformed bytes return `InvalidData`, incompatible mappings
+    // (even when empty) and combined weight overflow return `InvalidArgument`, and every error
+    // leaves `self` untouched.
+    let mut dst_u64 = DdSketchBuilder::new(0.01)
+        .mapping(MappingKind::Cubic)
+        .build::<u64>()
+        .unwrap();
+    let other_mapping_empty = DdSketchBuilder::new(0.02)
+        .mapping(MappingKind::Cubic)
+        .build::<u64>()
+        .unwrap()
+        .serialize_compat()
+        .unwrap();
+    assert_eq!(
+        dst_u64
+            .merge_compat(&other_mapping_empty)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidArgument
+    );
+    assert!(dst_u64.is_empty());
+
+    dst_u64.update_with_weight(10.0, u64::MAX - 5);
+    let snapshot: Vec<_> = dst_u64.iter().collect();
+
+    let mut overflow_src = DdSketchBuilder::new(0.01)
+        .mapping(MappingKind::Cubic)
+        .build::<u64>()
+        .unwrap();
+    overflow_src.update_with_weight(20.0, 6);
+    let overflow_bytes = overflow_src.serialize_compat().unwrap();
+
+    for (bad_bytes, expected_kind) in [
+        (&[][..], ErrorKind::InvalidData),
+        (
+            &overflow_bytes[..overflow_bytes.len() - 1],
+            ErrorKind::InvalidData,
+        ),
+        (&other_mapping_empty[..], ErrorKind::InvalidArgument),
+        (&overflow_bytes[..], ErrorKind::InvalidArgument),
+    ] {
+        assert_eq!(
+            dst_u64.merge_compat(bad_bytes).unwrap_err().kind(),
+            expected_kind
+        );
+        assert_eq!(dst_u64.total_weight(), u64::MAX - 5);
+        assert_eq!(dst_u64.min_value(), Some(10.0));
+        assert_eq!(dst_u64.max_value(), Some(10.0));
+        assert_eq!(dst_u64.iter().collect::<Vec<_>>(), snapshot);
+    }
+
+    // `f64` combined weight overflow returns `InvalidArgument` without mutating `self`.
+    let mut dst_f64 = DdSketch::<f64>::new(0.01).unwrap();
+    dst_f64.update_with_weight(10.0, f64::MAX * 0.75);
+    let mut src_f64 = DdSketch::<f64>::new(0.01).unwrap();
+    src_f64.update_with_weight(20.0, f64::MAX * 0.75);
+    let src_f64_bytes = src_f64.serialize_compat().unwrap();
+    assert_eq!(
+        dst_f64.merge_compat(&src_f64_bytes).unwrap_err().kind(),
+        ErrorKind::InvalidArgument
+    );
+    assert_eq!(dst_f64.total_weight(), f64::MAX * 0.75);
+    assert_eq!(dst_f64.max_value(), Some(10.0));
+
+    // Wide single-image compat span (> MAX_DENSE_BINS) is rejected on `UnboundedDense` with
+    // `InvalidData` while succeeding on `Sparse`.
+    let tight_gamma = (1.0 + 1e-6_f64) / (1.0 - 1e-6_f64);
+    let mut wide_ref = compat_mapping_header(0x02, tight_gamma, 0.0);
+    wide_ref.extend_from_slice(&[0x09, 0x02]);
+    encode_test_varint(&mut wide_ref, -40_000_000);
+    encode_test_varint(&mut wide_ref, 80_000_000);
+
+    let mut dst_unbounded = DdSketchBuilder::new(1e-6)
+        .mapping(MappingKind::Logarithmic)
+        .store(StoreKind::UnboundedDense)
+        .build::<u64>()
+        .unwrap();
+    dst_unbounded.update(1.0);
+    assert_eq!(
+        dst_unbounded.merge_compat(&wide_ref).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+    assert_eq!(dst_unbounded.total_weight(), 1);
+
+    let mut dst_sparse = DdSketchBuilder::new(1e-6)
+        .mapping(MappingKind::Logarithmic)
+        .store(StoreKind::Sparse)
+        .build::<u64>()
+        .unwrap();
+    dst_sparse.update(1.0);
+    dst_sparse.merge_compat(&wide_ref).unwrap();
+    assert_eq!(dst_sparse.total_weight(), 3);
+    assert_eq!(dst_sparse.min_value(), None);
 }
 
 fn compat_mapping_header(flag: u8, gamma: f64, offset: f64) -> Vec<u8> {
