@@ -17,11 +17,9 @@
 
 use std::convert::identity;
 use std::fmt;
-use std::sync::OnceLock;
 
 use crate::common::random::random_below;
 use crate::common::random::random_bit;
-use crate::common::sorted_view::SortedView;
 use crate::error::Error;
 
 const DEFAULT_K: u16 = 128;
@@ -53,6 +51,7 @@ fn merge_and_compact<T: Ord>(left: Vec<T>, right: Vec<T>) -> Vec<T> {
 /// A sketch built with [`update`](Self::update) starts sampling when the stream reaches `2 * k` items.
 /// The stream minimum and maximum remain exact at any stream size.
 /// The default is `k = 128`.
+#[derive(Clone)]
 pub struct QuantilesSketch<T> {
     k: u16,
     pub(super) total_weight: u64,
@@ -61,20 +60,6 @@ pub struct QuantilesSketch<T> {
     pub(super) levels: Vec<Vec<T>>,
     pub(super) min_item: Option<T>,
     pub(super) max_item: Option<T>,
-    pub(super) sorted_view_cache: OnceLock<SortedView<T>>,
-}
-
-impl<T: Clone> Clone for QuantilesSketch<T> {
-    fn clone(&self) -> Self {
-        Self {
-            k: self.k,
-            total_weight: self.total_weight,
-            levels: self.levels.clone(),
-            min_item: self.min_item.clone(),
-            max_item: self.max_item.clone(),
-            sorted_view_cache: OnceLock::new(),
-        }
-    }
 }
 
 impl<T> QuantilesSketch<T> {
@@ -85,7 +70,6 @@ impl<T> QuantilesSketch<T> {
             levels: vec![Vec::new()],
             min_item: None,
             max_item: None,
-            sorted_view_cache: OnceLock::new(),
         }
     }
 
@@ -140,8 +124,8 @@ impl<T> QuantilesSketch<T> {
         self.max_item.as_ref()
     }
 
-    /// Estimates the bytes allocated for the level and cached sorted-view buffers,
-    /// excluding allocations owned by individual items.
+    /// Estimates the bytes allocated for the level buffers, excluding allocations owned by
+    /// individual items.
     pub fn estimated_size(&self) -> usize {
         self.levels.capacity() * size_of::<Vec<T>>()
             + self
@@ -149,10 +133,6 @@ impl<T> QuantilesSketch<T> {
                 .iter()
                 .map(|level| level.capacity() * size_of::<T>())
                 .sum::<usize>()
-            + self
-                .sorted_view_cache
-                .get()
-                .map_or(0, SortedView::estimated_size)
     }
 
     /// Returns an iterator over retained items and their weights in unspecified order.
@@ -281,7 +261,6 @@ impl<T: Clone + Ord> QuantilesSketch<T> {
             .checked_add(1)
             .expect("total stream weight overflow");
 
-        self.sorted_view_cache.take();
         self.update_extrema(&item, &item);
         self.insert_base(item);
         self.total_weight = total_weight;
@@ -309,7 +288,6 @@ impl<T: Clone + Ord> QuantilesSketch<T> {
             .checked_add(other.total_weight)
             .expect("total stream weight overflow");
 
-        self.sorted_view_cache.take();
         self.update_extrema(min, max);
         if other.is_estimation_mode() && other.k < self.k {
             let source_k = std::mem::replace(&mut self.k, other.k);

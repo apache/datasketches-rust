@@ -256,13 +256,6 @@ impl<T: fmt::Debug> fmt::Debug for SortedView<T> {
     }
 }
 
-#[cfg(feature = "quantiles")]
-impl<T> SortedView<T> {
-    pub(crate) fn estimated_size(&self) -> usize {
-        self.entries.vec.capacity() * size_of::<Entry<T>>()
-    }
-}
-
 impl<T: Clone + Ord> SortedView<T> {
     pub(crate) fn new(
         levels: &[Vec<T>],

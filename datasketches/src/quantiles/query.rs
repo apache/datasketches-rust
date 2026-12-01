@@ -25,21 +25,11 @@ use crate::common::sorted_view::validate_split_points;
 use crate::error::Error;
 
 impl<T: Clone + Ord> QuantilesSketch<T> {
-    fn build_sorted_view(&self) -> SortedView<T> {
-        SortedView::new(&self.levels, false, self.min_item().zip(self.max_item()))
-    }
-
     /// Returns an owned, sorted snapshot of the current sketch.
+    ///
+    /// Reuse this snapshot for repeated quantile, CDF, or PMF queries to avoid rebuilding the view.
     pub fn sorted_view(&self) -> SortedView<T> {
-        self.sorted_view_cache
-            .get()
-            .cloned()
-            .unwrap_or_else(|| self.build_sorted_view())
-    }
-
-    fn get_or_init_sorted_view(&self) -> &SortedView<T> {
-        self.sorted_view_cache
-            .get_or_init(|| self.build_sorted_view())
+        SortedView::new(&self.levels, false, self.min_item().zip(self.max_item()))
     }
 
     /// Estimates the fraction of items below `item` (`Exclusive`) or at or below it (`Inclusive`).
@@ -69,15 +59,16 @@ impl<T: Clone + Ord> QuantilesSketch<T> {
     /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`.
     pub fn quantile(&self, rank: f64, criteria: SearchCriteria) -> Result<Option<T>, Error> {
         validate_rank(rank)?;
+        if self.is_empty() {
+            return Ok(None);
+        }
         if rank == 0.0 {
             return Ok(self.min_item().cloned());
         }
         if rank == 1.0 {
             return Ok(self.max_item().cloned());
         }
-        Ok(self
-            .get_or_init_sorted_view()
-            .quantile_at_valid_rank(rank, criteria))
+        Ok(self.sorted_view().quantile_at_valid_rank(rank, criteria))
     }
 
     /// Returns quantiles in the order requested, or `Ok(None)` if the sketch is empty.
@@ -100,8 +91,7 @@ impl<T: Clone + Ord> QuantilesSketch<T> {
             return Ok(Some(Vec::new()));
         }
         Ok(Some(
-            self.get_or_init_sorted_view()
-                .quantiles_at_valid_ranks(ranks, criteria),
+            self.sorted_view().quantiles_at_valid_ranks(ranks, criteria),
         ))
     }
 
@@ -125,7 +115,7 @@ impl<T: Clone + Ord> QuantilesSketch<T> {
             return Ok(Some(vec![1.0]));
         }
         Ok(Some(
-            self.get_or_init_sorted_view()
+            self.sorted_view()
                 .cdf_at_valid_split_points(split_points, criteria),
         ))
     }
