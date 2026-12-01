@@ -43,14 +43,17 @@ fn deserialize_item<T: QuantilesValue>(
         return T::deserialize(input);
     }
 
-    let mut slot = SketchSlice::new(&input.remaining()[..size_of::<f64>()]);
+    let mut bytes = [0; size_of::<f64>()];
+    input
+        .read_exact(&mut bytes)
+        .map_err(insufficient_data("noncompact double slot"))?;
+    let mut slot = SketchSlice::new(&bytes);
     let item = T::deserialize(&mut slot)?;
     if !slot.remaining().is_empty() {
         return Err(Error::deserial(
             "a noncompact item must consume one double slot",
         ));
     }
-    input.advance(size_of::<f64>());
     Ok(item)
 }
 
