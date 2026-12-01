@@ -4,6 +4,10 @@ All significant changes to this project will be documented in this file.
 
 ## Unreleased
 
+### New features
+
+* Add `DdSketch::merge_compat` to decode and merge Java/Go compact binary DDSketch images directly into an existing sketch without allocating an intermediate sketch per image.
+
 ## v0.7.1
 
 ### New features
