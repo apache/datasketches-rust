@@ -23,7 +23,8 @@
 //!
 //! # Cross-language compatibility
 //!
-//! The Java Classic doubles sketch and the C++ floating-point sketch skip NaN inputs.
+//! The Classic Quantiles doubles sketch in DataSketches Java and the floating-point sketch in
+//! DataSketches C++ skip NaN inputs.
 //! To match them, skip NaNs before constructing a [`QuantilesFloat`].
 //!
 //! Rust uses the `f64` product `rank * total_weight` directly in quantile queries.

@@ -42,6 +42,8 @@
 //! * For quantiles and ranks, choose a sketch by its accuracy across the distribution.
 //!   * `ddsketch` bounds relative value error across wide dynamic ranges.
 //!   * `kll` and `quantiles` (Classic Quantiles) both provide uniform rank accuracy.
+//!
+//!     Choose Classic Quantiles when you need to read or write the Classic Quantiles format.
 //!   * `req` targets configurable high- or low-rank accuracy.
 //!   * `tdigest` emphasizes the tails.
 //!   * `uddsketch` bounds relative value error reproducibly via uniform bucket collapsing.

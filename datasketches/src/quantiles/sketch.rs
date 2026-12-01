@@ -156,7 +156,7 @@ impl<T> QuantilesSketch<T> {
     /// Returns the empirical normalized rank error for a PMF bin at the current `k`.
     ///
     /// An interior bin's probability is the difference between the ranks of its two split points.
-    /// At `k = 128`, the error estimate for the two boundaries is about 1.7 percentage points.
+    /// At `k = 128`, the estimated error for an interior bin is about 1.7 percentage points.
     pub fn normalized_pmf_error(&self) -> f64 {
         1.854 / f64::from(self.k).powf(0.9657)
     }
@@ -268,8 +268,10 @@ impl<T: Clone + Ord> QuantilesSketch<T> {
 
     /// Merges another sketch into this one.
     ///
-    /// If `other` is exact, this sketch keeps its `k`.
+    /// Merging an empty `other` has no effect.
+    /// If `other` is exact, its items are added using this sketch's `k`.
     /// If `other` is in estimation mode, the merged sketch uses the smaller of the two `k` values.
+    /// This also applies to empty or exact destinations.
     ///
     /// # Panics
     ///
@@ -277,8 +279,8 @@ impl<T: Clone + Ord> QuantilesSketch<T> {
     ///
     /// # Cross-language compatibility
     ///
-    /// An exact sketch keeps its `k` when merging an estimating sketch with a larger `k`.
-    /// DataSketches C++ adopts the larger value.
+    /// In DataSketches C++, an empty or exact destination adopts `k` from a source in estimation
+    /// mode.
     pub fn merge(&mut self, other: &Self) {
         let Some((min, max)) = other.min_item().zip(other.max_item()) else {
             return;

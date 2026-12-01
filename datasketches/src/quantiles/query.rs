@@ -56,7 +56,8 @@ impl<T: Clone + Ord> QuantilesSketch<T> {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`.
+    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`, even for an empty
+    /// sketch.
     pub fn quantile(&self, rank: f64, criteria: SearchCriteria) -> Result<Option<T>, Error> {
         validate_rank(rank)?;
         if self.is_empty() {
@@ -77,7 +78,8 @@ impl<T: Clone + Ord> QuantilesSketch<T> {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`.
+    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`, even for an empty
+    /// sketch.
     pub fn quantiles(
         &self,
         ranks: &[f64],
