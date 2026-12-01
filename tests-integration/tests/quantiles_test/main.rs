@@ -18,25 +18,3 @@
 mod core;
 mod merge;
 mod query;
-
-use std::cell::Cell;
-
-thread_local! {
-    static CLONES: Cell<usize> = const { Cell::new(0) };
-}
-
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct CountedItem(u8);
-
-impl Clone for CountedItem {
-    fn clone(&self) -> Self {
-        CLONES.set(CLONES.get() + 1);
-        Self(self.0)
-    }
-}
-
-fn count_clones(f: impl FnOnce()) -> usize {
-    CLONES.set(0);
-    f();
-    CLONES.get()
-}

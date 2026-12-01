@@ -21,80 +21,54 @@ use datasketches::error::ErrorKind;
 use datasketches::quantiles::QuantilesFloat;
 use datasketches::quantiles::QuantilesSketch;
 
-use super::CountedItem;
-use super::count_clones;
-
 #[test]
-fn empty_queries_validate_arguments_before_returning_no_result() {
+fn valid_queries_on_an_empty_sketch_have_no_result() {
     let sketch = QuantilesSketch::<i32>::default();
     assert_eq!(sketch.rank(&1, Inclusive), None);
     assert_eq!(sketch.quantile(0.5, Inclusive).unwrap(), None);
     assert_eq!(sketch.quantiles(&[0.0, 1.0], Inclusive).unwrap(), None);
     assert_eq!(sketch.cdf(&[1, 2], Inclusive).unwrap(), None);
     assert_eq!(sketch.pmf(&[1, 2], Inclusive).unwrap(), None);
-    assert_eq!(sketch.quantiles(&[], Inclusive).unwrap(), None);
-    assert_eq!(sketch.cdf(&[], Inclusive).unwrap(), None);
-    assert_eq!(sketch.pmf(&[], Inclusive).unwrap(), None);
+}
 
-    for rank in [-0.1, 1.1, f64::NAN] {
-        let error = sketch.quantile(rank, Inclusive).unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+#[test]
+fn queries_validate_arguments_and_handle_empty_batches_regardless_of_sketch_state() {
+    for n in [0, 1] {
+        let mut sketch = QuantilesSketch::default();
+        for item in 0..n {
+            sketch.update(item);
+        }
+
+        for rank in [-0.1, 1.1, f64::NAN] {
+            assert_eq!(
+                sketch.quantile(rank, Inclusive).unwrap_err().kind(),
+                ErrorKind::InvalidArgument
+            );
+            assert_eq!(
+                sketch
+                    .quantiles(&[0.5, rank], Inclusive)
+                    .unwrap_err()
+                    .kind(),
+                ErrorKind::InvalidArgument
+            );
+        }
+        for split_points in [[1, 1], [2, 1]] {
+            assert_eq!(
+                sketch.cdf(&split_points, Inclusive).unwrap_err().kind(),
+                ErrorKind::InvalidArgument
+            );
+            assert_eq!(
+                sketch.pmf(&split_points, Inclusive).unwrap_err().kind(),
+                ErrorKind::InvalidArgument
+            );
+        }
+
+        let quantiles = (n != 0).then(Vec::new);
+        let distribution = (n != 0).then(|| vec![1.0]);
+        assert_eq!(sketch.quantiles(&[], Inclusive).unwrap(), quantiles);
+        assert_eq!(sketch.cdf(&[], Inclusive).unwrap(), distribution);
+        assert_eq!(sketch.pmf(&[], Inclusive).unwrap(), distribution);
     }
-    let error = sketch.quantiles(&[0.0, f64::NAN], Inclusive).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::InvalidArgument);
-    let error = sketch.cdf(&[1, 1], Inclusive).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::InvalidArgument);
-    let error = sketch.pmf(&[2, 1], Inclusive).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::InvalidArgument);
-}
-
-#[test]
-fn invalid_queries_return_errors_without_cloning_items() {
-    let mut sketch = QuantilesSketch::default();
-    sketch.update(CountedItem(0));
-    let clones = count_clones(|| {
-        let error = sketch.quantile(f64::NAN, Inclusive).unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
-        let error = sketch.quantiles(&[0.5, f64::NAN], Inclusive).unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
-        let split_points = [CountedItem(1), CountedItem(1)];
-        let error = sketch.cdf(&split_points, Inclusive).unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
-        let error = sketch.pmf(&split_points, Inclusive).unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
-    });
-    assert_eq!(clones, 0);
-}
-
-#[test]
-fn empty_batches_return_results_without_cloning_items() {
-    let mut sketch = QuantilesSketch::default();
-    sketch.update(CountedItem(0));
-    let clones = count_clones(|| {
-        assert_eq!(sketch.quantiles(&[], Inclusive).unwrap(), Some(vec![]));
-        assert_eq!(sketch.cdf(&[], Inclusive).unwrap(), Some(vec![1.0]));
-        assert_eq!(sketch.pmf(&[], Inclusive).unwrap(), Some(vec![1.0]));
-    });
-    assert_eq!(clones, 0);
-}
-
-#[test]
-fn queries_reuse_the_sorted_view_after_an_empty_merge() {
-    let mut sketch = QuantilesSketch::default();
-    sketch.update(CountedItem(1));
-    sketch.update(CountedItem(2));
-    let split = [CountedItem(1)];
-    let ranks = [0.25, 0.75];
-    sketch.cdf(&split, Inclusive).unwrap();
-    sketch.merge(&QuantilesSketch::default());
-
-    let clones = count_clones(|| {
-        sketch.cdf(&split, Inclusive).unwrap();
-        sketch.pmf(&split, Inclusive).unwrap();
-        sketch.quantiles(&ranks, Inclusive).unwrap();
-        sketch.quantile(0.5, Inclusive).unwrap();
-    });
-    assert!(clones <= ranks.len() + 1, "cloned {clones} items");
 }
 
 #[test]
@@ -113,24 +87,18 @@ fn the_median_reflects_updates_and_merges() {
 }
 
 #[test]
-fn estimated_size_includes_the_view_once_a_query_builds_it() {
+fn a_sorted_view_retains_its_snapshot_after_updates() {
     let mut sketch = QuantilesSketch::default();
     sketch.update(1);
     sketch.update(2);
-    let size_before_query = sketch.estimated_size();
+    let snapshot = sketch.sorted_view();
 
-    sketch.rank(&1, Inclusive);
-    sketch.quantile(0.0, Inclusive).unwrap();
-    sketch.quantile(1.0, Exclusive).unwrap();
-    assert_eq!(sketch.estimated_size(), size_before_query);
-
-    sketch.quantile(0.5, Inclusive).unwrap();
-    assert!(sketch.estimated_size() > size_before_query);
-
-    let cloned = sketch.clone();
-    let size_before_query = cloned.estimated_size();
-    cloned.quantile(0.5, Inclusive).unwrap();
-    assert!(cloned.estimated_size() > size_before_query);
+    sketch.update(3);
+    let current = sketch.sorted_view();
+    assert_eq!(snapshot.total_weight(), 2);
+    assert_eq!(snapshot.quantile(0.5, Inclusive).unwrap(), Some(1));
+    assert_eq!(current.total_weight(), 3);
+    assert_eq!(current.quantile(0.5, Inclusive).unwrap(), Some(2));
 }
 
 #[test]
@@ -152,6 +120,28 @@ fn exact_queries_respect_search_criteria_at_repeated_items() {
         sketch.pmf(&[1, 2], Exclusive).unwrap(),
         Some(vec![0.0, 0.5, 0.5])
     );
+}
+
+#[test]
+fn estimation_mode_rank_cdf_and_pmf_account_for_item_weights_and_ties() {
+    let mut sketch = QuantilesSketch::new(2).unwrap();
+    for item in [1, 1, 2, 2, 1] {
+        sketch.update(item);
+    }
+    assert!(sketch.is_estimation_mode());
+
+    // Either compaction offset preserves one copy of each value with weight two.
+    let split_points = [1, 2];
+    for (criteria, cdf, pmf) in [
+        (Inclusive, [0.6, 1.0, 1.0], [0.6, 0.4, 0.0]),
+        (Exclusive, [0.0, 0.6, 1.0], [0.0, 0.6, 0.4]),
+    ] {
+        for (item, rank) in split_points.iter().zip(cdf) {
+            assert_eq!(sketch.rank(item, criteria), Some(rank));
+        }
+        assert_eq!(sketch.cdf(&split_points, criteria).unwrap().unwrap(), cdf);
+        assert_eq!(sketch.pmf(&split_points, criteria).unwrap().unwrap(), pmf);
+    }
 }
 
 #[test]

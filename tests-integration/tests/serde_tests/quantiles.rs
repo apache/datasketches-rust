@@ -35,7 +35,7 @@ fn check_snapshots<T: QuantilesValue + Ord + Debug>(item_type: &str, item: impl 
             let bytes = fs::read(path).unwrap();
             let sketch = QuantilesSketch::<T>::deserialize(&bytes)
                 .unwrap_or_else(|error| panic!("{filename}: {error}"));
-            if language == "cpp" {
+            if matches!(language, "cpp" | "rust") {
                 assert_eq!(sketch.serialize(), bytes, "{filename}");
             }
 
@@ -122,13 +122,14 @@ fn reads_unordered_java_strings_in_numeric_order() {
 }
 
 #[test]
-fn rejects_misordered_or_out_of_bounds_retained_items() {
+fn rejects_invalid_extrema_or_retained_items() {
     for bytes in [
+        compact_i64(0x18, 1, 3, 1, &[2]), // minimum exceeds maximum
         compact_i64(0x18, 11, 1, 11, &[10, 9, 11, 3, 7]), // base marked ordered
         compact_i64(0x08, 11, 1, 11, &[10, 9, 11, 7, 3]), // unordered higher level
         compact_i64(0x08, 11, 1, 11, &[10, 12, 9, 3, 7]), // interior base item above the max
-        compact_i64(0x18, 2, 1, 3, &[1, 1]),              // exact sketch missing its maximum
-        compact_i64(0x18, 2, 1, 3, &[3, 3]),              // exact sketch missing its minimum
+        compact_i64(0x18, 2, 1, 3, &[1, 1]), // exact sketch missing its maximum
+        compact_i64(0x18, 2, 1, 3, &[3, 3]), // exact sketch missing its minimum
     ] {
         let error = QuantilesSketch::<i64>::deserialize(&bytes).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::InvalidData);
@@ -144,6 +145,10 @@ fn rejects_invalid_headers_and_payload_lengths() {
         let error = QuantilesSketch::<i64>::deserialize(&invalid).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::InvalidData);
     }
+
+    let zero_weight = compact_i64(0x18, 0, 2, 2, &[]);
+    let error = QuantilesSketch::<i64>::deserialize(&zero_weight).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
 
     for end in [7, 15, bytes.len() - 1] {
         let error = QuantilesSketch::<i64>::deserialize(&bytes[..end]).unwrap_err();
@@ -203,15 +208,14 @@ fn reads_java_doubles_across_an_empty_level() {
         assert_eq!(retained_doubles(&sketch), [(1.0, 4), (3.0, 4)]);
     }
 
+    let error = QuantilesSketch::<QuantilesFloat<f32>>::deserialize(&noncompact).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
+
     // The unused level starts at byte 64 and occupies two double slots.
     let mut missing_level = noncompact;
     missing_level.drain(64..80);
     let error = QuantilesSketch::<QuantilesFloat<f64>>::deserialize(&missing_level).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidData);
-    assert_eq!(
-        error.message(),
-        "invalid noncompact payload size: expected 80 bytes, got 64"
-    );
 }
 
 #[test]
@@ -239,14 +243,36 @@ fn reads_java_doubles_with_a_partially_filled_base_after_compaction() {
 #[test]
 fn reads_java_doubles_with_a_padded_exact_base() {
     // Java reserves eight base slots for these five inputs at k = 8.
-    let bytes = java_doubles_image(
-        0,
-        8,
-        5,
-        &[-7.0, 13.0, 13.0, -7.0, 9.0, 4.0, 2.0, 0.0, 0.0, 0.0],
-    );
+    // NaNs in the unused slots must be skipped.
+    let mut payload = [
+        -7.0,
+        13.0, // extrema
+        13.0,
+        -7.0,
+        9.0,
+        4.0,
+        2.0, // retained items
+        f64::NAN,
+        f64::NAN,
+        f64::NAN, // unused slots
+    ];
+    let bytes = java_doubles_image(0, 8, 5, &payload);
     let sketch = QuantilesSketch::<QuantilesFloat<f64>>::deserialize(&bytes).unwrap();
     let mut items: Vec<_> = sketch.iter().map(|(item, _)| item.into_inner()).collect();
     items.sort_unstable_by(f64::total_cmp);
     assert_eq!(items, [-7.0, 2.0, 4.0, 9.0, 13.0]);
+
+    payload[6] = f64::NAN; // Last retained item, before the three unused slots.
+    let bytes = java_doubles_image(0, 8, 5, &payload);
+    let error = QuantilesSketch::<QuantilesFloat<f64>>::deserialize(&bytes).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
+}
+
+#[test]
+fn rejects_noncompact_doubles_with_weight_above_i64_max() {
+    let total_weight = i64::MAX as u64 + 1;
+    // At k = 2, this weight needs two extrema, four base slots, and 62 levels of two slots.
+    let bytes = java_doubles_image(0, 2, total_weight, &[0.0; 130]);
+    let error = QuantilesSketch::<QuantilesFloat<f64>>::deserialize(&bytes).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
 }

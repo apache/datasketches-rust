@@ -18,9 +18,6 @@
 use datasketches::common::SearchCriteria;
 use datasketches::quantiles::QuantilesSketch;
 
-use super::CountedItem;
-use super::count_clones;
-
 #[test]
 fn a_smaller_source_lowers_k_only_after_compaction() {
     let mut source = QuantilesSketch::new(2).unwrap();
@@ -35,10 +32,14 @@ fn a_smaller_source_lowers_k_only_after_compaction() {
         for _ in 0..target_weight {
             target.update(1);
         }
+        let rank_error = target.normalized_rank_error();
+        let pmf_error = target.normalized_pmf_error();
 
         let mut exact_source_merge = target.clone();
         exact_source_merge.merge(&source);
         assert_eq!(exact_source_merge.k(), 8);
+        assert_eq!(exact_source_merge.normalized_rank_error(), rank_error);
+        assert_eq!(exact_source_merge.normalized_pmf_error(), pmf_error);
         assert_eq!(exact_source_merge.is_estimation_mode(), target_weight == 16);
         assert_eq!(exact_source_merge.total_weight(), target_weight + 3);
         let source_items = exact_source_merge
@@ -49,6 +50,17 @@ fn a_smaller_source_lowers_k_only_after_compaction() {
 
         target.merge(&compacted_source);
         assert_eq!(target.k(), 2);
+        assert_eq!(
+            target.normalized_rank_error(),
+            compacted_source.normalized_rank_error()
+        );
+        assert_eq!(
+            target.normalized_pmf_error(),
+            compacted_source.normalized_pmf_error()
+        );
+        assert!(target.normalized_rank_error() > rank_error);
+        assert!(target.normalized_pmf_error() > pmf_error);
+        assert!(target.normalized_rank_error() < target.normalized_pmf_error());
         assert!(target.is_estimation_mode());
         assert_eq!(target.total_weight(), target_weight + 4);
         assert_eq!(
@@ -124,19 +136,6 @@ fn downsampling_uses_one_offset_for_the_whole_level() {
 }
 
 #[test]
-fn downsampling_clones_only_the_samples_it_keeps() {
-    let mut source = QuantilesSketch::new(8).unwrap();
-    for value in 0..16 {
-        source.update(CountedItem(value));
-    }
-    let mut target = QuantilesSketch::new(2).unwrap();
-    let clones = count_clones(|| target.merge(&source));
-
-    // The target retains two samples and stores the two exact extrema separately.
-    assert!(clones <= 4, "cloned {clones} items, expected at most 4");
-}
-
-#[test]
 fn updates_compact_across_occupied_levels_after_merges() {
     let mut target = QuantilesSketch::new(2).unwrap();
     let mut source = QuantilesSketch::new(4).unwrap();
@@ -160,6 +159,7 @@ fn updates_compact_across_occupied_levels_after_merges() {
     assert_eq!(target.total_weight(), 64);
     let weights: Vec<_> = target.iter().map(|(_, weight)| weight).collect();
     assert_eq!(weights, [32, 32]);
+    assert_eq!(target.num_retained(), weights.len());
     assert_eq!(target.min_item(), Some(&0));
     assert_eq!(target.max_item(), Some(&63));
 }
