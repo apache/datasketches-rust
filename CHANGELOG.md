@@ -9,6 +9,10 @@ All significant changes to this project will be documented in this file.
 * Add Classic Quantiles (`QuantilesSketch`, `quantiles` feature) for ordered items, with exact extrema, merging across precisions, compact interchange with DataSketches Java and C++, and support for reading Java's default doubles format.
 * Extend `codec::SketchSlice` with `Copy`, `From<&[u8]>`, `std::io::Read`, `position()`, `is_empty()`, and `'a`-lifetime `remaining()`, and add transactional `deserialize_from` (plus `_with_seed` / `deserialize_f32_from` counterparts) across all 15 self-delimiting sketch families for decoding consecutive or embedded sketches without advancing the cursor on error.
 
+### Improvements
+
+* Allow `DdSketch<f64>` to round-trip and merge Java/Go compact images whose positive weights all rounded to `0.0` under `varfloat64` encoding (weights at or below `2^-53`) while retaining exact `min_value`, `max_value`, and `sum` summary statistics across `serialize_compat`, `deserialize_compat`, `merge`, `serialize`, and `deserialize`.
+
 ### Performance improvements
 
 * Speed up large weighted updates to populated KLL sketches and reduce temporary allocations.

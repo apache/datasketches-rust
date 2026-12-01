@@ -237,8 +237,12 @@ impl<W: DdSketchWeight> DdSketch<W> {
         zero_weight: W,
         summary: SummaryState,
     ) -> Self {
-        let is_empty = negative.is_empty() && zero_weight.is_zero() && positive.is_empty();
-        debug_assert_eq!(is_empty, matches!(summary, SummaryState::Empty));
+        let stores_empty = negative.is_empty() && zero_weight.is_zero() && positive.is_empty();
+        debug_assert!(match summary {
+            SummaryState::Empty => stores_empty,
+            SummaryState::Missing => !stores_empty,
+            SummaryState::Active { .. } => !stores_empty || W::ALLOWS_UNDERFLOW,
+        });
         debug_assert!(
             checked_combine_weights(
                 negative.total_weight(),
@@ -304,7 +308,11 @@ impl<W: DdSketchWeight> DdSketch<W> {
         self.mapping.min_indexable_value()
     }
 
-    /// Returns `true` if this sketch has not recorded any finite observations.
+    /// Returns `true` if this sketch has zero accumulated bucket weight.
+    ///
+    /// For `DdSketch<f64>` decoded from a compatibility image whose weights all rounded to `0.0`
+    /// under `varfloat64` encoding, `is_empty()` is `true` while [`min_value`](Self::min_value),
+    /// [`max_value`](Self::max_value), and [`sum`](Self::sum) may still retain the exact summary.
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.negative.is_empty() && self.zero_weight.is_zero() && self.positive.is_empty()
@@ -514,6 +522,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
         }
 
         if other.is_empty() {
+            self.summary.merge_non_empty(other.summary);
             return Ok(());
         }
 
@@ -561,9 +570,9 @@ impl<W: DdSketchWeight> DdSketch<W> {
         self.summary = SummaryState::Empty;
     }
 
-    /// Returns the exact minimum value recorded by this sketch, or `None` if this sketch is empty
-    /// or its exact summary statistics are unknown (after decoding from or merging a compatibility
-    /// image without exact summary blocks).
+    /// Returns the exact minimum value recorded by this sketch, or `None` if no exact summary
+    /// statistics are present (on a fresh empty sketch, or after decoding from or merging a
+    /// compatibility image without exact summary blocks).
     #[inline]
     pub fn min_value(&self) -> Option<f64> {
         match self.summary {
@@ -572,9 +581,9 @@ impl<W: DdSketchWeight> DdSketch<W> {
         }
     }
 
-    /// Returns the exact maximum value recorded by this sketch, or `None` if this sketch is empty
-    /// or its exact summary statistics are unknown (after decoding from or merging a compatibility
-    /// image without exact summary blocks).
+    /// Returns the exact maximum value recorded by this sketch, or `None` if no exact summary
+    /// statistics are present (on a fresh empty sketch, or after decoding from or merging a
+    /// compatibility image without exact summary blocks).
     #[inline]
     pub fn max_value(&self) -> Option<f64> {
         match self.summary {
@@ -583,9 +592,9 @@ impl<W: DdSketchWeight> DdSketch<W> {
         }
     }
 
-    /// Returns the exact sum of recorded values, or `None` if this sketch is empty or its exact
-    /// summary statistics are unknown (after decoding from or merging a compatibility image without
-    /// exact summary blocks).
+    /// Returns the exact sum of recorded values, or `None` if no exact summary statistics are
+    /// present (on a fresh empty sketch, or after decoding from or merging a compatibility image
+    /// without exact summary blocks).
     ///
     /// Accumulated with standard IEEE 754 `f64` addition (`value * weight`); the Java and Go
     /// reference implementations use compensated (Kahan) summation in memory, so `sum` can differ
@@ -818,10 +827,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// compatibility format's `v + 1.0` floating-point counter encoding. For `f64` weights, counts
     /// are encoded directly with `varfloat64` (`v + 1.0`), which rounds fractional weights to the
     /// precision of `v + 1.0` (weights at or below `2^-53` round to `0.0`, matching the Java and
-    /// Go reference implementations), and returns
-    /// [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if a non-empty sketch has no
-    /// retained bucket or [`zero_weight`](Self::zero_weight) above `2^-53` (so every weight would
-    /// encode as `0.0`).
+    /// Go reference implementations, while preserving exact summary statistics when present).
     ///
     /// # Compatibility with reference implementations
     ///

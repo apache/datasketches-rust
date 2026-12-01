@@ -1250,8 +1250,10 @@ fn fractional_native_and_compat_round_trips_and_validation() {
     }
 
     // 2. Non-empty `f64` sketches where every bin and `zero_weight` is `<= 2^-53` (even when their
-    //    sum exceeds `2^-53`) cannot survive `varfloat64` encoding and return `InvalidArgument`,
-    //    while the native format preserves them losslessly.
+    //    sum exceeds `2^-53`) serialize to compat images that preserve exact summary statistics
+    //    even though `varfloat64` rounds bucket weights to `0.0`. The decoded zero-weight sketch
+    //    round-trips through both compat and native formats and propagates its exact summary across
+    //    `merge`, while `DdSketch<u64>` rejects it.
     let mut all_tiny_single = DdSketch::<f64>::new(0.01).unwrap();
     all_tiny_single.update_with_weight(10.0, 1e-20);
     let mut all_tiny_multi = DdSketch::<f64>::new(0.01).unwrap();
@@ -1260,14 +1262,138 @@ fn fractional_native_and_compat_round_trips_and_validation() {
         all_tiny_multi.update_with_weight(v, half_eps);
     }
     assert!(all_tiny_multi.total_weight() + 1.0 > 1.0);
-    for tiny in [&all_tiny_single, &all_tiny_multi] {
+
+    // Also include a Go-style rounded-to-zero payload carrying explicit `FlagCount = 0.0` and a
+    // zero-weight bin block alongside exact summary bounds.
+    let mut go_rounded_zero = all_tiny_single.serialize_compat().unwrap();
+    go_rounded_zero.extend_from_slice(&[0xa0, 0x00, 0x05, 0x01, 0x14, 0x00]);
+
+    for (expected_min, expected_max, expected_sum, compat) in [
+        (
+            10.0,
+            10.0,
+            all_tiny_single.sum().unwrap(),
+            all_tiny_single.serialize_compat().unwrap(),
+        ),
+        (
+            1.0,
+            8.0,
+            all_tiny_multi.sum().unwrap(),
+            all_tiny_multi.serialize_compat().unwrap(),
+        ),
+        (10.0, 10.0, all_tiny_single.sum().unwrap(), go_rounded_zero),
+    ] {
         assert_eq!(
-            tiny.serialize_compat().unwrap_err().kind(),
-            ErrorKind::InvalidArgument
+            DdSketch::<u64>::deserialize_compat(&compat, StoreKind::default())
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
         );
+
+        let decoded = DdSketch::<f64>::deserialize_compat(&compat, StoreKind::default()).unwrap();
+        assert!(decoded.is_empty());
+        assert_eq!(decoded.total_weight(), 0.0);
+        assert_eq!(decoded.quantile(0.5).unwrap(), None);
+        assert_eq!(decoded.min_value(), Some(expected_min));
+        assert_eq!(decoded.max_value(), Some(expected_max));
+        assert_eq!(decoded.sum(), Some(expected_sum));
+
+        // Both native and compat re-encoding preserve the rounded-to-zero exact summary.
+        let native_bytes = decoded.serialize();
+        let native_rt = DdSketch::<f64>::deserialize(&native_bytes).unwrap();
+        assert!(native_rt.is_empty());
+        assert_eq!(native_rt.min_value(), Some(expected_min));
+        assert_eq!(native_rt.max_value(), Some(expected_max));
+        assert_eq!(native_rt.sum(), Some(expected_sum));
+        assert_eq!(
+            DdSketch::<u64>::deserialize(&native_bytes)
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+
+        let compat_rt = DdSketch::<f64>::deserialize_compat(
+            &decoded.serialize_compat().unwrap(),
+            StoreKind::default(),
+        )
+        .unwrap();
+        assert_eq!(compat_rt.min_value(), Some(expected_min));
+        assert_eq!(compat_rt.max_value(), Some(expected_max));
+        assert_eq!(compat_rt.sum(), Some(expected_sum));
+
+        // Merging propagates bounds and sum into both empty and populated peers, while leaving a
+        // summary-less peer without summary statistics.
+        for initial in [None, Some(5.0)] {
+            let mut merged = DdSketch::<f64>::new(0.01).unwrap();
+            if let Some(v) = initial {
+                merged.update(v);
+            }
+            merged.merge(&decoded).unwrap();
+
+            let want_min = initial.map_or(expected_min, |v| v.min(expected_min));
+            let want_max = initial.map_or(expected_max, |v| v.max(expected_max));
+            let want_sum = initial.unwrap_or(0.0) + expected_sum;
+            assert_eq!(merged.is_empty(), initial.is_none());
+            assert_eq!(merged.min_value(), Some(want_min));
+            assert_eq!(merged.max_value(), Some(want_max));
+            assert_eq!(merged.sum(), Some(want_sum));
+        }
+
+        // Merging into a non-empty summary-less peer keeps its summary as `None`.
+        let mut bare_wire = compat_mapping_header(0x0e, 1.020_002_282_805_862_8, 0.0);
+        bare_wire.extend_from_slice(&[0x09, 0x01, 0x64]);
+        let mut bare_peer =
+            DdSketch::<f64>::deserialize_compat(&bare_wire, StoreKind::default()).unwrap();
+        bare_peer.merge(&decoded).unwrap();
+        assert_eq!(bare_peer.min_value(), None);
+    }
+
+    // Native format continues to preserve tiny positive weights losslessly.
+    for tiny in [&all_tiny_single, &all_tiny_multi] {
         let rt = DdSketch::<f64>::deserialize(&tiny.serialize()).unwrap();
         assert_eq!(rt.total_weight().to_bits(), tiny.total_weight().to_bits());
     }
+
+    // Corrupted zero-weight `f64` images (missing max, count without bounds, sign-inconsistent
+    // sum, or native non-empty header without summary flag) are still rejected with `InvalidData`.
+    let empty_f64_compat = DdSketch::<f64>::new(0.01)
+        .unwrap()
+        .serialize_compat()
+        .unwrap();
+    let mut only_min = empty_f64_compat.clone();
+    only_min.push(0x88);
+    only_min.extend_from_slice(&10.0_f64.to_le_bytes());
+
+    let mut count_without_bounds = empty_f64_compat.clone();
+    count_without_bounds.extend_from_slice(&[0xa0, 0x02]);
+
+    let mut bad_zero_sum = empty_f64_compat;
+    bad_zero_sum.push(0x88);
+    bad_zero_sum.extend_from_slice(&10.0_f64.to_le_bytes());
+    bad_zero_sum.push(0x8c);
+    bad_zero_sum.extend_from_slice(&10.0_f64.to_le_bytes());
+    bad_zero_sum.push(0x84);
+    bad_zero_sum.extend_from_slice(&(-1.0_f64).to_le_bytes());
+
+    for corrupt in [&only_min, &count_without_bounds, &bad_zero_sum] {
+        assert_eq!(
+            DdSketch::<f64>::deserialize_compat(corrupt, StoreKind::default())
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+    }
+
+    let mut native_zero_no_summary = DdSketch::<f64>::new(0.01).unwrap().serialize();
+    native_zero_no_summary[3] &= !(1 << 4);
+    native_zero_no_summary.extend_from_slice(&0.0_f64.to_le_bytes());
+    native_zero_no_summary.extend_from_slice(&[0x00, 0x00]);
+    assert_eq!(
+        DdSketch::<f64>::deserialize(&native_zero_no_summary)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
 
     // 3. Sign-impossible `f64` compat summaries (positive store non-empty with `max <= 0`, or
     //    negative store non-empty with `min >= 0`) are still rejected with `InvalidData`.
