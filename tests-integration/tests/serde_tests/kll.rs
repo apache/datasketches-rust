@@ -32,7 +32,7 @@ use crate::serialization_test_data;
 const DEFAULT_K: u16 = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct NumericString(pub(super) String);
+struct NumericString(String);
 
 impl Ord for NumericString {
     fn cmp(&self, other: &Self) -> Ordering {

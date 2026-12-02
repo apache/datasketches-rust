@@ -16,12 +16,12 @@
 // under the License.
 
 use super::sketch::QuantilesSketch;
+use super::sorted_view::SortedView;
+use super::sorted_view::pmf_from_cdf;
+use super::sorted_view::rank;
+use super::sorted_view::validate_rank;
+use super::sorted_view::validate_split_points;
 use crate::common::SearchCriteria;
-use crate::common::sorted_view::SortedView;
-use crate::common::sorted_view::pmf_from_cdf;
-use crate::common::sorted_view::rank;
-use crate::common::sorted_view::validate_rank;
-use crate::common::sorted_view::validate_split_points;
 use crate::error::Error;
 
 impl<T: Clone + Ord> QuantilesSketch<T> {
@@ -29,7 +29,7 @@ impl<T: Clone + Ord> QuantilesSketch<T> {
     ///
     /// Reuse this snapshot for repeated quantile, CDF, or PMF queries to avoid rebuilding the view.
     pub fn sorted_view(&self) -> SortedView<T> {
-        SortedView::new(&self.levels, false, self.min_item().zip(self.max_item()))
+        SortedView::new(&self.levels, self.min_item().zip(self.max_item()))
     }
 
     /// Estimates the fraction of items below `item` (`Exclusive`) or at or below it (`Inclusive`).
@@ -37,7 +37,6 @@ impl<T: Clone + Ord> QuantilesSketch<T> {
     pub fn rank(&self, item: &T, criteria: SearchCriteria) -> Option<f64> {
         rank(
             &self.levels,
-            false,
             self.min_item().zip(self.max_item()),
             self.total_weight(),
             item,

@@ -15,17 +15,60 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use std::cmp::Ordering;
 use std::fmt::Debug;
 use std::fs;
 
+use datasketches::codec::SketchBytes;
+use datasketches::codec::SketchSlice;
 use datasketches::common::SearchCriteria;
+use datasketches::error::Error;
 use datasketches::error::ErrorKind;
 use datasketches::quantiles::QuantilesFloat;
 use datasketches::quantiles::QuantilesSketch;
 use datasketches::quantiles::QuantilesValue;
 
-use super::kll::NumericString;
 use crate::serialization_test_data;
+
+#[derive(Debug, Clone)]
+struct NumericString(String);
+
+impl Ord for NumericString {
+    fn cmp(&self, other: &Self) -> Ordering {
+        let parse = |value: &str| value.trim_start().parse::<u64>().unwrap();
+        parse(&self.0).cmp(&parse(&other.0))
+    }
+}
+
+impl PartialEq for NumericString {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for NumericString {}
+
+impl PartialOrd for NumericString {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl QuantilesValue for NumericString {
+    const MIN_SERIALIZED_SIZE: usize = String::MIN_SERIALIZED_SIZE;
+
+    fn serialized_size(value: &Self) -> usize {
+        String::serialized_size(&value.0)
+    }
+
+    fn serialize(value: &Self, bytes: &mut SketchBytes) {
+        String::serialize(&value.0, bytes);
+    }
+
+    fn deserialize(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
+        String::deserialize(input).map(Self)
+    }
+}
 
 fn check_snapshots<T: QuantilesValue + Ord + Debug>(item_type: &str, item: impl Fn(u64) -> T) {
     for language in ["cpp", "java", "rust"] {

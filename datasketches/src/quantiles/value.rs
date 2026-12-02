@@ -17,13 +17,13 @@
 
 use std::mem::size_of;
 
-use super::quantiles_float::QuantilesFloat;
+use super::float::QuantilesFloat;
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
 use crate::codec::assert::insufficient_data;
 use crate::error::Error;
 
-/// Item encoding for KLL and Classic Quantiles sketches.
+/// Item encoding for Classic Quantiles sketches.
 ///
 /// A round trip must preserve an item's ordering relative to other items.
 ///

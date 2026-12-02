@@ -21,6 +21,7 @@ use std::ops::Deref;
 
 use crate::error::Error;
 
+// TODO: Unify QuantilesFloat, KllFloat, and ReqFloat in a separate refactor.
 /// A non-NaN float with a total order for quantile queries.
 ///
 /// Infinities sort numerically. `-0.0` and `+0.0` compare equal and retain their signs.

@@ -28,10 +28,6 @@ pub use self::search_criteria::SearchCriteria;
 
 #[cfg(any(feature = "cpc", feature = "hll"))]
 pub(crate) mod inv_pow2;
-#[cfg(any(feature = "kll", feature = "quantiles"))]
-pub(crate) mod quantiles_float;
-#[cfg(any(feature = "kll", feature = "quantiles"))]
-pub(crate) mod quantiles_value;
 #[cfg(any(
     feature = "aod",
     feature = "density",
@@ -42,5 +38,3 @@ pub(crate) mod quantiles_value;
     feature = "tuple",
 ))]
 pub(crate) mod random;
-#[cfg(any(feature = "kll", feature = "quantiles"))]
-pub(crate) mod sorted_view;

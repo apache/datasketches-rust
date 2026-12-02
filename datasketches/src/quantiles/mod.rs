@@ -56,11 +56,14 @@
 //! # Ok::<(), datasketches::error::Error>(())
 //! ```
 
+mod float;
 mod query;
 mod serialization;
 mod sketch;
+mod sorted_view;
+mod value;
 
+pub use self::float::QuantilesFloat;
 pub use self::sketch::QuantilesSketch;
-pub use crate::common::quantiles_float::QuantilesFloat;
-pub use crate::common::quantiles_value::QuantilesValue;
-pub use crate::common::sorted_view::SortedView;
+pub use self::sorted_view::SortedView;
+pub use self::value::QuantilesValue;
