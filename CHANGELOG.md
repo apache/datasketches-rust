@@ -4,6 +4,10 @@ All significant changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Performance improvements
+
+* Speed up large weighted updates to populated KLL sketches and reduce temporary allocations.
+
 ## v0.7.1
 
 ### New features
