@@ -37,8 +37,12 @@ fn default_union_builder() -> TupleUnionBuilder<DefaultUnionPolicy<u64>> {
 
 #[test]
 fn builder_validates_configuration_at_build() {
+    let error = default_union_builder().lg_k(3).build().unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+
     let error = default_union_builder().lg_k(27).build().unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+    default_union_builder().lg_k(4).build().unwrap();
 
     let error = default_union_builder()
         .sampling_probability(-0.1)
