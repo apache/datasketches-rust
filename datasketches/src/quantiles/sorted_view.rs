@@ -150,6 +150,10 @@ impl<T: Clone + Ord> SortedView<T> {
 
         let mut entries = merge_sorted_runs(&mut runs);
         if let Some((min_item, max_item)) = extrema {
+            debug_assert!(
+                entries.len() != 1 || entries[0].cumulative_weight != 1 || min_item == max_item,
+                "a single retained item of weight one cannot have distinct extrema"
+            );
             let first = entries
                 .first_mut()
                 .expect("a sketch with extrema has retained items");
