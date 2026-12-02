@@ -935,25 +935,29 @@ impl<T: Clone + Ord> KllSketch<T> {
         let num_levels = ((u64::BITS - weight.leading_zeros()) as usize).min(MAX_NUM_LEVELS);
         let top_level = num_levels - 1;
         let provisional_levels = self.levels.len().max(num_levels);
-        let mut work_levels = std::mem::take(&mut self.levels);
-        work_levels.resize_with(provisional_levels, Vec::new);
+        self.levels.resize_with(provisional_levels, Vec::new);
 
-        for (level, work_level) in work_levels.iter_mut().enumerate().take(top_level).skip(1) {
+        for (level, items) in self.levels.iter_mut().enumerate().take(top_level).skip(1) {
             if (weight >> level) & 1 != 0 {
-                merge_slice_into_level(work_level, std::slice::from_ref(&item));
+                let pos = items.partition_point(|v| v < &item);
+                items.insert(pos, item.clone());
             }
         }
 
         let top_count = (weight >> top_level) as usize;
-        let mut top_items = Vec::with_capacity(top_count);
-        for _ in 1..top_count {
-            top_items.push(item.clone());
-        }
-        top_items.push(item);
-        merge_into_level(&mut work_levels[top_level], top_items);
+        let items = &mut self.levels[top_level];
+        let pos = items.partition_point(|v| v < &item);
+        items.splice(pos..pos, std::iter::repeat_n(item, top_count));
 
-        self.levels = general_compress(work_levels, self.k, self.is_level_zero_sorted);
         self.refresh_capacity_state();
+        if self.num_retained >= self.capacity {
+            self.levels = general_compress(
+                std::mem::take(&mut self.levels),
+                self.k,
+                self.is_level_zero_sorted,
+            );
+            self.refresh_capacity_state();
+        }
         self.n = final_n;
 
         debug_assert_eq!(
@@ -1138,18 +1142,6 @@ fn downsample<T, I: ExactSizeIterator<Item = T>>(items: I, offset: bool, use_up:
         .enumerate()
         .filter_map(|(idx, item)| if idx % 2 == parity { Some(item) } else { None })
         .collect()
-}
-
-fn merge_into_level<T: Ord>(target: &mut Vec<T>, right: Vec<T>) {
-    if right.is_empty() {
-        return;
-    }
-    let left = std::mem::take(target);
-    *target = if left.is_empty() {
-        right
-    } else {
-        merge_sorted_vec(left, right)
-    };
 }
 
 fn merge_slice_into_level<T: Clone + Ord>(target: &mut Vec<T>, right: &[T]) {
