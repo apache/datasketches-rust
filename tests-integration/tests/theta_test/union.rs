@@ -31,8 +31,22 @@ use tests_integration::ZERO_HASH_SEED;
 
 #[test]
 fn builder_validates_configuration_at_build() {
+    let error = ThetaUnionBuilder::default().lg_k(3).build().unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+
     let error = ThetaUnionBuilder::default().lg_k(27).build().unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+
+    let mut union = ThetaUnionBuilder::default().lg_k(4).build().unwrap();
+    let mut sketch = ThetaSketchBuilder::default().lg_k(4).build().unwrap();
+    for value in 0..10 {
+        sketch.update(value);
+    }
+    union.update(&sketch).unwrap();
+    let result = union.to_sketch(true);
+    assert_eq!(result.estimate(), 10.0);
+    assert_eq!(result.num_retained(), 10);
+    assert!(!result.is_estimation_mode());
 
     let error = ThetaUnionBuilder::default()
         .sampling_probability(0.0)

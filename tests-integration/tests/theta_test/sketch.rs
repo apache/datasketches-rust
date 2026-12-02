@@ -31,8 +31,16 @@ use tests_integration::ZERO_HASH_SEED;
 
 #[test]
 fn builder_validates_configuration_at_build() {
-    let error = ThetaSketchBuilder::default().lg_k(4).build().unwrap_err();
+    let error = ThetaSketchBuilder::default().lg_k(3).build().unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+    assert_eq!(
+        ThetaSketchBuilder::default()
+            .lg_k(4)
+            .build()
+            .unwrap()
+            .lg_k(),
+        4
+    );
 
     let error = ThetaSketchBuilder::default()
         .sampling_probability(f32::NAN)
@@ -45,6 +53,33 @@ fn builder_validates_configuration_at_build() {
         .build()
         .unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+}
+
+#[test]
+fn min_lg_k_estimates_trims_and_round_trips() {
+    // lg_k = 4 (nominal 16) is the smallest size Java, C++, and Go accept. The hash table is
+    // floored at 32 slots, so the sketch can retain more than 16 entries between rebuilds.
+    let mut sketch = ThetaSketchBuilder::default().lg_k(4).build().unwrap();
+    const N: i64 = 10_000;
+    let mut max_retained = 0;
+    for value in 0..N {
+        sketch.update(value);
+        max_retained = max_retained.max(sketch.num_retained());
+    }
+    assert!(sketch.is_estimation_mode());
+    assert!(sketch.theta() < 1.0);
+    assert!(max_retained > 16);
+    assert!(max_retained <= 32);
+    assert!(sketch.lower_bound(NumStdDev::Two) <= N as f64);
+    assert!(sketch.upper_bound(NumStdDev::Two) >= N as f64);
+
+    sketch.trim();
+    assert_eq!(sketch.num_retained(), 16);
+
+    let compact = sketch.compact(true);
+    let decoded = CompactThetaSketch::deserialize(&compact.serialize()).unwrap();
+    assert_eq!(decoded.num_retained(), compact.num_retained());
+    assert_eq!(decoded.estimate(), compact.estimate());
 }
 
 #[test]

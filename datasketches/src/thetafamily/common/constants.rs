@@ -20,10 +20,17 @@
 /// The shared format uses a 63-bit hash domain, bounded by `i64::MAX`, as in datasketches-java.
 pub const MAX_THETA: u64 = i64::MAX as u64;
 
-/// Minimum log2 of K.
-pub const MIN_LG_K: u8 = 5;
+/// Minimum log2 of nominal entries (K).
+///
+/// The internal hash table is floored separately by [`MIN_LG_ARR`].
+pub const MIN_LG_K: u8 = 4;
 /// Maximum log2 of K.
 pub const MAX_LG_K: u8 = 26;
+/// Minimum log2 of the internal hash table size.
+///
+/// The table needs slots above the nominal size so a sketch can hold transient entries before a
+/// rebuild. Matches `ThetaUtil.MIN_LG_ARR_LONGS`.
+pub const MIN_LG_ARR: u8 = 5;
 /// Default log2 of K.
 pub const DEFAULT_LG_K: u8 = 12;
 
