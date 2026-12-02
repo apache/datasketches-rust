@@ -160,14 +160,16 @@ impl<T: Clone + Ord> SortedView<T> {
             let min = first.split_off_endpoint(min_item);
             let last = entries.last_mut().unwrap();
             let max = last.split_off_endpoint(max_item);
-            if min.is_some() || max.is_some() {
-                let mut adjusted = Vec::with_capacity(
-                    entries.len() + usize::from(min.is_some()) + usize::from(max.is_some()),
-                );
-                adjusted.extend(min);
+            if let Some(min) = min {
+                let mut adjusted =
+                    Vec::with_capacity(entries.len() + 1 + usize::from(max.is_some()));
+                adjusted.push(min);
                 adjusted.append(&mut entries);
                 adjusted.extend(max);
                 entries = adjusted;
+            } else if let Some(max) = max {
+                entries.reserve_exact(1);
+                entries.push(max);
             }
         }
         let mut total_weight = 0;
