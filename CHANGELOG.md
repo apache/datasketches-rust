@@ -4,6 +4,10 @@ All significant changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Bug fixes
+
+* `CpcSketch::deserialize` of an empty sketch now keeps the HIP estimator's initial probability factor. Updating the restored sketch produces the same finite estimate as updating a sketch that was never serialized; previously that estimate was infinite.
+
 ## v0.7.1
 
 ### New features
