@@ -30,6 +30,7 @@ pub struct QuantilesFloat<T>(T);
 
 impl<T> QuantilesFloat<T> {
     /// Returns the wrapped floating-point value.
+    #[inline(always)]
     pub fn into_inner(self) -> T {
         self.0
     }
@@ -63,7 +64,7 @@ macro_rules! impl_quantiles_float {
             /// # Errors
             ///
             /// Returns `InvalidArgument` if `value` is NaN.
-            #[inline]
+            #[inline(always)]
             pub fn new(value: $float) -> Result<Self, Error> {
                 if value.is_nan() {
                     return Err(Error::invalid_argument(
@@ -77,7 +78,7 @@ macro_rules! impl_quantiles_float {
         impl Eq for QuantilesFloat<$float> {}
 
         impl Ord for QuantilesFloat<$float> {
-            #[inline]
+            #[inline(always)]
             fn cmp(&self, other: &Self) -> Ordering {
                 // Construction rules out NaN, so these comparisons cover every possible value.
                 if self.0 < other.0 {
