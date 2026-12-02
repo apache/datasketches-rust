@@ -111,7 +111,14 @@ impl<T> QuantilesSketch<T> {
 
     /// Returns the number of retained items.
     pub fn num_retained(&self) -> usize {
-        self.levels.iter().map(Vec::len).sum()
+        let base_count = self.levels[0].len();
+        if !self.is_estimation_mode() {
+            return base_count;
+        }
+
+        // Dividing by 2 * k gives a bitmap with one bit per occupied upper level.
+        let occupied_levels = self.total_weight >> (self.k.trailing_zeros() + 1);
+        base_count + occupied_levels.count_ones() as usize * usize::from(self.k)
     }
 
     /// Returns the smallest observed item, or `None` if the sketch is empty.
