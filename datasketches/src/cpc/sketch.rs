@@ -630,7 +630,9 @@ impl CpcSketch {
         let mut table_num_entries = 0;
         let mut table_data_words = 0;
         let mut window_data_words = 0;
-        let mut kxp = 0.0;
+        // Empty images set HAS_HIP but omit KxP. Absent means the constructor's initial value, k.
+        // Zero is not that value: the next update would divide by it and estimate infinity.
+        let mut stored_kxp = None;
         let mut hip_est_accum = 0.0;
 
         if has_table || has_window {
@@ -642,7 +644,7 @@ impl CpcSketch {
                     .read_u32_le()
                     .map_err(insufficient_data("table_num_entries"))?;
                 if has_hip {
-                    kxp = cursor.read_f64_le().map_err(insufficient_data("kxp"))?;
+                    stored_kxp = Some(cursor.read_f64_le().map_err(insufficient_data("kxp"))?);
                     hip_est_accum = cursor
                         .read_f64_le()
                         .map_err(insufficient_data("hip_est_accum"))?;
@@ -661,7 +663,7 @@ impl CpcSketch {
                     as usize;
             }
             if has_hip && !(has_table && has_window) {
-                kxp = cursor.read_f64_le().map_err(insufficient_data("kxp"))?;
+                stored_kxp = Some(cursor.read_f64_le().map_err(insufficient_data("kxp"))?);
                 hip_est_accum = cursor
                     .read_f64_le()
                     .map_err(insufficient_data("hip_est_accum"))?;
@@ -683,6 +685,7 @@ impl CpcSketch {
         if !(MIN_LG_K..=MAX_LG_K).contains(&lg_k) {
             return Err(Error::deserial(format!("lg_k out of range; got {}", lg_k)));
         }
+        let kxp = stored_kxp.unwrap_or_else(|| f64::from(1_u32 << lg_k));
         if first_interesting_column > 63 {
             return Err(Error::deserial(format!(
                 "first_interesting_column out of range; got {}",

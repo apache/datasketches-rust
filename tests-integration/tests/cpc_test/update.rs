@@ -66,3 +66,28 @@ fn test_invalid_lg_k_returns_error() {
         assert_eq!(error.kind(), ErrorKind::InvalidArgument);
     }
 }
+
+#[test]
+fn update_after_empty_round_trip_matches_direct_updates() {
+    // An empty image sets the HIP flag but does not store KxP. Restoring it must still start
+    // from k, or the next update divides by zero and the estimate becomes infinite.
+    let empty = CpcSketch::new(11).unwrap();
+    let bytes = empty.serialize();
+    let mut restored = CpcSketch::deserialize(&bytes).unwrap();
+    assert!(restored.is_empty());
+    assert_eq!(restored.estimate(), 0.0);
+
+    let mut reference = CpcSketch::new(11).unwrap();
+    for value in 0..1000 {
+        reference.update(value);
+        restored.update(value);
+    }
+
+    assert_eq!(restored.estimate(), reference.estimate());
+    assert!(restored.estimate().is_finite());
+    assert_that!(
+        restored.estimate(),
+        near(1000.0, RELATIVE_ERROR_FOR_LG_K_11 * 1000.0)
+    );
+    assert_eq!(restored.serialize(), reference.serialize());
+}
