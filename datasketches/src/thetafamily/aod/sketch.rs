@@ -632,7 +632,7 @@ impl Default for ArrayOfDoublesSketchBuilder {
 }
 
 impl ArrayOfDoublesSketchBuilder {
-    /// Sets `lg_k`, the base-2 logarithm of the nominal capacity (`5..=26`).
+    /// Sets `lg_k`, the base-2 logarithm of the nominal capacity (`4..=26`).
     pub fn lg_k(mut self, lg_k: u8) -> Self {
         self.lg_k = lg_k;
         self
@@ -666,7 +666,7 @@ impl ArrayOfDoublesSketchBuilder {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `num_values` is zero, `lg_k` is outside `5..=26`,
+    /// Returns `InvalidArgument` if `num_values` is zero, `lg_k` is outside `4..=26`,
     /// `sampling_probability` is outside `(0.0, 1.0]`, or the computed seed hash is zero.
     pub fn build(self) -> Result<ArrayOfDoublesSketch, Error> {
         let table = AodHashTable::new_aod(
