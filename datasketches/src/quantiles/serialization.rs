@@ -109,15 +109,20 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
 
     /// Deserializes a version `3` Classic Quantiles sketch.
     ///
+    /// For noncompact images, [`QuantilesValue::MIN_SERIALIZED_SIZE`] must equal `8`.
+    /// The decoder must consume exactly eight bytes per item.
+    ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is malformed or has trailing bytes.
+    /// Returns `InvalidData` if the image is malformed, has trailing bytes, or uses
+    /// an item encoding that does not meet the image format's size requirements.
     ///
     /// # Cross-language compatibility
     ///
     /// Also accepts data serialized by other DataSketches implementations when the
     /// [item encoding and ordering](QuantilesValue) match.
-    /// Use [`QuantilesFloat<f64>`](super::QuantilesFloat) to read noncompact doubles written by DataSketches Java's `toByteArray()`.
+    /// Use [`QuantilesFloat<f64>`](super::QuantilesFloat) to read noncompact doubles
+    /// written by DataSketches Java's `toByteArray()`.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         let mut input = SketchSlice::new(bytes);
         let preamble_longs = input
@@ -139,6 +144,11 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
             )));
         }
         let compact = flags & FLAG_COMPACT != 0;
+        if !compact && T::MIN_SERIALIZED_SIZE != size_of::<f64>() {
+            return Err(Error::deserial(
+                "noncompact Classic Quantiles images require a minimum item size of exactly 8 bytes",
+            ));
+        }
         let mut sketch = Self::new(k).map_err(|error| Error::deserial(error.message()))?;
         if flags & FLAG_EMPTY != 0 {
             // Java direct compact can declare two longs for an eight-byte empty sketch.

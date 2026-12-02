@@ -188,6 +188,34 @@ fn retained_doubles(sketch: &QuantilesSketch<QuantilesFloat<f64>>) -> Vec<(f64, 
 }
 
 #[test]
+fn noncompact_images_require_an_eight_byte_minimum_item_size() {
+    fn check_compact_only<T: QuantilesValue + Ord + Debug>(images: [&[u8]; 2], item: T) {
+        for image in images {
+            let error = QuantilesSketch::<T>::deserialize(image).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::InvalidData);
+        }
+
+        let mut sketch = QuantilesSketch::new(2).unwrap();
+        sketch.update(item);
+        let restored = QuantilesSketch::<T>::deserialize(&sketch.serialize()).unwrap();
+        assert_eq!(restored.min_item(), sketch.min_item());
+    }
+
+    let empty = [1, 3, 8, 0x04, 2, 0, 0, 0];
+    // The same eight bytes encode the length-prefixed string "ABCD".
+    let value = f64::from_le_bytes([4, 0, 0, 0, b'A', b'B', b'C', b'D']);
+    let nonempty = java_doubles_image(0, 2, 1, &[value, value, value, 0.0, 0.0, 0.0]);
+    let sketch = QuantilesSketch::<QuantilesFloat<f64>>::deserialize(&empty).unwrap();
+    assert!(sketch.is_empty());
+    let sketch = QuantilesSketch::<QuantilesFloat<f64>>::deserialize(&nonempty).unwrap();
+    assert_eq!(retained_doubles(&sketch), [(value, 1)]);
+
+    let images = [&empty[..], &nonempty[..]];
+    check_compact_only(images, String::from("ABCD"));
+    check_compact_only(images, QuantilesFloat::<f32>::new(42.0).unwrap());
+}
+
+#[test]
 fn reads_java_doubles_across_an_empty_level() {
     // Java writes both images for a sketch fed four 1s and four 3s.
     let compact = java_doubles_image(0x1a, 2, 8, &[1.0, 3.0, 1.0, 3.0]);
@@ -207,9 +235,6 @@ fn reads_java_doubles_across_an_empty_level() {
         assert_eq!(sketch.total_weight(), 8);
         assert_eq!(retained_doubles(&sketch), [(1.0, 4), (3.0, 4)]);
     }
-
-    let error = QuantilesSketch::<QuantilesFloat<f32>>::deserialize(&noncompact).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::InvalidData);
 
     // The unused level starts at byte 64 and occupies two double slots.
     let mut missing_level = noncompact;
