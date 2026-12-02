@@ -176,6 +176,7 @@ impl<T: fmt::Debug> fmt::Debug for QuantilesSketch<T> {
             .field("total_weight", &self.total_weight())
             .field("is_empty", &self.is_empty())
             .field("is_estimation_mode", &self.is_estimation_mode())
+            .field("num_levels", &self.levels.len())
             .field("num_retained", &self.num_retained())
             .field("min_item", &self.min_item())
             .field("max_item", &self.max_item())
