@@ -19,7 +19,7 @@
 
 # Release Process for Rust Components
 
-This document describes the manual process for releasing Apache DataSketches Rust. The signed source archive in the Apache distribution repository is the artifact approved by the PMC. The crates.io package is an additional distribution channel.
+Apache Trusted Releases (ATR) stages the source ZIP for the DataSketches PMC vote and publishes the approved revision to the Apache distribution repository. The release manager publishes the crates.io packages from the corresponding Git commits.
 
 ## Release terminology and variables
 
@@ -28,8 +28,8 @@ The release process uses:
 - `release_version`: the final version proposed for release.
 - `previous_release_version`: the final version superseded by this release.
 - `rc_version`: the release candidate and voting round suffix, such as `rc.1`.
-- `release_candidate_version`: the candidate tag and `dist/dev` directory, formed as `${release_version}-${rc_version}`.
-- `artifact_name`: the final-version source archive name. The RC suffix belongs in the tag and staging directory, not the archive name.
+- `release_candidate_version` is the Git tag for the voting round, formed as `${release_version}-${rc_version}`.
+- `artifact_name` is the final-version source ZIP name. Each new RC for the same version produces a new ATR draft revision.
 
 Set the release-specific values once in the shell used for the release. Replace every placeholder before continuing:
 
@@ -39,7 +39,7 @@ set -euo pipefail
 release_version="X.Y.Z"
 previous_release_version="A.B.C"
 rc_version="rc.N"
-signing_key_fingerprint="<40-character primary key fingerprint without spaces>"
+signing_key_fingerprint="<uppercase primary fingerprint of the DataSketches automated release signing key>"
 
 if [[ ! "$release_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "invalid release_version: $release_version" >&2
@@ -53,7 +53,7 @@ if [[ ! "$rc_version" =~ ^rc\.[1-9][0-9]*$ ]]; then
   echo "invalid rc_version: $rc_version" >&2
   exit 1
 fi
-if [[ ! "$signing_key_fingerprint" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+if [[ ! "$signing_key_fingerprint" =~ ^([0-9A-F]{40}|[0-9A-F]{64})$ ]]; then
   echo "invalid signing key fingerprint" >&2
   exit 1
 fi
@@ -62,32 +62,12 @@ if [[ "$release_version" == "$previous_release_version" ]]; then
   exit 1
 fi
 
-signing_key_fingerprint="$(
-  printf '%s' "$signing_key_fingerprint" | tr '[:lower:]' '[:upper:]'
-)"
 rc_number="${rc_version#rc.}"
 release_candidate_version="${release_version}-${rc_version}"
-artifact_stem="apache-datasketches-rust-${release_version}-src"
-artifact_name="${artifact_stem}.zip"
-archive_root="$artifact_stem"
-dist_dev_base_url="https://dist.apache.org/repos/dist/dev/datasketches/rust"
+archive_root="apache-datasketches-rust-${release_version}-src"
+artifact_name="${archive_root}.zip"
+candidate_url="https://releases.apache.org/download/path/datasketches-rust/${release_version}"
 dist_release_base_url="https://dist.apache.org/repos/dist/release/datasketches/rust"
-candidate_url="${dist_dev_base_url}/${release_candidate_version}"
-
-printf '%s\n' \
-  "release_version=$release_version" \
-  "previous_release_version=$previous_release_version" \
-  "release_candidate_version=$release_candidate_version" \
-  "artifact_name=$artifact_name" \
-  "signing_key_fingerprint=$signing_key_fingerprint"
-
-gpg --list-secret-keys "$signing_key_fingerprint"
-if ! gpg --batch --with-colons --list-secret-keys "$signing_key_fingerprint" |
-  awk -F: '$1 == "uid" { print $10 }' |
-  grep -F '@apache.org' >/dev/null; then
-  echo "signing key $signing_key_fingerprint has no user ID containing an @apache.org email address" >&2
-  exit 1
-fi
 ```
 
 Run this block again if a later step starts in another shell. Increment `rc_version` and recompute the derived values when preparing another candidate.
@@ -102,26 +82,19 @@ Pull requests targeting `main` run CI checks for:
 - Serialization compatibility tests after preparing the pinned TCK data.
 - A locked `Cargo.lock`.
 
-CI does not run on every push to `main` or on release tags. Complete the local release checks below and make sure the release-preparation pull request has passed CI before creating a release candidate.
+Push the RC tag after the release-preparation pull request passes CI. The [compose workflow](.github/workflows/release-compose.yml) also exercises source packaging on pull requests that change the release configuration.
 
 ## Prerequisites
 
-1. **crates.io access**: Run `cargo login` with an account authorized to publish `datasketches`.
-2. **GPG setup**: Use an Apache code-signing key that is present in the DataSketches `KEYS` file and has a user ID containing an `@apache.org` email address.
-3. **SVN access**: Confirm that the release manager can write to `dist/dev` and that a PMC member can write to `dist/release`.
-4. **Release tools**: Install Git, GPG, SVN, `unzip`, and the tools required by `cargo x lint`.
-5. **Clean checkout**: Start from a current checkout of `main` with no local changes.
+- Use an ASF-linked GitHub account with permission to push the RC tag and start ATR uploads as a DataSketches PMC member or designated release manager.
+- Run `cargo login` with an account authorized to publish `datasketches`. Install Git, GPG, `unzip`, and the tools required by `cargo x lint`. Start with a clean checkout of `main`.
+- Obtain the automated signing key's primary fingerprint from the PMC and check it against the [DataSketches KEYS file](https://downloads.apache.org/datasketches/KEYS).
 
-## Public communication checkpoints
+### One-time setup for automated signing
 
-The release manager is responsible for the `[VOTE]`, `[CANCEL][VOTE]`, `[RESULT][VOTE]`, and `[ANNOUNCE]` messages. For each message:
+Submit the compose workflow and the independent rebuild in Step 5 to ASF Security for review before first use. Ask ASF Infrastructure to provision a signing-only project key with UID `DataSketches Automated Release Signing <private@datasketches.apache.org>`. In the `release` GitHub environment, Infrastructure sets `GPG_SECRET_KEY` (armored private key), `SOURCE_SIGNING_FINGERPRINT` (uppercase primary fingerprint), and `GPG_PASSPHRASE` if the key is passphrase-protected. The public key belongs in the committee's `KEYS` file and must be imported into ATR. See [ASF automated release signing](https://infra.apache.org/release-signing.html#automated-release-signing).
 
-1. Populate the documented template from verified release state.
-2. Review the recipients, subject, version, links, and any deadline or vote tally.
-3. Send the message from the release manager's Apache email account.
-4. Record the resulting mailing-list thread URL in the release tracking issue.
-
-A prepared draft does not complete a communication step; the sent message and its mailing-list thread are the evidence of completion.
+The [repository configuration](.asf.yaml) sets up the GitHub environment, RC tag rules and ATR project metadata. In ATR, a PMC member must also allow GitHub Actions uploads on the DataSketches committee page. Under Advanced settings for the [Rust project](https://releases.apache.org/projects/datasketches-rust), restrict uploads to `.github/workflows/release-compose.yml` and tags matching `*.*.*-rc.*`. See [ATR uploads from GitHub Actions](https://releases.apache.org/docs/github-actions-uploads).
 
 ## Step 1: Prepare the release on `main`
 
@@ -195,150 +168,49 @@ test -z "$(git status --porcelain)"
 cargo info "datasketches@$release_candidate_version"
 ```
 
-## Step 4: Build, sign, and stage the source distribution
+## Step 4: Stage the source distribution in ATR
 
-Build the source archive directly from the immutable RC tag. The release does not depend on the shared DataSketches deployment script and does not add generated `git.properties` metadata. Run all four subsections in the same shell; if that shell is interrupted, restart Step 4.
+The RC tag starts **Compose source release**. Check the tag and commit in the workflow summary, then approve the `release` environment job. It signs the source ZIP with the project key and uploads the ZIP, detached `.asc` signature and `.sha512` checksum to the `datasketches-rust` draft for `release_version`.
 
-### Build the source archive
+Open [the project in ATR](https://releases.apache.org/projects/datasketches-rust). Confirm the draft contains exactly those three files and the expected source commit. Record the workflow run, RC tag, commit, ATR revision and SHA-512 in the release tracking issue.
 
-```bash
-release_work_dir="$(mktemp -d)"
-artifact_dir="${release_work_dir}/artifacts"
-source_check_dir="${release_work_dir}/source-check"
+If an upload fails, check the current ATR revision and files first. After fixing the cause, start a fresh workflow run on the same immutable tag with `gh workflow run release-compose.yml --repo apache/datasketches-rust --ref "$release_candidate_version"`. ATR requires a first-attempt run. A source change requires a new RC tag.
 
-mkdir -p "$artifact_dir" "$source_check_dir"
+## Step 5: Independently reproduce and verify the staged candidate
 
-test "$(git cat-file -t "$release_candidate_version")" = "tag"
-candidate_commit="$(git rev-parse "${release_candidate_version}^{commit}")"
-printf 'candidate_commit=%s\n' "$candidate_commit"
-
-git archive \
-  --format=zip \
-  --prefix="${archive_root}/" \
-  --output="${artifact_dir}/${artifact_name}" \
-  "$release_candidate_version"
-```
-
-### Sign the archive and create its checksum
-
-```bash
-(
-  cd "$artifact_dir"
-  gpg \
-    --local-user "$signing_key_fingerprint" \
-    --armor \
-    --detach-sign \
-    --digest-algo SHA512 \
-    "$artifact_name"
-  shasum -a 512 "$artifact_name" > "${artifact_name}.sha512"
-)
-```
-
-### Verify the local artifacts
-
-```bash
-(
-  cd "$artifact_dir"
-  shasum -a 512 --check "${artifact_name}.sha512"
-  gpg --verify "${artifact_name}.asc" "$artifact_name"
-  unzip -t "$artifact_name"
-)
-
-unzip -q "${artifact_dir}/${artifact_name}" -d "$source_check_dir"
-test -f "${source_check_dir}/${archive_root}/LICENSE"
-test -f "${source_check_dir}/${archive_root}/NOTICE"
-test -f "${source_check_dir}/${archive_root}/Cargo.toml"
-test -f "${source_check_dir}/${archive_root}/Cargo.lock"
-test -f "${source_check_dir}/${archive_root}/CHANGELOG.md"
-
-expected_artifacts="$(
-  printf '%s\n' \
-    "$artifact_name" \
-    "${artifact_name}.asc" \
-    "${artifact_name}.sha512" |
-    sort
-)"
-local_artifacts="$(
-  find "$artifact_dir" -mindepth 1 -maxdepth 1 -exec basename {} \; |
-    sort
-)"
-printf '%s\n' "$local_artifacts"
-test "$local_artifacts" = "$expected_artifacts"
-```
-
-### Upload the candidate with `svn import`
-
-Import the reviewed directory directly into the exact candidate URL. Because the directory was checked against `expected_artifacts`, no other files are included.
-
-```bash
-if svn ls "${candidate_url}/" >/dev/null 2>&1; then
-  echo "candidate destination already exists" >&2
-  exit 1
-fi
-
-read -r -p "Type $release_candidate_version to upload this candidate: " confirmation
-test "$confirmation" = "$release_candidate_version"
-
-svn import "$artifact_dir" "$candidate_url" \
-  -m "Prepare datasketches-rust $release_candidate_version"
-
-remote_artifacts="$(svn ls "${candidate_url}/" | sort)"
-printf '%s\n' "$remote_artifacts"
-test "$remote_artifacts" = "$expected_artifacts"
-```
-
-Do not claim the candidate is uploaded until `svn import` returns a committed revision and the remote listing exactly matches the three local artifacts.
-
-## Step 5: Verify the staged candidate
-
-Verify files downloaded from `dist/dev` rather than the local files used to create them:
+For every revision proposed for a vote, the release manager rebuilds the ZIP on trusted hardware under their direct control. Set `atr_commit` to the full source commit shown for that revision. Git uses the commit for file contents and timestamps. Storing ZIP entries without compression avoids differences between zlib implementations.
 
 ```bash
 verify_dir="$(mktemp -d)"
 verify_gnupg_home="${verify_dir}/gnupg"
-verify_cargo_target_dir="${verify_dir}/cargo-target"
+atr_commit="<full Git commit recorded in ATR>"
 mkdir -m 700 "$verify_gnupg_home"
+
+git clone https://github.com/apache/datasketches-rust.git "$verify_dir/repo"
+(
+  cd "$verify_dir/repo"
+  test "$(git cat-file -t "refs/tags/$release_candidate_version")" = tag
+  candidate_commit="$(git rev-parse "refs/tags/${release_candidate_version}^{commit}")"
+  test "$candidate_commit" = "$atr_commit"
+  TZ=UTC GIT_ATTR_NOSYSTEM=1 git -c core.attributesFile=/dev/null -c core.autocrlf=false -c core.eol=lf \
+    archive --format=zip -0 --prefix="$archive_root/" --output="$verify_dir/rebuilt.zip" "$candidate_commit"
+)
 
 (
   cd "$verify_dir"
+  for file in "$artifact_name" "$artifact_name.asc" "$artifact_name.sha512"; do
+    curl --fail --location --remote-name "$candidate_url/$file"
+  done
+  cmp rebuilt.zip "$artifact_name"
+  shasum -a 512 --check "$artifact_name.sha512"
+  curl --fail --location --remote-name https://downloads.apache.org/datasketches/KEYS
+  gpg --homedir "$verify_gnupg_home" --batch --import KEYS
+  gpg --homedir "$verify_gnupg_home" --batch --status-fd 1 --verify "$artifact_name.asc" "$artifact_name" |
+    awk -v key="$signing_key_fingerprint" '$2 == "VALIDSIG" && ($3 == key || $NF == key) { valid = 1 } END { exit !valid }'
 
-  curl --fail --location --remote-name \
-    https://downloads.apache.org/datasketches/KEYS
-  curl --fail --location --remote-name "${candidate_url}/${artifact_name}"
-  curl --fail --location --remote-name "${candidate_url}/${artifact_name}.asc"
-  curl --fail --location --remote-name "${candidate_url}/${artifact_name}.sha512"
-
-  shasum -a 512 --check "${artifact_name}.sha512"
-  GNUPGHOME="$verify_gnupg_home" gpg --import KEYS
-  GNUPGHOME="$verify_gnupg_home" \
-    gpg --with-colons --fingerprint "$signing_key_fingerprint" |
-    awk -F: '$1 ~ /^f[p]r$/ { print $10 }' |
-    grep -Fx -- "$signing_key_fingerprint"
-  if ! GNUPGHOME="$verify_gnupg_home" \
-    gpg --with-colons --list-keys "$signing_key_fingerprint" |
-    awk -F: '$1 == "uid" { print $10 }' |
-    grep -F '@apache.org' >/dev/null; then
-    echo "KEYS entry for $signing_key_fingerprint has no user ID containing an @apache.org email address" >&2
-    exit 1
-  fi
-
-  gpg_status="$(
-    GNUPGHOME="$verify_gnupg_home" \
-      gpg --status-fd 1 --verify "${artifact_name}.asc" "$artifact_name" 2>&1
-  )"
-  printf '%s\n' "$gpg_status"
-  signature_fingerprint="$(
-    printf '%s\n' "$gpg_status" |
-      awk '$1 == "[GNUPG:]" && $2 == "VALIDSIG" {
-        if (NF >= 12 && $12 != "") print $12; else print $3
-      }'
-  )"
-  test "$signature_fingerprint" = "$signing_key_fingerprint"
-
-  unzip "$artifact_name"
+  unzip -q "$artifact_name"
   cd "$archive_root"
-  export CARGO_TARGET_DIR="$verify_cargo_target_dir"
-
+  export CARGO_TARGET_DIR="$verify_dir/cargo-target"
   cargo package --list -p datasketches
   cargo publish --dry-run --locked -p datasketches
   cargo x prepare-testdata
@@ -348,121 +220,24 @@ mkdir -m 700 "$verify_gnupg_home"
 )
 ```
 
-The commands verify both that `signing_key_fingerprint` is present in `KEYS` and that the archive was signed by that exact key. Also inspect the archive for `LICENSE`, `NOTICE`, unexpected binary files, and the expected source version.
+Inspect `LICENSE`, `NOTICE`, the source version and any unexpected binaries. Record the byte comparison, verified signing fingerprint and SHA-512 against the ATR revision in the tracking issue and vote. Stop on any mismatch and repeat verification if the draft revision changes.
 
-## Step 6: Send the release vote
+## Step 6: Start and resolve the PMC vote
 
-Prepare and review the vote using the verified candidate details and the template below. The release manager sends it to `dev@datasketches.apache.org` and records the mailing-list thread URL in the release tracking issue.
+Review ATR's checks, resolve blockers, and start the email vote on `dev@datasketches.apache.org` for at least 72 hours. Include the RC number, tag, commit, ATR candidate and manifest links, revision, SHA-512, signing fingerprint, changelog and trusted-hardware rebuild result. Record the mailing-list thread in the tracking issue.
 
-**Subject:** `[VOTE] Release Apache DataSketches Rust ${release_version} (RC${rc_number})`
+After the voting period, check the tally against the thread. A release requires at least three explicit binding `+1` votes from PMC members and more binding `+1` than binding `-1` votes. The release manager has no implicit vote. Review the result email, resolve the vote in ATR, and record the result thread.
 
-Include:
-
-- The exact 40-character Git commit SHA.
-- The RC tag and immutable tag URL.
-- The `dist/dev` candidate directory and exact artifact filename.
-- The SHA512 checksum and signing-key fingerprint.
-- A changelog link pinned to the RC tag.
-- Verification and test instructions.
-- An explicit closing date, time, and time zone at least 72 hours after the vote starts.
-
-Derive the immutable commit and checksum from the tag and staged files:
-
-```bash
-candidate_commit="$(git rev-parse "${release_candidate_version}^{commit}")"
-checksum_line="$(
-  curl --fail --location "${candidate_url}/${artifact_name}.sha512"
-)"
-artifact_sha512="${checksum_line%% *}"
-if [[ ! "$artifact_sha512" =~ ^[0-9A-Fa-f]{128}$ ]]; then
-  echo "invalid staged SHA-512 checksum" >&2
-  exit 1
-fi
-printf '%s\n' \
-  "candidate_commit=$candidate_commit" \
-  "artifact_sha512=$artifact_sha512"
-```
-
-Populate this template with the values derived above:
-
-```text
-Hi everyone,
-
-I propose releasing Apache DataSketches Rust version ${release_version}.
-
-The release candidate is based on commit:
-${candidate_commit}
-
-Source distribution:
-https://dist.apache.org/repos/dist/dev/datasketches/rust/${release_candidate_version}/
-
-Git tag:
-https://github.com/apache/datasketches-rust/tree/${release_candidate_version}
-
-Changelog:
-https://github.com/apache/datasketches-rust/blob/${release_candidate_version}/CHANGELOG.md
-
-Signing key fingerprint:
-${signing_key_fingerprint}
-
-SHA-512:
-${artifact_sha512}  ${artifact_name}
-
-Testing:
-- crates.io RC: cargo add datasketches@${release_candidate_version}
-- source: verify the checksum and signature, then run the release checks
-
-Verification:
-  shasum -a 512 --check ${artifact_name}.sha512
-  gpg --verify ${artifact_name}.asc ${artifact_name}
-
-The vote will remain open until <YYYY-MM-DD HH:MM UTC>, at least 72 hours.
-
-[ ] +1 approve
-[ ] +0 no opinion
-[ ] -1 disapprove, with a reason
-```
-
-A release requires at least three explicit binding `+1` votes from PMC members and more binding `+1` than binding `-1` votes. The release manager has no implicit vote.
-
-### If the vote is cancelled
-
-1. The release manager sends a `[CANCEL][VOTE]` message with the reason and records its mailing-list thread URL.
-2. Confirm and remove the failed candidate from `dist/dev`:
-
-   ```bash
-   svn ls "${dist_dev_base_url}/${release_candidate_version}/"
-   svn rm "${dist_dev_base_url}/${release_candidate_version}" \
-     -m "Remove failed datasketches-rust $release_candidate_version"
-   ```
-
-3. Fix the problem through a new pull request.
-4. Increment `rc_version`, recompute the derived variables, create a new immutable tag, and repeat from the crates.io RC step.
-5. Yank a broken crates.io pre-release if leaving it selectable would harm testers.
+For a failed or cancelled vote, record the reason and return the release to Compose in ATR. Fix source problems through a pull request, increment `rc_version`, and repeat from Step 2 with a new immutable tag. Yank a broken crates.io pre-release if leaving it selectable would harm testers.
 
 ## Step 7: Publish an approved release
 
-After the voting period closes and the vote requirements are met, prepare a `[RESULT][VOTE]` message that lists the binding and non-binding vote totals. The release manager reviews and sends it, then records the mailing-list thread URL.
-
-Move the exact approved artifacts from `dist/dev` to `dist/release` without rebuilding or renaming them:
+In ATR's Finish phase, confirm the publish location is `dist/release/datasketches/rust/${release_version}/`. If publication did not run automatically after the vote, select **Publish to ASF Distribution Area**. Record the SVN revision and verify that the published ZIP, signature and checksum match the approved files:
 
 ```bash
-svn ls "${dist_dev_base_url}/${release_candidate_version}/"
-if svn ls "${dist_release_base_url}/${release_version}/" >/dev/null 2>&1; then
-  echo "release destination already exists" >&2
-  exit 1
-fi
-
-svn mv \
-  "${dist_dev_base_url}/${release_candidate_version}" \
-  "${dist_release_base_url}/${release_version}" \
-  -m "Release datasketches-rust $release_version"
-
-svn ls "${dist_release_base_url}/${release_version}/"
-if svn ls "${dist_dev_base_url}/${release_candidate_version}/" >/dev/null 2>&1; then
-  echo "dev candidate directory still exists" >&2
-  exit 1
-fi
+for file in "$artifact_name" "$artifact_name.asc" "$artifact_name.sha512"; do
+  curl --fail --location "$dist_release_base_url/$release_version/$file" | cmp "$verify_dir/$file" -
+done
 ```
 
 Create the final tag from the approved RC commit:
@@ -495,9 +270,10 @@ cargo info "datasketches@$release_version"
      "https://downloads.apache.org/datasketches/rust/${release_version}/${artifact_name}"
    ```
 
-2. List current releases, then remove `previous_release_version` from `dist/release`. It remains available from the Apache archive:
+2. Archive the superseded Rust release in ATR if ATR manages it. For an older release published directly to SVN, confirm the exact version and remove its directory after verifying that it is available on `archive.apache.org`:
 
    ```bash
+   curl --fail --head "https://archive.apache.org/dist/datasketches/rust/${previous_release_version}/"
    svn ls "$dist_release_base_url"
    svn rm "${dist_release_base_url}/${previous_release_version}" \
      -m "Archive old release datasketches-rust $previous_release_version"
@@ -512,7 +288,7 @@ cargo info "datasketches@$release_version"
 
 4. Review the generated `_includes/downloadsInclude.txt`, submit the website change, and verify the download, signature, checksum, and `KEYS` links after it is published.
 5. Wait at least one hour after the release first appears on `downloads.apache.org` before announcing it.
-6. Prepare and review a plain-text announcement with a short project description and links to the project download page, changelog, crates.io, and docs.rs. The release manager sends it to `dev@datasketches.apache.org` and `announce@apache.org`, then records the mailing-list thread URLs.
+6. In ATR, review the announcement for `dev@datasketches.apache.org` and `announce@apache.org`. Include a short project description and links to the project download page, changelog, crates.io and docs.rs. Send the announcement and record the mailing-list thread URLs.
 7. Submit a post-release pull request that adds the actual release date to the `v${release_version}` changelog heading, then close the release tracking issue.
 
 ## Troubleshooting
@@ -525,17 +301,9 @@ cargo yank --vers "$release_candidate_version" datasketches
 
 Do not yank a final release merely because a newer version exists; publish a corrective release instead.
 
-### GPG issues
+### Signing or upload failures
 
-- Confirm that `signing_key_fingerprint` is present in the DataSketches `KEYS` file and identifies an available secret key.
-- Pass both the signature and source archive to `gpg --verify`.
-- Do not rely on whichever signing key GPG happens to select by default.
-
-### SVN authentication issues
-
-- Do not claim an upload or move succeeded until SVN returns a committed revision and `svn ls` confirms the remote state.
-- If a remote `svn mv` hangs on an interactive credential prompt, use a shallow working copy and commit a local `svn move` instead.
-- Never put SVN credentials in this document, shell history, issue text, or release notes.
+Check the `release` environment approval, the fingerprint provisioned by Infrastructure, and the public key imported into ATR. For an OIDC refusal, check the triggering user's ASF/GitHub link, PMC or release manager status, the repository and tag restrictions, and that this is a new workflow run.
 
 ### crates.io publish failures
 

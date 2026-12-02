@@ -17,6 +17,35 @@
 
 # All configurations could be found here: https://github.com/apache/infrastructure-asfyaml/
 
+project:
+  metadata:
+    key: datasketches-rust
+    committee: datasketches
+    name: Apache DataSketches Rust
+    homepage: https://datasketches.apache.org
+    download_page: https://datasketches.apache.org/docs/Community/Downloads.html
+    repositories:
+      - https://github.com/apache/datasketches-rust.git
+    programming_languages:
+      - Rust
+  policy:
+    source_artifact_paths:
+      - "apache-datasketches-rust-*-src.zip"
+    release_checklist: |
+      Verify the SHA-512 and detached signature with the DataSketches KEYS file.
+      Rebuild the ZIP from the RC commit on trusted hardware and compare it byte for byte with this revision.
+      Run the package and workspace checks on the extracted ZIP as described in Step 5 of RELEASE.md.
+    min_hours: 72
+    vote_recipients:
+      to: dev@datasketches.apache.org
+    announce_recipients:
+      to: dev@datasketches.apache.org
+      cc:
+        - announce@apache.org
+    download_path_suffix: "rust/{{VERSION}}"
+  features:
+    atr_sync: true
+
 github:
   description: A software library of stochastic streaming algorithms, a.k.a. sketches.
   homepage: https://datasketches.apache.org
@@ -36,6 +65,38 @@ github:
     allow_auto_merge: true
     allow_update_branch: true
     del_branch_on_merge: true
+  environments:
+    release:
+      required_reviewers:
+        - id: notfilippo
+          type: User
+        - id: tisonkun
+          type: User
+        - id: ariesdevil
+          type: User
+      prevent_self_review: false
+      deployment_branch_policy:
+        protected_branches: false
+        policies:
+          - name: "*.*.*-rc.*"
+            type: tag
+  rulesets:
+    - name: Release candidate tags
+      target: tag
+      enforcement: active
+      conditions:
+        ref_name:
+          include:
+            - "refs/tags/*.*.*-rc.*"
+          exclude: []
+      bypass_actors:
+        - actor_type: RepositoryRole
+          actor_id: 4 # Write access
+          bypass_mode: always
+      rules:
+        - type: creation
+        - type: update
+        - type: deletion
   protected_branches:
     main:
       required_status_checks:
