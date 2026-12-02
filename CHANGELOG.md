@@ -16,6 +16,7 @@ All significant changes to this project will be documented in this file.
 ### Bug fixes
 
 * `TDigest::deserialize`, `TDigest::deserialize_f32`, `TDigestMut::deserialize`, and `TDigestMut::deserialize_f32` now validate payload length before allocating centroid storage for reference compatibility images.
+* `ThetaSketchBuilder`, `ThetaUnionBuilder`, `TupleSketchBuilder`, `TupleUnionBuilder`, `ArrayOfDoublesSketchBuilder`, and `ArrayOfDoublesUnionBuilder` now accept `lg_k = 4` (16 nominal entries), the minimum used by DataSketches Java, C++, and Go. `lg_k` below 4 is still rejected. Sketches with `lg_k` of 5 or more are unchanged.
 
 ### Breaking changes
 
