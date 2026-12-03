@@ -4,8 +4,6 @@ This document is the single source of truth for workspace structure, development
 
 For first-time setup (`rustup`, MSRV, nightly toolchain) and community policies, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-For a simplification review of a sketch family or pull request, use the [deslopify skill](.agents/skills/deslopify/SKILL.md).
-
 ## Workspace Layout
 
 | Crate               | Purpose                                                                                             |
@@ -33,6 +31,8 @@ cargo x bench -- --test    # Smoke-test benchmarks (see benchmarks/AGENTS.md for
 ```
 
 `cargo x check`, `cargo x lint`, and `cargo x docs` require a nightly toolchain with `rustfmt` and `clippy`. CI also verifies the workspace MSRV declared in `Cargo.toml`. To isolate an individual lint or check step without `xtask`, inspect the underlying commands directly in `xtask/src/`.
+
+Use the shared [deslopify skill](.agents/skills/deslopify/SKILL.md) to survey DataSketches Rust for simplifications or implement findings a maintainer has selected.
 
 ## Testing
 
