@@ -4,6 +4,10 @@ All significant changes to this project will be documented in this file.
 
 ## Unreleased
 
+### New features
+
+* Add Classic Quantiles (`QuantilesSketch`, `quantiles` feature) for ordered items, with exact extrema, merging across precisions, compact interchange with DataSketches Java and C++, and support for reading Java's default doubles format.
+
 ### Performance improvements
 
 * Speed up large weighted updates to populated KLL sketches and reduce temporary allocations.

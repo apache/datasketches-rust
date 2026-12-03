@@ -32,6 +32,7 @@ pub(crate) mod inv_pow2;
     feature = "aod",
     feature = "density",
     feature = "kll",
+    feature = "quantiles",
     feature = "req",
     feature = "theta",
     feature = "tuple",
