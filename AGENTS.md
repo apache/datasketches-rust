@@ -4,6 +4,8 @@ This document is the single source of truth for workspace structure, development
 
 For first-time setup (`rustup`, MSRV, nightly toolchain) and community policies, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+For a simplification review of a sketch family or pull request, use the [deslopify skill](.agents/skills/deslopify/SKILL.md).
+
 ## Workspace Layout
 
 | Crate               | Purpose                                                                                             |
