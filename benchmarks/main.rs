@@ -25,6 +25,7 @@ mod frequencies;
 mod hash_inputs;
 mod hll;
 mod kll;
+mod quantiles;
 mod req;
 mod tdigest;
 mod theta;
@@ -43,6 +44,7 @@ fn main() {
     frequencies::register(&mut runner);
     hll::register(&mut runner);
     kll::register(&mut runner);
+    quantiles::register(&mut runner);
     req::register(&mut runner);
     tdigest::register(&mut runner);
     theta::register(&mut runner);
