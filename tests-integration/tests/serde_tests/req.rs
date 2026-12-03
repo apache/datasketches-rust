@@ -316,6 +316,21 @@ fn canonical_exact_image_is_valid() {
 }
 
 #[test]
+fn deserialize_rejects_trailing_bytes() {
+    let mut singleton = ReqSketch::<ReqF32>::default();
+    singleton.update(req_f32(1.0));
+    for mut bytes in [
+        ReqSketch::<ReqF32>::default().serialize(),
+        singleton.serialize(),
+        exact_image(12, &[1.0, 2.0, 3.0, 4.0, 5.0]),
+        estimation_image(12, 1_000),
+    ] {
+        bytes.push(0);
+        assert_invalid_data(&bytes);
+    }
+}
+
+#[test]
 fn deserialize_rejects_issue_218_states() {
     let mut zero_sections = exact_image(12, &[1.0, 2.0, 3.0, 4.0, 5.0]);
     zero_sections[EXACT_COMPACTOR_OFFSET + NUM_SECTIONS_OFFSET] = 0;
