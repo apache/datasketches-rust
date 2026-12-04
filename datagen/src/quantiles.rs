@@ -37,7 +37,7 @@ impl QuantilesValue for NumericString {
     const MIN_SERIALIZED_SIZE: usize = String::MIN_SERIALIZED_SIZE + 1;
 
     fn serialized_size(value: &Self) -> usize {
-        String::MIN_SERIALIZED_SIZE + value.0.checked_ilog10().map_or(1, |log| log as usize + 1)
+        String::serialized_size(&value.0.to_string())
     }
 
     fn serialize(value: &Self, bytes: &mut SketchBytes) {
