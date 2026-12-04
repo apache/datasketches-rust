@@ -33,7 +33,7 @@ project:
       - "apache-datasketches-rust-*-src.zip"
     release_checklist: |
       Verify the SHA-512 and detached signature with the DataSketches KEYS file.
-      Rebuild the ZIP from the RC commit on trusted hardware and compare it byte for byte with this revision.
+      Optional for voters (required for the release manager): rebuild the ZIP from the RC commit on trusted hardware and compare it byte for byte with this revision using Step 5 of RELEASE.md (https://github.com/apache/datasketches-rust/blob/main/RELEASE.md#step-5-independently-reproduce-and-verify-the-staged-candidate).
       Run the package and workspace checks on the extracted ZIP as described in Step 5 of RELEASE.md.
     min_hours: 72
     vote_recipients:

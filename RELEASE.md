@@ -178,7 +178,7 @@ If an upload fails, check the current ATR revision and files first. After fixing
 
 ## Step 5: Independently reproduce and verify the staged candidate
 
-For every revision proposed for a vote, the release manager rebuilds the ZIP on trusted hardware under their direct control. Set `atr_commit` to the full source commit shown for that revision. Git uses the commit for file contents and timestamps. Storing ZIP entries without compression avoids differences between zlib implementations.
+For every revision proposed for a vote, the release manager must rebuild the ZIP on trusted hardware under their direct control before calling the vote. Other voters are also encouraged to run the same independent rebuild and byte-for-byte comparison as an optional verification step. Set `atr_commit` to the full source commit shown for that revision. Git uses the commit for file contents and timestamps. Storing ZIP entries without compression avoids differences between zlib implementations.
 
 ```bash
 verify_dir="$(mktemp -d)"
@@ -224,7 +224,7 @@ Inspect `LICENSE`, `NOTICE`, the source version and any unexpected binaries. Rec
 
 ## Step 6: Start and resolve the PMC vote
 
-Review ATR's checks, resolve blockers, and start the email vote on `dev@datasketches.apache.org` for at least 72 hours. Include the RC number, tag, commit, ATR candidate and manifest links, revision, SHA-512, signing fingerprint, changelog and trusted-hardware rebuild result. Record the mailing-list thread in the tracking issue.
+Review ATR's checks, resolve blockers, and start the email vote on `dev@datasketches.apache.org` for at least 72 hours. Include the RC number, tag, commit, ATR candidate and manifest links, revision, SHA-512, signing fingerprint, changelog and trusted-hardware rebuild result, and keep the optional Step 5 rebuild instructions from the ATR release checklist so other voters can independently verify the staged ZIP. Record the mailing-list thread in the tracking issue.
 
 After the voting period, check the tally against the thread. A release requires at least three explicit binding `+1` votes from PMC members and more binding `+1` than binding `-1` votes. The release manager has no implicit vote. Review the result email, resolve the vote in ATR, and record the result thread.
 
