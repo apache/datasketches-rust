@@ -16,7 +16,7 @@ All significant changes to this project will be documented in this file.
 
 * `ReqSketch::deserialize` now returns `InvalidData` when an input slice has trailing bytes beyond the serialized sketch.
 
-## v0.7.1
+## v0.7.1 (2026-12-04)
 
 ### New features
 
