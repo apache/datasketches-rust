@@ -631,8 +631,8 @@ where
     ///
     /// # Errors
     ///
-    /// Returns an error if the input is truncated or contains an inconsistent
-    /// REQ serialized state.
+    /// Returns `InvalidData` if the input is truncated, has trailing bytes, or
+    /// contains an inconsistent REQ serialized state.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error>
     where
         T: ReqValue,
@@ -685,6 +685,12 @@ where
             if num_raw_items != 0 {
                 return Err(Error::deserial(format!(
                     "empty REQ sketch must have 0 raw items, got {num_raw_items}"
+                )));
+            }
+            let trailing = cursor.remaining().len();
+            if trailing != 0 {
+                return Err(Error::deserial(format!(
+                    "expected end of REQ image, found {trailing} trailing bytes"
                 )));
             }
             return Ok(Self::make(k, rank_accuracy));
@@ -753,6 +759,13 @@ where
                     Compactor::<T>::deserialize(&mut cursor, k, i, rank_accuracy, level_sorted)?;
                 compactors.push(c);
             }
+        }
+
+        let trailing = cursor.remaining().len();
+        if trailing != 0 {
+            return Err(Error::deserial(format!(
+                "expected end of REQ image, found {trailing} trailing bytes"
+            )));
         }
 
         if num_levels == 1 {
