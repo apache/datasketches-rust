@@ -4,11 +4,20 @@ All significant changes to this project will be documented in this file.
 
 ## Unreleased
 
+### New features
+
+* Add Classic Quantiles (`QuantilesSketch`, `quantiles` feature) for ordered items, with exact extrema, merging across precisions, compact interchange with DataSketches Java and C++, and support for reading Java's default doubles format.
+
+### Performance improvements
+
+* Speed up large weighted updates to populated KLL sketches and reduce temporary allocations.
+
 ### Bug fixes
 
+* `ReqSketch::deserialize` now returns `InvalidData` when an input slice has trailing bytes beyond the serialized sketch.
 * `CpcSketch::deserialize` of an empty sketch now keeps the HIP estimator's initial probability factor. Updating the restored sketch produces the same finite estimate as updating a sketch that was never serialized; previously that estimate was infinite.
 
-## v0.7.1
+## v0.7.1 (2026-12-04)
 
 ### New features
 

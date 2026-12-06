@@ -15,11 +15,15 @@
 // specific language governing permissions and limitations
 // under the License.
 
+mod merge;
 mod query;
+mod serde;
 mod support;
 mod update;
 
 pub fn register(runner: &mut benchmarks::Runner) {
+    merge::register(runner);
     query::register(runner);
+    serde::register(runner);
     update::register(runner);
 }

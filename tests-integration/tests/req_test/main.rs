@@ -32,7 +32,6 @@ mod bounds;
 mod core;
 mod generic;
 mod merge;
-mod property;
 mod query;
 mod sorted_view_api;
 mod structure;
