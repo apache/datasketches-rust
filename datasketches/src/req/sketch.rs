@@ -21,6 +21,7 @@ use std::fmt;
 
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
+use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
 use crate::common::NumStdDev;
@@ -638,6 +639,30 @@ where
         T: ReqValue,
     {
         let mut cursor = SketchSlice::new(bytes);
+        let sketch = Self::deserialize_from(&mut cursor)?;
+        ensure_consumed(&cursor, "REQ")?;
+        Ok(sketch)
+    }
+
+    /// Deserializes one sketch from `input`, advancing past it on success.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `input` unchanged if decoding fails.
+    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error>
+    where
+        T: ReqValue,
+    {
+        let mut cursor = *input;
+        let sketch = Self::decode(&mut cursor)?;
+        *input = cursor;
+        Ok(sketch)
+    }
+
+    fn decode(cursor: &mut SketchSlice<'_>) -> Result<Self, Error>
+    where
+        T: ReqValue,
+    {
         let preamble_ints = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_ints"))?;
@@ -687,12 +712,6 @@ where
                     "empty REQ sketch must have 0 raw items, got {num_raw_items}"
                 )));
             }
-            let trailing = cursor.remaining().len();
-            if trailing != 0 {
-                return Err(Error::deserial(format!(
-                    "expected end of REQ image, found {trailing} trailing bytes"
-                )));
-            }
             return Ok(Self::make(k, rank_accuracy));
         }
 
@@ -730,8 +749,8 @@ where
 
         if num_levels > 1 {
             n = cursor.read_u64_le().map_err(insufficient_data("n"))?;
-            min_item = Some(T::deserialize_value(&mut cursor)?);
-            max_item = Some(T::deserialize_value(&mut cursor)?);
+            min_item = Some(T::deserialize_value(cursor)?);
+            max_item = Some(T::deserialize_value(cursor)?);
             let min = min_item.as_ref().unwrap();
             let max = max_item.as_ref().unwrap();
             if min > max {
@@ -747,7 +766,7 @@ where
             // Single compactor at level 0; items follow directly.
             let mut items = Vec::with_capacity(num_raw_items as usize);
             for _ in 0..num_raw_items {
-                items.push(T::deserialize_value(&mut cursor)?);
+                items.push(T::deserialize_value(cursor)?);
             }
             let c =
                 Compactor::<T>::raw_items_compactor(k, rank_accuracy, items, is_level_zero_sorted);
@@ -755,17 +774,9 @@ where
         } else {
             for i in 0..num_levels {
                 let level_sorted = i > 0 || is_level_zero_sorted;
-                let c =
-                    Compactor::<T>::deserialize(&mut cursor, k, i, rank_accuracy, level_sorted)?;
+                let c = Compactor::<T>::deserialize(cursor, k, i, rank_accuracy, level_sorted)?;
                 compactors.push(c);
             }
-        }
-
-        let trailing = cursor.remaining().len();
-        if trailing != 0 {
-            return Err(Error::deserial(format!(
-                "expected end of REQ image, found {trailing} trailing bytes"
-            )));
         }
 
         if num_levels == 1 {

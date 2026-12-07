@@ -625,8 +625,41 @@ impl CompactThetaSketch {
     /// Returns `InvalidData` if the image is malformed, a non-empty image's seed hash does not
     /// match `seed`, or `seed` itself computes to the reserved zero seed hash.
     pub fn deserialize_with_seed(bytes: &[u8], seed: u64) -> Result<Self, Error> {
-        let expected_seed_hash = compute_seed_hash(seed, ErrorKind::InvalidData)?;
         let mut cursor = SketchSlice::new(bytes);
+        let sketch = Self::deserialize_from_with_seed(&mut cursor, seed)?;
+        ensure_consumed(&cursor, "Theta")?;
+        Ok(sketch)
+    }
+
+    /// Deserializes one sketch from `input`, advancing past it on success.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `input` unchanged if decoding fails.
+    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
+        let mut cursor = *input;
+        let sketch = Self::deserialize_inner(&mut cursor, DEFAULT_UPDATE_SEED)?;
+        *input = cursor;
+        Ok(sketch)
+    }
+
+    /// Deserializes one sketch from `input`, using `seed`, advancing past it on success.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `input` unchanged if decoding fails.
+    pub fn deserialize_from_with_seed(
+        input: &mut SketchSlice<'_>,
+        seed: u64,
+    ) -> Result<Self, Error> {
+        let mut cursor = *input;
+        let sketch = Self::deserialize_inner(&mut cursor, seed)?;
+        *input = cursor;
+        Ok(sketch)
+    }
+
+    fn deserialize_inner(cursor: &mut SketchSlice<'_>, seed: u64) -> Result<Self, Error> {
+        let expected_seed_hash = compute_seed_hash(seed, ErrorKind::InvalidData)?;
         let pre_longs = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_longs"))?;
@@ -643,17 +676,15 @@ impl CompactThetaSketch {
             pre_longs,
         )?;
 
-        let sketch = match ser_ver {
-            1 => Self::deserialize_v1(&mut cursor, expected_seed_hash),
-            2 => Self::deserialize_v2(pre_longs, &mut cursor, expected_seed_hash),
-            3 => Self::deserialize_v3(pre_longs, &mut cursor, expected_seed_hash),
-            4 => Self::deserialize_v4(pre_longs, &mut cursor, expected_seed_hash),
+        match ser_ver {
+            1 => Self::deserialize_v1(cursor, expected_seed_hash),
+            2 => Self::deserialize_v2(pre_longs, cursor, expected_seed_hash),
+            3 => Self::deserialize_v3(pre_longs, cursor, expected_seed_hash),
+            4 => Self::deserialize_v4(pre_longs, cursor, expected_seed_hash),
             _ => Err(Error::deserial(format!(
                 "unsupported serial version: expected 1, 2, 3, or 4, got {ser_ver}",
             ))),
-        }?;
-        ensure_consumed(&cursor, "Theta")?;
-        Ok(sketch)
+        }
     }
 
     fn read_entries(

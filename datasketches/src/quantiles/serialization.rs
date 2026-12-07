@@ -21,6 +21,7 @@ use super::QuantilesSketch;
 use super::QuantilesValue;
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
+use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -124,7 +125,25 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
     /// Use [`QuantilesFloat<f64>`](super::QuantilesFloat) to read noncompact doubles
     /// written by DataSketches Java's `toByteArray()`.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut input = SketchSlice::new(bytes);
+        let mut cursor = SketchSlice::new(bytes);
+        let sketch = Self::deserialize_from(&mut cursor)?;
+        ensure_consumed(&cursor, "Classic Quantiles")?;
+        Ok(sketch)
+    }
+
+    /// Deserializes one sketch from `input`, advancing past it on success.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `input` unchanged if decoding fails.
+    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
+        let mut cursor = *input;
+        let sketch = Self::decode(&mut cursor)?;
+        *input = cursor;
+        Ok(sketch)
+    }
+
+    fn decode(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
         let preamble_longs = input
             .read_u8()
             .map_err(insufficient_data("preamble longs"))?;
@@ -205,16 +224,16 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
                     .ok_or_else(|| {
                         Error::deserial("noncompact item payload size overflows usize")
                     })?;
-                if payload_bytes != expected_bytes {
+                if payload_bytes < expected_bytes {
                     return Err(Error::deserial(format!(
-                        "invalid noncompact payload size: expected {expected_bytes} bytes, got {payload_bytes}"
+                        "invalid noncompact payload size: expected at least {expected_bytes} bytes, got {payload_bytes}"
                     )));
                 }
                 slots
             };
 
-            let min = deserialize_item::<T>(&mut input, compact)?;
-            let max = deserialize_item::<T>(&mut input, compact)?;
+            let min = deserialize_item::<T>(input, compact)?;
+            let max = deserialize_item::<T>(input, compact)?;
             if min > max {
                 return Err(Error::deserial("sketch minimum exceeds its maximum"));
             }
@@ -226,7 +245,7 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
             for (level, size) in iter::once(base_count).chain(upper_sizes).enumerate() {
                 let mut items = Vec::with_capacity(size);
                 for index in 0..size {
-                    let item = deserialize_item::<T>(&mut input, compact).map_err(|error| {
+                    let item = deserialize_item::<T>(input, compact).map_err(|error| {
                         error
                             .with_context("Classic Quantiles level", level)
                             .with_context("item index", index)
@@ -259,12 +278,6 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
             sketch.min_item = Some(min);
             sketch.max_item = Some(max);
             sketch.levels = levels;
-        }
-        let trailing = input.remaining().len();
-        if trailing != 0 {
-            return Err(Error::deserial(format!(
-                "expected end of Classic Quantiles image, found {trailing} trailing bytes"
-            )));
         }
         Ok(sketch)
     }

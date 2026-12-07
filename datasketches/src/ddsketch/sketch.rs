@@ -22,13 +22,15 @@ use super::iter::DdSketchIter;
 use super::mapping::IndexMapping;
 use super::mapping::MappingKind;
 use super::serialization::deserialize_compat_sketch;
-use super::serialization::deserialize_sketch;
+use super::serialization::deserialize_native;
 use super::serialization::serialize_compat_sketch;
 use super::serialization::serialize_sketch;
 use super::store::Store;
 use super::store::StoreKind;
 use super::store::validate_store_kind;
 use super::weight::DdSketchWeight;
+use crate::codec::SketchSlice;
+use crate::codec::assert::ensure_consumed;
 use crate::error::Error;
 
 /// Builder for configuring and constructing a [`DdSketch`].
@@ -782,7 +784,22 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// truncated, has an unsupported family, version, flag, or weight type mismatch, or violates
     /// index, store, or weight bounds.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        deserialize_sketch(bytes)
+        let mut cursor = SketchSlice::new(bytes);
+        let sketch = Self::deserialize_from(&mut cursor)?;
+        ensure_consumed(&cursor, "DDSketch")?;
+        Ok(sketch)
+    }
+
+    /// Deserializes one native sketch from `input`, advancing past it on success.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `input` unchanged if decoding fails.
+    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
+        let mut cursor = *input;
+        let sketch = deserialize_native(&mut cursor)?;
+        *input = cursor;
+        Ok(sketch)
     }
 
     /// Serializes this sketch in the compact flag-block binary format of the [Java][java-ref] and

@@ -134,9 +134,7 @@ pub fn serialize_sketch(sketch: &UddSketch) -> Vec<u8> {
 
 /// Deserializes a `UDDSKETCH` image from `bytes`, enforcing header, flag, DoS budget, bucket
 /// key/weight, extrema, and pre-collapse reachability invariants.
-pub fn deserialize_sketch(bytes: &[u8]) -> Result<UddSketch, Error> {
-    let mut cursor = SketchSlice::new(bytes);
-
+pub fn deserialize_sketch(cursor: &mut SketchSlice<'_>) -> Result<UddSketch, Error> {
     let preamble_longs = cursor
         .read_u8()
         .map_err(insufficient_data("preamble_longs"))?;
@@ -190,12 +188,6 @@ pub fn deserialize_sketch(bytes: &[u8]) -> Result<UddSketch, Error> {
     let mapping = Mapping::new(initial_alpha);
 
     if is_empty {
-        let trailing = cursor.remaining().len();
-        if trailing != 0 {
-            return Err(Error::deserial(format!(
-                "expected end of empty UDDSketch image, found {trailing} trailing bytes"
-            )));
-        }
         return Ok(UddSketch::from_parts(
             max_buckets,
             mapping,
@@ -313,12 +305,8 @@ pub fn deserialize_sketch(bytes: &[u8]) -> Result<UddSketch, Error> {
     } else {
         (Vec::new(), 0)
     };
-    if !rem.is_empty() {
-        return Err(Error::deserial(format!(
-            "expected end of UDDSketch image, found {} trailing bytes",
-            rem.len()
-        )));
-    }
+    let consumed = cursor.remaining().len() - rem.len();
+    cursor.advance(consumed);
 
     let total_buckets = (neg_entries.len() + pos_entries.len()) as u64;
     let min_collapsed_buckets = u64::from(max_buckets) / 2 + 1;

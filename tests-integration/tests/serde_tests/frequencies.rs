@@ -706,3 +706,40 @@ fn trailing_bytes_are_rejected() {
         );
     }
 }
+
+#[test]
+fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+    let mut sketch = FrequentItemsSketch::<String>::new(64).unwrap();
+    let first = sketch.serialize();
+    sketch.update("variable length".into());
+    let second = sketch.serialize();
+    let bytes = [first.as_slice(), second.as_slice()].concat();
+    assert_eq!(
+        FrequentItemsSketch::<String>::deserialize(&bytes)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+    let mut cursor = SketchSlice::new(&bytes);
+    assert!(
+        FrequentItemsSketch::<String>::deserialize_from(&mut cursor)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(cursor.position(), first.len());
+    assert_eq!(
+        FrequentItemsSketch::<String>::deserialize_from(&mut cursor)
+            .unwrap()
+            .total_weight(),
+        1
+    );
+    assert_eq!(cursor.position(), bytes.len());
+    assert!(cursor.is_empty());
+
+    let mut cursor = SketchSlice::new(&bytes[..bytes.len() - 1]);
+    cursor.advance(first.len());
+    let error = FrequentItemsSketch::<String>::deserialize_from(&mut cursor).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
+    assert_eq!(cursor.position(), first.len());
+    assert_eq!(cursor.remaining(), &second[..second.len() - 1]);
+}

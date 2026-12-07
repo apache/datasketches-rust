@@ -7,6 +7,7 @@ All significant changes to this project will be documented in this file.
 ### New features
 
 * Add Classic Quantiles (`QuantilesSketch`, `quantiles` feature) for ordered items, with exact extrema, merging across precisions, compact interchange with DataSketches Java and C++, and support for reading Java's default doubles format.
+* Extend `codec::SketchSlice` with `Copy`, `From<&[u8]>`, `std::io::Read`, `position()`, `is_empty()`, and `'a`-lifetime `remaining()`, and add transactional `deserialize_from` (plus `_with_seed` / `deserialize_f32_from` counterparts) across all 15 self-delimiting sketch families for decoding consecutive or embedded sketches without advancing the cursor on error.
 
 ### Performance improvements
 

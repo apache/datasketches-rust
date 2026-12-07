@@ -367,7 +367,24 @@ impl HllSketch {
     /// ```
     pub fn deserialize(bytes: &[u8]) -> Result<HllSketch, Error> {
         let mut cursor = SketchSlice::new(bytes);
+        let sketch = Self::deserialize_from(&mut cursor)?;
+        ensure_consumed(&cursor, "HLL")?;
+        Ok(sketch)
+    }
 
+    /// Deserializes one sketch from `input`, advancing past it on success.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `input` unchanged if decoding fails.
+    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
+        let mut cursor = *input;
+        let sketch = Self::deserialize_inner(&mut cursor)?;
+        *input = cursor;
+        Ok(sketch)
+    }
+
+    fn deserialize_inner(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
         let preamble_ints = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_ints"))?;
@@ -420,7 +437,7 @@ impl HllSketch {
                 }
 
                 let coupon_count = state as usize;
-                let list = List::deserialize(&mut cursor, lg_arr, coupon_count, empty, compact)?;
+                let list = List::deserialize(cursor, lg_arr, coupon_count, empty, compact)?;
                 Mode::List { list, hll_type }
             }
             CUR_MODE_SET => {
@@ -438,7 +455,7 @@ impl HllSketch {
                     )));
                 }
                 let lg_arr = lg_arr as usize;
-                let set = HashSet::deserialize(&mut cursor, lg_arr, compact)?;
+                let set = HashSet::deserialize(cursor, lg_arr, compact)?;
                 Mode::Set { set, hll_type }
             }
             CUR_MODE_HLL => {
@@ -452,19 +469,20 @@ impl HllSketch {
                 match hll_type {
                     HllType::Hll4 => {
                         let aux = AuxFormat::from_header(compact, lg_arr);
-                        Array4::deserialize(&mut cursor, state, lg_config_k, aux, ooo)
+                        Array4::deserialize(cursor, state, lg_config_k, aux, ooo)
                             .map(Mode::Array4)?
                     }
-                    HllType::Hll6 => Array6::deserialize_registers(&mut cursor, lg_config_k, ooo)
-                        .map(Mode::Array6)?,
-                    HllType::Hll8 => Array8::deserialize_registers(&mut cursor, lg_config_k, ooo)
-                        .map(Mode::Array8)?,
+                    HllType::Hll6 => {
+                        Mode::Array6(Array6::deserialize_registers(cursor, lg_config_k, ooo)?)
+                    }
+                    HllType::Hll8 => {
+                        Mode::Array8(Array8::deserialize_registers(cursor, lg_config_k, ooo)?)
+                    }
                 }
             }
             mode => return Err(Error::deserial(format!("invalid mode: {mode}"))),
         };
 
-        ensure_consumed(&cursor, "HLL")?;
         Ok(HllSketch { lg_config_k, mode })
     }
 

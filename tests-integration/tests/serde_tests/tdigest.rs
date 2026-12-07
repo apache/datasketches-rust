@@ -18,6 +18,7 @@
 use std::fs;
 use std::path::PathBuf;
 
+use datasketches::codec::SketchSlice;
 use datasketches::tdigest::TDigest;
 use datasketches::tdigest::TDigestMut;
 use googletest::assert_that;
@@ -520,5 +521,56 @@ fn trailing_bytes_and_oversized_reference_counts_are_rejected() {
         image.truncate(28 + count_width);
         image[28..].fill(0xff);
         assert_invalid_tdigest(&image);
+    }
+}
+
+#[test]
+fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+    use datasketches::error::ErrorKind;
+
+    let reference = fs::read(serialization_test_data(
+        "reference_files",
+        "tdigest_ref_k100_n10000_double.sk",
+    ))
+    .unwrap();
+    let single = fs::read(serialization_test_data(
+        "cpp_generated_files",
+        "tdigest_float_n10_cpp.sk",
+    ))
+    .unwrap();
+    let bytes = [single.as_slice(), reference.as_slice()].concat();
+    assert_eq!(
+        TDigest::deserialize_f32(&bytes).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+
+    type Decoder = fn(&mut SketchSlice<'_>) -> Result<TDigest, datasketches::error::Error>;
+    let decoders: [(Decoder, Decoder); 2] = [
+        (TDigest::deserialize_from, TDigest::deserialize_f32_from),
+        (
+            |input| TDigestMut::deserialize_from(input).map(TDigestMut::freeze),
+            |input| TDigestMut::deserialize_f32_from(input).map(TDigestMut::freeze),
+        ),
+    ];
+    for (decode, decode_f32) in decoders {
+        let mut cursor = SketchSlice::new(&bytes);
+        assert_eq!(decode_f32(&mut cursor).unwrap().total_weight(), 10);
+        assert_eq!(cursor.position(), single.len());
+        assert_eq!(decode(&mut cursor).unwrap().total_weight(), 10_000);
+        assert_eq!(cursor.position(), bytes.len());
+        assert!(cursor.is_empty());
+
+        for (image, read) in [(&reference, decode), (&single, decode_f32)] {
+            let truncated = &image[..image.len() - 1];
+            let framed = [single.as_slice(), truncated].concat();
+            let mut cursor = SketchSlice::new(&framed);
+            cursor.advance(single.len());
+            assert_eq!(
+                read(&mut cursor).unwrap_err().kind(),
+                ErrorKind::InvalidData
+            );
+            assert_eq!(cursor.position(), single.len());
+            assert_eq!(cursor.remaining(), truncated);
+        }
     }
 }

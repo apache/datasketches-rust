@@ -664,8 +664,47 @@ impl<S> CompactTupleSketch<S> {
     where
         S: TupleSummaryValue,
     {
-        let expected_seed_hash = compute_seed_hash(seed, ErrorKind::InvalidData)?;
         let mut cursor = SketchSlice::new(bytes);
+        let sketch = Self::deserialize_from_with_seed(&mut cursor, seed)?;
+        ensure_consumed(&cursor, "Tuple")?;
+        Ok(sketch)
+    }
+
+    /// Deserializes one sketch from `input`, advancing past it on success.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `input` unchanged if decoding fails.
+    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error>
+    where
+        S: TupleSummaryValue,
+    {
+        let mut cursor = *input;
+        let sketch = Self::deserialize_inner(&mut cursor, DEFAULT_UPDATE_SEED)?;
+        *input = cursor;
+        Ok(sketch)
+    }
+
+    /// Deserializes one sketch from `input`, using `seed`, advancing past it on success.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `input` unchanged if decoding fails.
+    pub fn deserialize_from_with_seed(input: &mut SketchSlice<'_>, seed: u64) -> Result<Self, Error>
+    where
+        S: TupleSummaryValue,
+    {
+        let mut cursor = *input;
+        let sketch = Self::deserialize_inner(&mut cursor, seed)?;
+        *input = cursor;
+        Ok(sketch)
+    }
+
+    fn deserialize_inner(cursor: &mut SketchSlice<'_>, seed: u64) -> Result<Self, Error>
+    where
+        S: TupleSummaryValue,
+    {
+        let expected_seed_hash = compute_seed_hash(seed, ErrorKind::InvalidData)?;
         let pre_longs = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_longs"))?;
@@ -701,19 +740,14 @@ impl<S> CompactTupleSketch<S> {
         let empty = (flags & FLAGS_IS_EMPTY) != 0;
         let ordered = (flags & FLAGS_IS_ORDERED) != 0;
 
-        if empty {
-            ensure_consumed(&cursor, "Tuple")?;
-            return Ok(Self::from_compact_state(CompactSketchState::empty(
+        if !empty {
+            check_seed_hash(
                 expected_seed_hash,
-            )));
+                seed_hash,
+                "deserialized CompactTupleSketch",
+                ErrorKind::InvalidData,
+            )?;
         }
-
-        check_seed_hash(
-            expected_seed_hash,
-            seed_hash,
-            "deserialized CompactTupleSketch",
-            ErrorKind::InvalidData,
-        )?;
 
         let mut theta = MAX_THETA;
         let num_entries = if pre_longs == 1 {
@@ -722,6 +756,11 @@ impl<S> CompactTupleSketch<S> {
             let n = cursor
                 .read_u32_le()
                 .map_err(insufficient_data("num_entries"))? as usize;
+            if empty && n != 0 {
+                return Err(Error::deserial(
+                    "empty Tuple sketch has nonzero num_entries",
+                ));
+            }
             cursor
                 .read_u32_le()
                 .map_err(insufficient_data("<unused_u32>"))?;
@@ -736,6 +775,12 @@ impl<S> CompactTupleSketch<S> {
             }
             n
         };
+
+        if empty {
+            return Ok(Self::from_compact_state(CompactSketchState::empty(
+                expected_seed_hash,
+            )));
+        }
 
         let required_hash_bytes = num_entries
             .checked_mul(size_of::<u64>())
@@ -755,11 +800,10 @@ impl<S> CompactTupleSketch<S> {
             if hash == 0 || hash >= theta {
                 return Err(Error::deserial("corrupted: invalid retained hash value"));
             }
-            let summary = S::deserialize_value(&mut cursor)?;
+            let summary = S::deserialize_value(cursor)?;
             retained_entries.push(TupleEntry::new(hash, summary));
         }
 
-        ensure_consumed(&cursor, "Tuple")?;
         Ok(Self::from_compact_state(CompactSketchState::non_empty(
             retained_entries,
             theta,

@@ -18,6 +18,7 @@
 use std::fs;
 use std::path::PathBuf;
 
+use datasketches::codec::SketchSlice;
 use datasketches::common::NumStdDev;
 use datasketches::error::ErrorKind;
 use datasketches::hash::value::natural_extend;
@@ -835,4 +836,37 @@ fn updatable_empty_list_requires_eight_empty_slots() {
             ErrorKind::InvalidData
         );
     }
+}
+
+#[test]
+fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+    let mut first = HllSketch::new(8, HllType::Hll4).unwrap().serialize();
+    first[5] &= !8; // Updatable list images store all eight coupon slots.
+    first.resize(40, 0);
+    let mut sketch = HllSketch::new(8, HllType::Hll6).unwrap();
+    for i in 0..500 {
+        sketch.update(i);
+    }
+    let second = sketch.serialize();
+    let bytes = [first.as_slice(), second.as_slice()].concat();
+    assert_eq!(
+        HllSketch::deserialize(&bytes).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+    let mut cursor = SketchSlice::new(&bytes);
+    assert!(HllSketch::deserialize_from(&mut cursor).unwrap().is_empty());
+    assert_eq!(cursor.position(), first.len());
+    assert_eq!(
+        HllSketch::deserialize_from(&mut cursor).unwrap().estimate(),
+        sketch.estimate()
+    );
+    assert_eq!(cursor.position(), bytes.len());
+    assert!(cursor.is_empty());
+
+    let mut cursor = SketchSlice::new(&bytes[..bytes.len() - 1]);
+    cursor.advance(first.len());
+    let error = HllSketch::deserialize_from(&mut cursor).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
+    assert_eq!(cursor.position(), first.len());
+    assert_eq!(cursor.remaining(), &second[..second.len() - 1]);
 }

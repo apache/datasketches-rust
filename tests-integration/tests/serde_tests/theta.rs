@@ -19,6 +19,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use datasketches::codec::SketchBytes;
+use datasketches::codec::SketchSlice;
 use datasketches::common::NumStdDev;
 use datasketches::error::ErrorKind;
 use datasketches::theta::CompactThetaSketch;
@@ -599,4 +600,44 @@ fn union_compressed_serialization_matches_compact_result() {
             union.to_sketch(true).serialize_compressed()
         );
     }
+}
+
+#[test]
+fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+    let mut sketch = ThetaSketchBuilder::default().build().unwrap();
+    for i in 0..32 {
+        sketch.update(i);
+    }
+    let first = sketch.compact(true).serialize_compressed();
+    let mut seeded = ThetaSketchBuilder::default().seed(123).build().unwrap();
+    seeded.update(7);
+    let second = seeded.compact(true).serialize();
+    let bytes = [first.as_slice(), second.as_slice()].concat();
+    assert_eq!(
+        CompactThetaSketch::deserialize(&bytes).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+    let mut cursor = SketchSlice::new(&bytes);
+    assert_eq!(
+        CompactThetaSketch::deserialize_from(&mut cursor)
+            .unwrap()
+            .num_retained(),
+        32
+    );
+    assert_eq!(cursor.position(), first.len());
+    assert_eq!(
+        CompactThetaSketch::deserialize_from_with_seed(&mut cursor, 123)
+            .unwrap()
+            .num_retained(),
+        1
+    );
+    assert_eq!(cursor.position(), bytes.len());
+    assert!(cursor.is_empty());
+
+    let mut cursor = SketchSlice::new(&bytes[..bytes.len() - 1]);
+    cursor.advance(first.len());
+    let error = CompactThetaSketch::deserialize_from_with_seed(&mut cursor, 123).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
+    assert_eq!(cursor.position(), first.len());
+    assert_eq!(cursor.remaining(), &second[..second.len() - 1]);
 }

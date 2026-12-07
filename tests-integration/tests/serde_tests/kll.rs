@@ -603,3 +603,32 @@ fn test_rejects_retained_items_outside_min_max_bounds() {
         assert_eq!(error.kind(), ErrorKind::InvalidData);
     }
 }
+
+#[test]
+fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+    let mut sketch = KllSketch::<String>::default();
+    let empty = sketch.serialize();
+    sketch.update(String::from("variable length"));
+    let populated = sketch.serialize();
+    let buf = [populated.as_slice(), empty.as_slice()].concat();
+    let mut cursor = SketchSlice::new(&buf);
+    let first = KllSketch::<String>::deserialize_from(&mut cursor).unwrap();
+    assert_eq!(first.total_weight(), 1);
+    assert_eq!(cursor.remaining(), empty);
+    assert!(
+        KllSketch::<String>::deserialize_from(&mut cursor)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(cursor.is_empty());
+    assert_eq!(cursor.position(), buf.len());
+
+    let buf = [empty.as_slice(), &populated[..populated.len() - 1]].concat();
+    let mut cursor = SketchSlice::new(&buf);
+    KllSketch::<String>::deserialize_from(&mut cursor).unwrap();
+    let saved = cursor;
+    let error = KllSketch::<String>::deserialize_from(&mut cursor).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
+    assert_eq!(cursor.position(), saved.position());
+    assert_eq!(cursor.remaining(), saved.remaining());
+}

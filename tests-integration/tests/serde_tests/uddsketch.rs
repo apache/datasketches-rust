@@ -17,6 +17,7 @@
 
 use std::fs;
 
+use datasketches::codec::SketchSlice;
 use datasketches::error::ErrorKind;
 use datasketches::uddsketch::UddSketch;
 
@@ -303,4 +304,29 @@ fn v1_wire_format_golden_fixture_is_pinned() {
     fresh.update_with_weight(6.0, 2);
     assert_eq!(fresh.serialize(), GOLDEN_V1);
     assert_eq!(decoded.quantile(0.5).unwrap(), fresh.quantile(0.5).unwrap());
+}
+
+#[test]
+fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+    let mut sketch = UddSketch::default();
+    let empty = sketch.serialize();
+    sketch.update(3.5);
+    let populated = sketch.serialize();
+    let buf = [populated.as_slice(), empty.as_slice()].concat();
+    let mut cursor = SketchSlice::new(&buf);
+    let first = UddSketch::deserialize_from(&mut cursor).unwrap();
+    assert_eq!(first.total_weight(), 1);
+    assert_eq!(cursor.remaining(), empty);
+    assert!(UddSketch::deserialize_from(&mut cursor).unwrap().is_empty());
+    assert!(cursor.is_empty());
+    assert_eq!(cursor.position(), buf.len());
+
+    let buf = [empty.as_slice(), &populated[..populated.len() - 1]].concat();
+    let mut cursor = SketchSlice::new(&buf);
+    UddSketch::deserialize_from(&mut cursor).unwrap();
+    let saved = cursor;
+    let error = UddSketch::deserialize_from(&mut cursor).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
+    assert_eq!(cursor.position(), saved.position());
+    assert_eq!(cursor.remaining(), saved.remaining());
 }

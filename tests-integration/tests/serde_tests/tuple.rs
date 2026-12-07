@@ -439,3 +439,54 @@ fn union_serialization_with_heap_backed_summaries_supports_later_merges() {
         }
     }
 }
+
+#[test]
+fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+    let first = TupleSketchBuilder::new(TagsPolicy)
+        .build()
+        .unwrap()
+        .compact(true)
+        .serialize();
+    let mut sketch = TupleSketchBuilder::new(TagsPolicy)
+        .seed(123)
+        .build()
+        .unwrap();
+    sketch.update(7, "variable length");
+    sketch.update(8, "another entry");
+    let mut second = sketch.compact(true).serialize();
+    let bytes = [first.as_slice(), second.as_slice()].concat();
+    assert_eq!(
+        CompactTupleSketch::<Tags>::deserialize(&bytes)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+    let mut cursor = SketchSlice::new(&bytes);
+    assert!(
+        CompactTupleSketch::<Tags>::deserialize_from(&mut cursor)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(cursor.position(), first.len());
+    assert_eq!(
+        CompactTupleSketch::<Tags>::deserialize_from_with_seed(&mut cursor, 123)
+            .unwrap()
+            .serialize(),
+        second
+    );
+    assert_eq!(cursor.position(), bytes.len());
+    assert!(cursor.is_empty());
+
+    let mut cursor = SketchSlice::new(&bytes[..bytes.len() - 1]);
+    cursor.advance(first.len());
+    let error =
+        CompactTupleSketch::<Tags>::deserialize_from_with_seed(&mut cursor, 123).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
+    assert_eq!(cursor.position(), first.len());
+    assert_eq!(cursor.remaining(), &second[..second.len() - 1]);
+
+    second[5] |= 1 << 2;
+    let mut cursor = SketchSlice::new(&second);
+    let err = CompactTupleSketch::<Tags>::deserialize_from_with_seed(&mut cursor, 123).unwrap_err();
+    assert_eq!((err.kind(), cursor.position()), (ErrorKind::InvalidData, 0));
+}

@@ -17,6 +17,7 @@
 
 use std::fs;
 
+use datasketches::codec::SketchSlice;
 use datasketches::ddsketch::DdSketch;
 use datasketches::ddsketch::DdSketchBuilder;
 use datasketches::ddsketch::MappingKind;
@@ -1544,4 +1545,33 @@ fn encode_test_varint(out: &mut Vec<u8>, v: i64) {
         u >>= 7;
     }
     out.push(u as u8);
+}
+
+#[test]
+fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+    let mut sketch = DdSketch::<u64>::default();
+    let empty = sketch.serialize();
+    sketch.update(3.5);
+    let populated = sketch.serialize();
+    let buf = [populated.as_slice(), empty.as_slice()].concat();
+    let mut cursor = SketchSlice::new(&buf);
+    let first = DdSketch::<u64>::deserialize_from(&mut cursor).unwrap();
+    assert_eq!(first.total_weight(), 1);
+    assert_eq!(cursor.remaining(), empty);
+    assert!(
+        DdSketch::<u64>::deserialize_from(&mut cursor)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(cursor.is_empty());
+    assert_eq!(cursor.position(), buf.len());
+
+    let buf = [empty.as_slice(), &populated[..populated.len() - 1]].concat();
+    let mut cursor = SketchSlice::new(&buf);
+    DdSketch::<u64>::deserialize_from(&mut cursor).unwrap();
+    let saved = cursor;
+    let error = DdSketch::<u64>::deserialize_from(&mut cursor).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
+    assert_eq!(cursor.position(), saved.position());
+    assert_eq!(cursor.remaining(), saved.remaining());
 }

@@ -18,6 +18,7 @@
 use std::fs;
 use std::hash::Hash;
 
+use datasketches::codec::SketchSlice;
 use datasketches::countmin::CountMinSketch;
 use datasketches::countmin::CountMinValue;
 use datasketches::error::ErrorKind;
@@ -504,4 +505,42 @@ fn test_truncated_non_empty_payload_is_rejected_before_table_allocation() {
 
     let error = CountMinSketch::<i64>::deserialize(&bytes).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidData);
+}
+
+#[test]
+fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+    let first = CountMinSketch::<u64>::new(3, 32).unwrap().serialize();
+    let mut sketch = CountMinSketch::<u64>::with_seed(3, 32, 123).unwrap();
+    sketch.update(7);
+    let second = sketch.serialize();
+    let bytes = [first.as_slice(), second.as_slice()].concat();
+    assert_eq!(
+        CountMinSketch::<u64>::deserialize(&bytes)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+    let mut cursor = SketchSlice::new(&bytes);
+    assert_eq!(
+        CountMinSketch::<u64>::deserialize_from(&mut cursor)
+            .unwrap()
+            .total_weight(),
+        0
+    );
+    assert_eq!(cursor.position(), first.len());
+    assert_eq!(
+        CountMinSketch::<u64>::deserialize_from_with_seed(&mut cursor, 123)
+            .unwrap()
+            .total_weight(),
+        1
+    );
+    assert_eq!(cursor.position(), bytes.len());
+    assert!(cursor.is_empty());
+
+    let mut cursor = SketchSlice::new(&bytes[..bytes.len() - 1]);
+    cursor.advance(first.len());
+    let error = CountMinSketch::<u64>::deserialize_from_with_seed(&mut cursor, 123).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
+    assert_eq!(cursor.position(), first.len());
+    assert_eq!(cursor.remaining(), &second[..second.len() - 1]);
 }

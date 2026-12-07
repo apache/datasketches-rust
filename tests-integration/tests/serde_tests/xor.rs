@@ -17,6 +17,7 @@
 
 use std::fs;
 
+use datasketches::codec::SketchSlice;
 use datasketches::error::ErrorKind;
 use datasketches::xor::XorFilter;
 use datasketches::xor::XorFilterBuilder;
@@ -244,4 +245,43 @@ fn rust_snapshots_round_trip() {
             assert_eq!(filter.serialize(), bytes, "roundtrip: {filename}");
         }
     }
+}
+
+#[test]
+fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+    let hashes: Vec<_> = (0..100_u64).collect();
+    let first = XorFilter::from_hashes(&hashes, XorFilterType::Xor8)
+        .unwrap()
+        .serialize();
+    let second = XorFilter::from_hashes(&hashes, XorFilterType::Xor32)
+        .unwrap()
+        .serialize();
+    let bytes = [first.as_slice(), second.as_slice()].concat();
+    assert_eq!(
+        XorFilter::deserialize(&bytes).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+    let mut cursor = SketchSlice::new(&bytes);
+    assert_eq!(
+        XorFilter::deserialize_from(&mut cursor)
+            .unwrap()
+            .filter_type(),
+        XorFilterType::Xor8
+    );
+    assert_eq!(cursor.position(), first.len());
+    assert_eq!(
+        XorFilter::deserialize_from(&mut cursor)
+            .unwrap()
+            .filter_type(),
+        XorFilterType::Xor32
+    );
+    assert_eq!(cursor.position(), bytes.len());
+    assert!(cursor.is_empty());
+
+    let mut cursor = SketchSlice::new(&bytes[..bytes.len() - 1]);
+    cursor.advance(first.len());
+    let error = XorFilter::deserialize_from(&mut cursor).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
+    assert_eq!(cursor.position(), first.len());
+    assert_eq!(cursor.remaining(), &second[..second.len() - 1]);
 }

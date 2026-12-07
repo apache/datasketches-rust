@@ -344,3 +344,30 @@ fn rejects_noncompact_doubles_with_weight_above_i64_max() {
     let error = QuantilesSketch::<QuantilesFloat<f64>>::deserialize(&bytes).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidData);
 }
+
+#[test]
+fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+    let empty = QuantilesSketch::<QuantilesFloat<f64>>::default().serialize();
+    let populated = java_doubles_image(0, 2, 1, &[1.0, 1.0, 1.0, 0.0, 0.0, 0.0]);
+    let buf = [populated.as_slice(), empty.as_slice()].concat();
+    let mut cursor = SketchSlice::new(&buf);
+    let first = QuantilesSketch::<QuantilesFloat<f64>>::deserialize_from(&mut cursor).unwrap();
+    assert_eq!(first.total_weight(), 1);
+    assert_eq!(cursor.remaining(), empty);
+    assert!(
+        QuantilesSketch::<QuantilesFloat<f64>>::deserialize_from(&mut cursor)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(cursor.is_empty());
+    assert_eq!(cursor.position(), buf.len());
+
+    let buf = [empty.as_slice(), &populated[..populated.len() - 1]].concat();
+    let mut cursor = SketchSlice::new(&buf);
+    QuantilesSketch::<QuantilesFloat<f64>>::deserialize_from(&mut cursor).unwrap();
+    let saved = cursor;
+    let error = QuantilesSketch::<QuantilesFloat<f64>>::deserialize_from(&mut cursor).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
+    assert_eq!(cursor.position(), saved.position());
+    assert_eq!(cursor.remaining(), saved.remaining());
+}

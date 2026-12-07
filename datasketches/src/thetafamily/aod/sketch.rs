@@ -23,6 +23,8 @@ use crate::aod::hash_table::AodIter;
 use crate::aod::policy::check_num_values;
 use crate::aod::serialization::deserialize_compact;
 use crate::aod::serialization::serialize_compact;
+use crate::codec::SketchSlice;
+use crate::codec::assert::ensure_consumed;
 use crate::common::NumStdDev;
 use crate::common::ResizeFactor;
 use crate::error::Error;
@@ -582,7 +584,37 @@ impl CompactArrayOfDoublesSketch {
     /// Returns `InvalidData` if the image is malformed, a non-empty image's seed hash does not
     /// match `seed`, or `seed` itself computes to the reserved zero seed hash.
     pub fn deserialize_with_seed(bytes: &[u8], seed: u64) -> Result<Self, Error> {
-        deserialize_compact(bytes, seed)
+        let mut cursor = SketchSlice::new(bytes);
+        let sketch = deserialize_compact(&mut cursor, seed)?;
+        ensure_consumed(&cursor, "ArrayOfDoubles")?;
+        Ok(sketch)
+    }
+
+    /// Deserializes one sketch from `input`, advancing past it on success.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `input` unchanged if decoding fails.
+    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
+        let mut cursor = *input;
+        let sketch = deserialize_compact(&mut cursor, DEFAULT_UPDATE_SEED)?;
+        *input = cursor;
+        Ok(sketch)
+    }
+
+    /// Deserializes one sketch from `input`, using `seed`, advancing past it on success.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `input` unchanged if decoding fails.
+    pub fn deserialize_from_with_seed(
+        input: &mut SketchSlice<'_>,
+        seed: u64,
+    ) -> Result<Self, Error> {
+        let mut cursor = *input;
+        let sketch = deserialize_compact(&mut cursor, seed)?;
+        *input = cursor;
+        Ok(sketch)
     }
 }
 

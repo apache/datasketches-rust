@@ -503,7 +503,24 @@ impl XorFilter {
     /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the image contains trailing bytes.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         let mut cursor = SketchSlice::new(bytes);
+        let sketch = Self::deserialize_from(&mut cursor)?;
+        ensure_consumed(&cursor, "XorFilter")?;
+        Ok(sketch)
+    }
 
+    /// Deserializes one filter from `input`, advancing past it on success.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `input` unchanged if decoding fails.
+    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
+        let mut cursor = *input;
+        let sketch = Self::deserialize_inner(&mut cursor)?;
+        *input = cursor;
+        Ok(sketch)
+    }
+
+    fn deserialize_inner(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
         let preamble_longs = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_longs"))?;
@@ -565,8 +582,7 @@ impl XorFilter {
             )));
         }
 
-        let fingerprints = Fingerprints::deserialize(filter_type, capacity, &mut cursor)?;
-        ensure_consumed(&cursor, "XorFilter")?;
+        let fingerprints = Fingerprints::deserialize(filter_type, capacity, cursor)?;
 
         Ok(Self {
             segment_length,

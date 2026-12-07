@@ -18,6 +18,7 @@
 use std::fs;
 use std::path::Path;
 
+use datasketches::codec::SketchSlice;
 use datasketches::cpc::CpcSketch;
 use datasketches::cpc::CpcUnion;
 use datasketches::cpc::CpcWrapper;
@@ -315,4 +316,43 @@ fn test_rust_compatibility() {
     }
 
     assert_negative_one_file("rust_generated_files", "cpc_negative_one_rust.sk");
+}
+
+#[test]
+fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+    let mut first = CpcSketch::new(8).unwrap().serialize();
+    let mut sketch = CpcSketch::with_seed(8, 123).unwrap();
+    for i in 0..500 {
+        sketch.update(i);
+    }
+    let second = sketch.serialize();
+    let bytes = [first.as_slice(), second.as_slice()].concat();
+    assert_eq!(
+        CpcSketch::deserialize(&bytes).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+    let mut cursor = SketchSlice::new(&bytes);
+    assert!(CpcSketch::deserialize_from(&mut cursor).unwrap().is_empty());
+    assert_eq!(cursor.position(), first.len());
+    assert_eq!(
+        CpcSketch::deserialize_from_with_seed(&mut cursor, 123)
+            .unwrap()
+            .estimate(),
+        sketch.estimate()
+    );
+    assert_eq!(cursor.position(), bytes.len());
+    assert!(cursor.is_empty());
+
+    let mut cursor = SketchSlice::new(&bytes[..bytes.len() - 1]);
+    cursor.advance(first.len());
+    let error = CpcSketch::deserialize_from_with_seed(&mut cursor, 123).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
+    assert_eq!(cursor.position(), first.len());
+    assert_eq!(cursor.remaining(), &second[..second.len() - 1]);
+
+    first[5] |= 1 << 3;
+    first.extend_from_slice(&[0; 24]);
+    let mut cursor = SketchSlice::new(&first);
+    let err = CpcSketch::deserialize_from(&mut cursor).unwrap_err();
+    assert_eq!((err.kind(), cursor.position()), (ErrorKind::InvalidData, 0));
 }
