@@ -825,7 +825,16 @@ impl CompactThetaSketch {
 
         let empty = (flags & FLAGS_IS_EMPTY) != 0;
         if empty {
-            if pre_longs > 1 {
+            if pre_longs != 1 && pre_longs != 3 {
+                return Err(Error::invalid_preamble_longs(&[1, 3], pre_longs));
+            }
+            if pre_longs == 3 {
+                check_seed_hash(
+                    expected_seed_hash,
+                    seed_hash,
+                    "deserialized CompactThetaSketch v3",
+                    ErrorKind::InvalidData,
+                )?;
                 let num_entries = cursor
                     .read_u32_le()
                     .map_err(insufficient_data("num_entries"))?;
@@ -837,13 +846,9 @@ impl CompactThetaSketch {
                 cursor
                     .read_u32_le()
                     .map_err(insufficient_data("<unused_u32>"))?;
-                if pre_longs > 2 {
-                    Self::deserialize_theta(
-                        cursor
-                            .read_u64_le()
-                            .map_err(insufficient_data("theta_long"))?,
-                    )?;
-                }
+                cursor
+                    .read_u64_le()
+                    .map_err(insufficient_data("theta_long"))?;
             }
             return Ok(Self::from_compact_state(CompactSketchState::empty(
                 expected_seed_hash,

@@ -262,11 +262,26 @@ fn empty_sketch_serialization() {
 fn v3_java_legacy_empty_images() {
     // Java sketches-core 0.9.0 retained the full preamble for sampled empty sketches.
     for flags in [0x1e, 0x0e] {
-        let mut bytes = vec![3, 3, 3, 0, 0, flags, 0, 0];
+        let mut bytes = vec![3, 3, 3, 0, 0, flags, 0xcc, 0x93];
         bytes.extend_from_slice(&0_u32.to_le_bytes());
         bytes.extend_from_slice(&1.0_f32.to_le_bytes());
         bytes.extend_from_slice(&0x4000_0000_0000_0000_u64.to_le_bytes());
         assert!(CompactThetaSketch::deserialize(&bytes).unwrap().is_empty());
+
+        bytes[16..24].fill(0);
+        let restored = CompactThetaSketch::deserialize(&bytes).unwrap();
+        assert!(restored.is_empty());
+        assert_eq!(restored.theta(), 1.0);
+
+        let mut wrong_seed = bytes.clone();
+        wrong_seed[6] ^= 1;
+        let err = CompactThetaSketch::deserialize(&wrong_seed).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidData);
+
+        let mut two_longs = bytes[..16].to_vec();
+        two_longs[0] = 2;
+        let err = CompactThetaSketch::deserialize(&two_longs).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidData);
 
         bytes.push(0);
         for malformed in [&bytes[..23], &bytes[..25]] {
