@@ -315,7 +315,7 @@ impl Array4 {
                 let min_lg_arr = lg_aux_arr_ints(lg_config_k);
                 let lg_arr = if lg_arr == 0 && aux_count == 0 {
                     min_lg_arr
-                } else if (min_lg_arr..=26).contains(&lg_arr) {
+                } else if (min_lg_arr..=lg_config_k).contains(&lg_arr) {
                     lg_arr
                 } else {
                     return Err(Error::deserial(format!("invalid HLL4 lg_arr: {lg_arr}")));
@@ -369,8 +369,14 @@ impl Array4 {
                 )));
             }
             aux_map = Some(aux);
-        } else {
-            cursor.advance(aux_slots * COUPON_SIZE_BYTES);
+        } else if aux_slots > 0 {
+            let aux_bytes = aux_slots * COUPON_SIZE_BYTES;
+            if cursor.remaining()[..aux_bytes].iter().any(|&b| b != 0) {
+                return Err(Error::deserial(
+                    "HLL4 empty auxiliary table contains a nonzero slot",
+                ));
+            }
+            cursor.advance(aux_bytes);
         }
 
         let estimator = Estimator::from_serialized(hip_accum, kxq0, kxq1, ooo);

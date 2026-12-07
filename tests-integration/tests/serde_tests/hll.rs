@@ -476,6 +476,25 @@ fn hll4_updatable_aux_table_matches_compact_image() {
 }
 
 #[test]
+fn hll4_rejects_invalid_empty_updatable_aux_table() {
+    let path = serialization_test_data("java_generated_files", "hll4_unionupd_java.sk");
+    let mut bytes = fs::read(path).unwrap();
+    let lg_k = bytes[3];
+    let aux_start = 40 + (1usize << lg_k) / 2;
+    assert_eq!(&bytes[36..40], &0_u32.to_le_bytes());
+
+    bytes[aux_start] = 1;
+    let err = HllSketch::deserialize(&bytes).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
+
+    bytes[aux_start] = 0;
+    bytes[4] = lg_k + 1;
+    bytes.resize(aux_start + (1usize << bytes[4]) * size_of::<u32>(), 0);
+    let err = HllSketch::deserialize(&bytes).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
+}
+
+#[test]
 fn test_serialized_bytes_match_reference_files_for_coupon_modes() {
     fn serialized_mode_name(bytes: &[u8]) -> &'static str {
         // The HLL preamble stores current mode in the low two bits of byte 7.
