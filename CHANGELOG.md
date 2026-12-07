@@ -14,7 +14,12 @@ All significant changes to this project will be documented in this file.
 
 ### Bug fixes
 
-* `ReqSketch::deserialize` now returns `InvalidData` when an input slice has trailing bytes beyond the serialized sketch.
+* `TDigest::deserialize`, `TDigest::deserialize_f32`, `TDigestMut::deserialize`, and `TDigestMut::deserialize_f32` now validate payload length before allocating centroid storage for reference compatibility images.
+* `HllSketch::deserialize` now consumes the full updatable physical layout for empty `LIST` images (8 empty slots) and `HLL4` images with zero auxiliary entries (reserved auxiliary table), and rejects updatable `HLL4` images whose `lg_arr` is below the minimum auxiliary table size.
+
+### Breaking changes
+
+* Sketch deserializers (`CompactArrayOfDoublesSketch`, `BloomFilter`, `CountMinSketch`, `CpcSketch`, `FrequentItemsSketch`, `HllSketch`, `ReqSketch`, `TDigest`, `TDigestMut`, `CompactThetaSketch`, `CompactTupleSketch`, and `XorFilter`) now consistently return `InvalidData` when an input slice contains trailing bytes beyond the serialized sketch.
 
 ## v0.7.1 (2026-12-04)
 

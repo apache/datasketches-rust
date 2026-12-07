@@ -45,7 +45,7 @@ use crate::serialization_test_data;
 fn test_sketch_file(path: PathBuf, expected_cardinality: usize) {
     let expected = expected_cardinality as f64;
 
-    let bytes = fs::read(&path).unwrap();
+    let mut bytes = fs::read(&path).unwrap();
     let sketch1 = CompactTupleSketch::<i32>::deserialize(&bytes)
         .unwrap_or_else(|err| panic!("Deserialization failed for {}: {}", path.display(), err));
 
@@ -84,6 +84,13 @@ fn test_sketch_file(path: PathBuf, expected_cardinality: usize) {
         estimate2,
         "Estimates differ after round-trip for {}",
         path.display()
+    );
+    bytes.push(0);
+    assert_eq!(
+        CompactTupleSketch::<i32>::deserialize(&bytes)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData,
     );
 }
 

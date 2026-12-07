@@ -22,6 +22,7 @@ use crate::aod::CompactArrayOfDoublesSketch;
 use crate::aod::union::CompactUnionSlots;
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
+use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
 use crate::error::Error;
@@ -180,6 +181,7 @@ pub fn deserialize_compact(bytes: &[u8], seed: u64) -> Result<CompactArrayOfDoub
         ));
     }
     if is_empty {
+        ensure_consumed(&cursor, "ArrayOfDoubles")?;
         return Ok(CompactArrayOfDoublesSketch::empty(
             expected_seed_hash,
             num_values,
@@ -194,6 +196,7 @@ pub fn deserialize_compact(bytes: &[u8], seed: u64) -> Result<CompactArrayOfDoub
     )?;
 
     if !has_entries {
+        ensure_consumed(&cursor, "ArrayOfDoubles")?;
         return Ok(CompactArrayOfDoublesSketch::from_raw_parts(
             false,
             is_ordered,
@@ -261,6 +264,7 @@ pub fn deserialize_compact(bytes: &[u8], seed: u64) -> Result<CompactArrayOfDoub
                 .map_err(insufficient_data("entry_values"))?,
         );
     }
+    ensure_consumed(&cursor, "ArrayOfDoubles")?;
     Ok(CompactArrayOfDoublesSketch::from_raw_parts(
         false, is_ordered, seed_hash, theta, num_values, hashes, values,
     ))

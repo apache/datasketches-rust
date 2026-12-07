@@ -23,6 +23,7 @@ use std::hash::Hash;
 
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
+use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -37,7 +38,7 @@ use crate::frequencies::serialization::SERIAL_VERSION;
 
 type CountSerializeSize<T> = fn(&T) -> usize;
 type SerializeItem<T> = fn(&mut SketchBytes, &T);
-type DeserializeItems<T> = fn(SketchSlice<'_>, usize) -> Result<Vec<T>, Error>;
+type DeserializeItems<T> = fn(&mut SketchSlice<'_>, usize) -> Result<Vec<T>, Error>;
 
 const LG_MIN_MAP_SIZE: u8 = 3;
 const MIN_MAP_SIZE: usize = 1 << LG_MIN_MAP_SIZE;
@@ -696,6 +697,7 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
         if is_empty {
             // datasketches-java also restores empty images at the minimum size. `lg_cur` carries
             // no item state here and must not control an eager allocation.
+            ensure_consumed(&cursor, "FrequentItems")?;
             return Ok(Self::with_lg_map_sizes(lg_max, LG_MIN_MAP_SIZE));
         }
 
@@ -757,7 +759,8 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
             ));
         }
 
-        let items = deserialize_items(cursor, active_items)?;
+        let items = deserialize_items(&mut cursor, active_items)?;
+        ensure_consumed(&cursor, "FrequentItems")?;
         if items.len() != active_items {
             return Err(Error::deserial(
                 "item count mismatch during deserialization",
@@ -847,10 +850,10 @@ impl<T: FrequentItemValue> FrequentItemsSketch<T> {
     /// assert!(decoded.estimate(&apple) >= 2);
     /// ```
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        Self::deserialize_inner(bytes, |mut cursor, num_items| {
+        Self::deserialize_inner(bytes, |cursor, num_items| {
             let mut items = Vec::with_capacity(num_items);
             for i in 0..num_items {
-                let item = T::deserialize_value(&mut cursor)
+                let item = T::deserialize_value(cursor)
                     .map_err(|error| error.with_context("item index", i))?;
                 items.push(item);
             }

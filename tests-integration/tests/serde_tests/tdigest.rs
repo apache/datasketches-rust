@@ -498,3 +498,27 @@ fn test_large_weights_produce_finite_extreme_quantile() {
     let quantile = tdigest.quantile(0.25).unwrap().unwrap();
     assert_that!(quantile, all!(is_finite(), ge(lower), le(f64::MAX)));
 }
+
+#[test]
+fn trailing_bytes_and_oversized_reference_counts_are_rejected() {
+    let mut digest = TDigestMut::new(100).unwrap();
+    let empty = digest.serialize();
+    digest.update(1.0);
+    let single = digest.serialize();
+    digest.update(2.0);
+    for mut image in [empty, single, digest.serialize()] {
+        image.push(0);
+        assert_invalid_tdigest(&image);
+    }
+
+    // Both reference layouts store the count at offset 28, with different widths.
+    for (encoding, count_width) in [("double", 4), ("float", 2)] {
+        let filename = format!("tdigest_ref_k100_n10000_{encoding}.sk");
+        let mut image = fs::read(serialization_test_data("reference_files", &filename)).unwrap();
+        image.push(0);
+        assert_invalid_tdigest(&image);
+        image.truncate(28 + count_width);
+        image[28..].fill(0xff);
+        assert_invalid_tdigest(&image);
+    }
+}

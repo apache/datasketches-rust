@@ -125,7 +125,7 @@ fn unsafe_lengths_are_rejected_before_indexing() {
 }
 
 #[test]
-fn trailing_storage_is_ignored() {
+fn trailing_storage_is_rejected() {
     for kind in [
         XorFilterType::Xor8,
         XorFilterType::Xor16,
@@ -137,8 +137,8 @@ fn trailing_storage_is_ignored() {
         bytes.extend_from_slice(&[0xaa; 16]);
 
         assert_eq!(
-            XorFilter::deserialize(&bytes).unwrap().serialize(),
-            original.serialize()
+            XorFilter::deserialize(&bytes).unwrap_err().kind(),
+            ErrorKind::InvalidData
         );
     }
 }

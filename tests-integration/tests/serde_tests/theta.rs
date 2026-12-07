@@ -51,7 +51,7 @@ fn serialize_v2_exact(entries: &[u64]) -> Vec<u8> {
 fn test_sketch_file(path: PathBuf, expected_cardinality: usize, use_compressed_round_trip: bool) {
     let expected = expected_cardinality as f64;
 
-    let bytes = fs::read(&path).unwrap();
+    let mut bytes = fs::read(&path).unwrap();
     let sketch1 = CompactThetaSketch::deserialize(&bytes).unwrap();
     let estimate1 = sketch1.estimate();
     assert_that!(estimate1, near(expected, expected * 0.03));
@@ -90,6 +90,11 @@ fn test_sketch_file(path: PathBuf, expected_cardinality: usize, use_compressed_r
         estimate2,
         "Estimates differ after round-trip for {}",
         path.display()
+    );
+    bytes.push(0);
+    assert_eq!(
+        CompactThetaSketch::deserialize(&bytes).unwrap_err().kind(),
+        ErrorKind::InvalidData,
     );
 }
 
@@ -249,6 +254,27 @@ fn empty_sketch_serialization() {
             assert!(restored.is_empty());
             assert_eq!(restored.seed_hash(), sketch.seed_hash());
         }
+    }
+}
+
+#[test]
+fn v3_java_legacy_empty_images() {
+    // Java sketches-core 0.9.0 retained the full preamble for sampled empty sketches.
+    for flags in [0x1e, 0x0e] {
+        let mut bytes = vec![3, 3, 3, 0, 0, flags, 0, 0];
+        bytes.extend_from_slice(&0_u32.to_le_bytes());
+        bytes.extend_from_slice(&1.0_f32.to_le_bytes());
+        bytes.extend_from_slice(&0x4000_0000_0000_0000_u64.to_le_bytes());
+        assert!(CompactThetaSketch::deserialize(&bytes).unwrap().is_empty());
+
+        bytes.push(0);
+        for malformed in [&bytes[..23], &bytes[..25]] {
+            let err = CompactThetaSketch::deserialize(malformed).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::InvalidData);
+        }
+        bytes[8] = 1;
+        let err = CompactThetaSketch::deserialize(&bytes[..24]).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidData);
     }
 }
 

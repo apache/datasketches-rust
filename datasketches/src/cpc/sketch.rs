@@ -19,6 +19,7 @@ use std::fmt;
 use std::hash::Hash;
 
 use crate::codec::SketchSlice;
+use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -836,6 +837,8 @@ impl CpcSketch {
                 (table, window)
             }
         };
+        cursor.advance(payload_bytes);
+        ensure_consumed(&cursor, "CPC")?;
         Ok(CpcSketch {
             lg_k,
             seed,

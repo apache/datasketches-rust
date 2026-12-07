@@ -21,6 +21,7 @@ use std::hash::Hasher;
 
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
+use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in_range;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -383,7 +384,8 @@ impl BloomFilter {
             .read_u16_le()
             .map_err(insufficient_data("unused_header"))?;
         let seed = cursor.read_u64_le().map_err(insufficient_data("seed"))?;
-        let bits = BitArray::deserialize(cursor, is_empty)?;
+        let bits = BitArray::deserialize(&mut cursor, is_empty)?;
+        ensure_consumed(&cursor, "Bloom filter")?;
 
         Ok(Self {
             seed,
@@ -463,7 +465,7 @@ impl BitArray {
         Ok(Self::from_words(0, words))
     }
 
-    fn deserialize(mut cursor: SketchSlice<'_>, is_empty: bool) -> Result<Self, Error> {
+    fn deserialize(cursor: &mut SketchSlice<'_>, is_empty: bool) -> Result<Self, Error> {
         let num_longs = cursor
             .read_i32_le()
             .map_err(insufficient_data("num_longs"))?;
@@ -477,7 +479,9 @@ impl BitArray {
         let num_words = num_longs as u64;
         let word_len = allocatable_len(num_words, ErrorKind::InvalidData)?;
 
-        if !is_empty {
+        if is_empty {
+            ensure_consumed(cursor, "Bloom filter")?;
+        } else {
             let payload_bytes = num_words
                 .checked_add(1)
                 .and_then(|words| words.checked_mul(size_of::<u64>() as u64))

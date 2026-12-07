@@ -31,7 +31,7 @@ use crate::serialization_test_data;
 const N_STD: [u64; 8] = [0, 1, 10, 100, 1_000, 10_000, 100_000, 1_000_000];
 
 fn test_sketch_file(path: PathBuf, expected_cardinality: u64, num_values: u8) {
-    let bytes = fs::read(&path).unwrap();
+    let mut bytes = fs::read(&path).unwrap();
     let sketch = CompactArrayOfDoublesSketch::deserialize(&bytes)
         .unwrap_or_else(|err| panic!("deserialization failed for {}: {err}", path.display()));
 
@@ -62,6 +62,13 @@ fn test_sketch_file(path: PathBuf, expected_cardinality: u64, num_values: u8) {
         assert_eq!(actual.hash(), expected.hash());
         assert_eq!(actual.values(), expected.values());
     }
+    bytes.push(0);
+    assert_eq!(
+        CompactArrayOfDoublesSketch::deserialize(&bytes)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData,
+    );
 }
 
 #[test]

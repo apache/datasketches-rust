@@ -287,7 +287,7 @@ fn assert_v1_snapshot(
     expected_total_weight: u64,
 ) {
     let path = serialization_test_data(dir, filename);
-    let bytes = fs::read(&path).unwrap();
+    let mut bytes = fs::read(&path).unwrap();
 
     let sketch = CountMinSketch::<u64>::deserialize_with_seed(&bytes, seed).unwrap();
 
@@ -299,6 +299,13 @@ fn assert_v1_snapshot(
 
     let roundtrip = sketch.serialize();
     assert_eq!(roundtrip, bytes, "round-trip bytes differ for {filename}");
+    bytes.push(0);
+    assert_eq!(
+        CountMinSketch::<u64>::deserialize_with_seed(&bytes, seed)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData,
+    );
 }
 
 #[test]

@@ -851,6 +851,9 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// [java-ref]: https://github.com/DataDog/sketches-java
     /// [go-ref]: https://github.com/DataDog/sketches-go
     ///
+    /// The Datadog reference format has no end-of-sketch delimiter and merges repeated compatible
+    /// blocks. Callers must supply an externally framed slice containing one sketch.
+    ///
     /// # Errors
     ///
     /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if `store` has an

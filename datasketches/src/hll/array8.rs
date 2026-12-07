@@ -247,7 +247,7 @@ impl Array8 {
     }
 
     pub fn deserialize_registers(
-        mut cursor: SketchSlice,
+        cursor: &mut SketchSlice<'_>,
         lg_config_k: u8,
         ooo: bool,
     ) -> Result<Self, Error> {
@@ -285,11 +285,13 @@ impl Array8 {
             return Err(Error::deserial("HLL8 register value exceeds 63"));
         }
 
+        let bytes = registers.into();
+        cursor.advance(k);
         let estimator = Estimator::from_serialized(hip_accum, kxq0, kxq1, ooo);
 
         Ok(Self {
             lg_config_k,
-            bytes: registers.into(),
+            bytes,
             estimation: OnceLock::from(Estimation {
                 num_zeros,
                 estimator,

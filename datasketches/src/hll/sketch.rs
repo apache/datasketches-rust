@@ -19,6 +19,7 @@ use std::fmt;
 use std::hash::Hash;
 
 use crate::codec::SketchSlice;
+use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -409,61 +410,61 @@ impl HllSketch {
         let ooo = (flags & OUT_OF_ORDER_FLAG_MASK) != 0;
 
         // Each mode reader starts after the shared eight-byte header.
-        let mode =
-            match extract_cur_mode(mode_byte) {
-                CUR_MODE_LIST => {
-                    if preamble_ints != LIST_PREINTS {
-                        return Err(Error::deserial(format!(
-                            "LIST mode preamble: expected {}, got {}",
-                            LIST_PREINTS, preamble_ints,
-                        )));
-                    }
-
-                    let coupon_count = state as usize;
-                    let list = List::deserialize(cursor, lg_arr, coupon_count, empty, compact)?;
-                    Mode::List { list, hll_type }
+        let mode = match extract_cur_mode(mode_byte) {
+            CUR_MODE_LIST => {
+                if preamble_ints != LIST_PREINTS {
+                    return Err(Error::deserial(format!(
+                        "LIST mode preamble: expected {}, got {}",
+                        LIST_PREINTS, preamble_ints,
+                    )));
                 }
-                CUR_MODE_SET => {
-                    if preamble_ints != HASH_SET_PREINTS {
-                        return Err(Error::deserial(format!(
-                            "SET mode preamble: expected {}, got {}",
-                            HASH_SET_PREINTS, preamble_ints
-                        )));
-                    }
 
-                    let max_lg_arr = lg_config_k.saturating_sub(3);
-                    if !(5..=max_lg_arr).contains(&lg_arr) {
-                        return Err(Error::deserial(format!(
-                            "SET mode lg_arr must be in [5, {max_lg_arr}], got {lg_arr}"
-                        )));
-                    }
-                    let lg_arr = lg_arr as usize;
-                    let set = HashSet::deserialize(cursor, lg_arr, compact)?;
-                    Mode::Set { set, hll_type }
+                let coupon_count = state as usize;
+                let list = List::deserialize(&mut cursor, lg_arr, coupon_count, empty, compact)?;
+                Mode::List { list, hll_type }
+            }
+            CUR_MODE_SET => {
+                if preamble_ints != HASH_SET_PREINTS {
+                    return Err(Error::deserial(format!(
+                        "SET mode preamble: expected {}, got {}",
+                        HASH_SET_PREINTS, preamble_ints
+                    )));
                 }
-                CUR_MODE_HLL => {
-                    if preamble_ints != HLL_PREINTS {
-                        return Err(Error::deserial(format!(
-                            "HLL mode preamble: expected {}, got {}",
-                            HLL_PREINTS, preamble_ints
-                        )));
-                    }
 
-                    match hll_type {
-                        HllType::Hll4 => {
-                            let aux = AuxFormat::from_header(compact, lg_arr);
-                            Array4::deserialize(cursor, state, lg_config_k, aux, ooo)
-                                .map(Mode::Array4)?
-                        }
-                        HllType::Hll6 => Array6::deserialize_registers(cursor, lg_config_k, ooo)
-                            .map(Mode::Array6)?,
-                        HllType::Hll8 => Array8::deserialize_registers(cursor, lg_config_k, ooo)
-                            .map(Mode::Array8)?,
-                    }
+                let max_lg_arr = lg_config_k.saturating_sub(3);
+                if !(5..=max_lg_arr).contains(&lg_arr) {
+                    return Err(Error::deserial(format!(
+                        "SET mode lg_arr must be in [5, {max_lg_arr}], got {lg_arr}"
+                    )));
                 }
-                mode => return Err(Error::deserial(format!("invalid mode: {mode}"))),
-            };
+                let lg_arr = lg_arr as usize;
+                let set = HashSet::deserialize(&mut cursor, lg_arr, compact)?;
+                Mode::Set { set, hll_type }
+            }
+            CUR_MODE_HLL => {
+                if preamble_ints != HLL_PREINTS {
+                    return Err(Error::deserial(format!(
+                        "HLL mode preamble: expected {}, got {}",
+                        HLL_PREINTS, preamble_ints
+                    )));
+                }
 
+                match hll_type {
+                    HllType::Hll4 => {
+                        let aux = AuxFormat::from_header(compact, lg_arr);
+                        Array4::deserialize(&mut cursor, state, lg_config_k, aux, ooo)
+                            .map(Mode::Array4)?
+                    }
+                    HllType::Hll6 => Array6::deserialize_registers(&mut cursor, lg_config_k, ooo)
+                        .map(Mode::Array6)?,
+                    HllType::Hll8 => Array8::deserialize_registers(&mut cursor, lg_config_k, ooo)
+                        .map(Mode::Array8)?,
+                }
+            }
+            mode => return Err(Error::deserial(format!("invalid mode: {mode}"))),
+        };
+
+        ensure_consumed(&cursor, "HLL")?;
         Ok(HllSketch { lg_config_k, mode })
     }
 

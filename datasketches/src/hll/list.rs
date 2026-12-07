@@ -64,7 +64,7 @@ impl List {
     }
 
     pub fn deserialize(
-        mut cursor: SketchSlice,
+        cursor: &mut SketchSlice<'_>,
         lg_arr: u8,
         coupon_count: usize,
         empty: bool,
@@ -87,26 +87,24 @@ impl List {
         }
         let read_count = if compact { coupon_count } else { LIST_CAPACITY };
         let required_bytes = read_count * size_of::<u32>();
-        if !empty {
-            let available_bytes = cursor.remaining().len();
-            if available_bytes < required_bytes {
-                return Err(Error::insufficient_data_of(
-                    "HLL LIST mode coupons",
-                    format_args!("expected {required_bytes} bytes, got {available_bytes}"),
-                ));
-            }
+        let available_bytes = cursor.remaining().len();
+        if available_bytes < required_bytes {
+            return Err(Error::insufficient_data_of(
+                "HLL LIST mode coupons",
+                format_args!("expected {required_bytes} bytes, got {available_bytes}"),
+            ));
         }
 
         // Compact images omit empty slots. Restore the full capacity so future updates
         // can insert into an empty slot before the list promotes.
         let mut coupons = [Coupon::EMPTY; LIST_CAPACITY];
-        if !empty && coupon_count > 0 {
-            for (i, coupon) in coupons.iter_mut().take(read_count).enumerate() {
-                let raw = cursor.read_u32_le().map_err(|error| {
-                    Error::insufficient_data_of("HLL LIST mode coupon", error)
-                        .with_context("index", i)
-                })?;
-                *coupon = Coupon(raw);
+        for (i, coupon) in coupons.iter_mut().take(read_count).enumerate() {
+            let raw = cursor.read_u32_le().map_err(|error| {
+                Error::insufficient_data_of("HLL LIST mode coupon", error).with_context("index", i)
+            })?;
+            *coupon = Coupon(raw);
+            if empty && !coupon.is_empty() {
+                return Err(Error::deserial("empty HLL LIST contains an occupied slot"));
             }
         }
 

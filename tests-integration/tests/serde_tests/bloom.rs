@@ -39,7 +39,7 @@ fn filter_snapshot(filter: &BloomFilter) -> (u64, u16, u64, u64, Vec<u8>) {
 }
 
 fn test_bloom_filter_file(path: PathBuf, expected_num_items: u64, expected_num_hashes: u16) {
-    let bytes = fs::read(&path).unwrap();
+    let mut bytes = fs::read(&path).unwrap();
     let filter1 = BloomFilter::deserialize(&bytes).unwrap();
 
     assert_eq!(
@@ -85,6 +85,11 @@ fn test_bloom_filter_file(path: PathBuf, expected_num_items: u64, expected_num_h
         filter_snapshot(&filter2),
         "Filter changed after round-trip for {}",
         path.display()
+    );
+    bytes.push(0);
+    assert_eq!(
+        BloomFilter::deserialize(&bytes).unwrap_err().kind(),
+        ErrorKind::InvalidData,
     );
 }
 

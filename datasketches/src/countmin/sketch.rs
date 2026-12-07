@@ -21,6 +21,7 @@ use std::hash::Hasher;
 
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
+use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -616,7 +617,9 @@ impl<T: CountMinValue> CountMinSketch<T> {
         let entries =
             serial_version.entries_for_config(num_hashes, num_buckets, ErrorKind::InvalidData)?;
         let is_empty = (flags & FLAGS_IS_EMPTY) != 0;
-        if !is_empty {
+        if is_empty {
+            ensure_consumed(&cursor, "CountMin")?;
+        } else {
             let payload_values = entries
                 .checked_add(1)
                 .ok_or_else(|| Error::deserial("CountMin payload value count overflows"))?;
@@ -661,6 +664,7 @@ impl<T: CountMinValue> CountMinSketch<T> {
                 ));
             }
         }
+        ensure_consumed(&cursor, "CountMin")?;
         Ok(sketch)
     }
 

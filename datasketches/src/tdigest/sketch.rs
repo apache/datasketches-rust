@@ -21,6 +21,7 @@ use std::num::NonZeroU64;
 
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
+use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -2022,6 +2023,7 @@ impl TDigestMut {
             .read_u16_le()
             .map_err(insufficient_data("<unused>"))?; // unused
         if is_empty {
+            ensure_consumed(&cursor, "TDigest")?;
             return TDigestMut::new(k);
         }
 
@@ -2038,6 +2040,7 @@ impl TDigestMut {
             };
             check_non_nan(value, "single_value")?;
             check_finite(value, "single_value")?;
+            ensure_consumed(&cursor, "TDigest")?;
             return Ok(TDigestMut::from_parts(
                 k,
                 reverse_merge,
@@ -2150,6 +2153,8 @@ impl TDigestMut {
                 "malformed data: buffered values must be finite and within extrema",
             ));
         }
+        cursor.advance(required_payload_bytes);
+        ensure_consumed(&cursor, "TDigest")?;
         Ok(TDigestMut::from_parts(
             k,
             reverse_merge,
@@ -2192,6 +2197,22 @@ impl TDigestMut {
                         "malformed data: compat double TDigest must contain a centroid",
                     ));
                 }
+                let required_bytes =
+                    num_centroids
+                        .checked_mul(2 * size_of::<f64>())
+                        .ok_or_else(|| {
+                            Error::insufficient_data_of(
+                                "compat centroids",
+                                "payload length overflows usize",
+                            )
+                        })?;
+                let available_bytes = cursor.remaining().len();
+                if available_bytes < required_bytes {
+                    return Err(Error::insufficient_data_of(
+                        "compat centroids",
+                        format_args!("expected {required_bytes} bytes, got {available_bytes}"),
+                    ));
+                }
                 let mut total_weight = 0u64;
                 let mut centroids = Vec::with_capacity(num_centroids);
                 let mut previous_mean = min;
@@ -2213,6 +2234,7 @@ impl TDigestMut {
                     ));
                 }
                 check_single_sample_extrema(min, max, total_weight)?;
+                ensure_consumed(&cursor, "TDigest")?;
                 Ok(TDigestMut::from_parts(
                     k,
                     false,
@@ -2247,6 +2269,22 @@ impl TDigestMut {
                         "malformed data: compat float TDigest must contain a centroid",
                     ));
                 }
+                let required_bytes =
+                    num_centroids
+                        .checked_mul(2 * size_of::<f32>())
+                        .ok_or_else(|| {
+                            Error::insufficient_data_of(
+                                "compat centroids",
+                                "payload length overflows usize",
+                            )
+                        })?;
+                let available_bytes = cursor.remaining().len();
+                if available_bytes < required_bytes {
+                    return Err(Error::insufficient_data_of(
+                        "compat centroids",
+                        format_args!("expected {required_bytes} bytes, got {available_bytes}"),
+                    ));
+                }
                 let mut total_weight = 0u64;
                 let mut centroids = Vec::with_capacity(num_centroids);
                 let mut previous_mean = min;
@@ -2268,6 +2306,7 @@ impl TDigestMut {
                     ));
                 }
                 check_single_sample_extrema(min, max, total_weight)?;
+                ensure_consumed(&cursor, "TDigest")?;
                 Ok(TDigestMut::from_parts(
                     k,
                     false,

@@ -690,3 +690,19 @@ fn test_deserialize_rejects_num_active_exceeding_payload() {
     bytes[8..12].copy_from_slice(&700_000_000u32.to_le_bytes());
     assert!(FrequentItemsSketch::<i64>::deserialize(&bytes).is_err());
 }
+
+#[test]
+fn trailing_bytes_are_rejected() {
+    let mut sketch = FrequentItemsSketch::<String>::new(32).unwrap();
+    let empty = sketch.serialize();
+    sketch.update(String::from("apple"));
+    for mut bytes in [empty, sketch.serialize()] {
+        bytes.push(0);
+        assert_eq!(
+            FrequentItemsSketch::<String>::deserialize(&bytes)
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData,
+        );
+    }
+}

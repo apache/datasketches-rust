@@ -26,6 +26,7 @@ use std::iter::FusedIterator;
 use std::slice;
 
 use crate::codec::SketchSlice;
+use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in_range;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -642,15 +643,17 @@ impl CompactThetaSketch {
             pre_longs,
         )?;
 
-        match ser_ver {
-            1 => Self::deserialize_v1(cursor, expected_seed_hash),
-            2 => Self::deserialize_v2(pre_longs, cursor, expected_seed_hash),
-            3 => Self::deserialize_v3(pre_longs, cursor, expected_seed_hash),
-            4 => Self::deserialize_v4(pre_longs, cursor, expected_seed_hash),
+        let sketch = match ser_ver {
+            1 => Self::deserialize_v1(&mut cursor, expected_seed_hash),
+            2 => Self::deserialize_v2(pre_longs, &mut cursor, expected_seed_hash),
+            3 => Self::deserialize_v3(pre_longs, &mut cursor, expected_seed_hash),
+            4 => Self::deserialize_v4(pre_longs, &mut cursor, expected_seed_hash),
             _ => Err(Error::deserial(format!(
                 "unsupported serial version: expected 1, 2, 3, or 4, got {ser_ver}",
             ))),
-        }
+        }?;
+        ensure_consumed(&cursor, "Theta")?;
+        Ok(sketch)
     }
 
     fn read_entries(
@@ -688,7 +691,10 @@ impl CompactThetaSketch {
         Ok(value)
     }
 
-    fn deserialize_v1(mut cursor: SketchSlice<'_>, expected_seed_hash: u16) -> Result<Self, Error> {
+    fn deserialize_v1(
+        cursor: &mut SketchSlice<'_>,
+        expected_seed_hash: u16,
+    ) -> Result<Self, Error> {
         let seed_hash = expected_seed_hash;
         cursor.read_u8().map_err(insufficient_data("<unused>"))?;
         cursor
@@ -712,7 +718,7 @@ impl CompactThetaSketch {
             )));
         }
 
-        let entries = Self::read_entries(&mut cursor, num_entries, theta)?;
+        let entries = Self::read_entries(cursor, num_entries, theta)?;
 
         Ok(Self::from_compact_state(CompactSketchState::non_empty(
             entries, theta, seed_hash, true,
@@ -721,7 +727,7 @@ impl CompactThetaSketch {
 
     fn deserialize_v2(
         pre_longs: u8,
-        mut cursor: SketchSlice<'_>,
+        cursor: &mut SketchSlice<'_>,
         expected_seed_hash: u16,
     ) -> Result<Self, Error> {
         cursor.read_u8().map_err(insufficient_data("<unused>"))?;
@@ -767,7 +773,7 @@ impl CompactThetaSketch {
             "deserialized CompactThetaSketch v2",
             ErrorKind::InvalidData,
         )?;
-        let entries = Self::read_entries(&mut cursor, num_entries, theta)?;
+        let entries = Self::read_entries(cursor, num_entries, theta)?;
         Ok(Self::from_compact_state(CompactSketchState::non_empty(
             entries, theta, seed_hash, true,
         )))
@@ -775,7 +781,7 @@ impl CompactThetaSketch {
 
     fn deserialize_v3(
         pre_longs: u8,
-        mut cursor: SketchSlice<'_>,
+        cursor: &mut SketchSlice<'_>,
         expected_seed_hash: u16,
     ) -> Result<Self, Error> {
         cursor
@@ -788,6 +794,26 @@ impl CompactThetaSketch {
 
         let empty = (flags & FLAGS_IS_EMPTY) != 0;
         if empty {
+            if pre_longs > 1 {
+                let num_entries = cursor
+                    .read_u32_le()
+                    .map_err(insufficient_data("num_entries"))?;
+                if num_entries != 0 {
+                    return Err(Error::deserial(
+                        "empty Theta sketch has nonzero num_entries",
+                    ));
+                }
+                cursor
+                    .read_u32_le()
+                    .map_err(insufficient_data("<unused_u32>"))?;
+                if pre_longs > 2 {
+                    Self::deserialize_theta(
+                        cursor
+                            .read_u64_le()
+                            .map_err(insufficient_data("theta_long"))?,
+                    )?;
+                }
+            }
             return Ok(Self::from_compact_state(CompactSketchState::empty(
                 expected_seed_hash,
             )));
@@ -818,7 +844,7 @@ impl CompactThetaSketch {
             }
             num_entries
         };
-        let entries = Self::read_entries(&mut cursor, num_entries as usize, theta)?;
+        let entries = Self::read_entries(cursor, num_entries as usize, theta)?;
         let ordered = (flags & FLAGS_IS_ORDERED) != 0;
         Ok(Self::from_compact_state(CompactSketchState::non_empty(
             entries, theta, seed_hash, ordered,
@@ -827,7 +853,7 @@ impl CompactThetaSketch {
 
     fn deserialize_v4(
         pre_longs: u8,
-        mut cursor: SketchSlice<'_>,
+        cursor: &mut SketchSlice<'_>,
         expected_seed_hash: u16,
     ) -> Result<Self, Error> {
         let entry_bits = cursor.read_u8().map_err(insufficient_data("entry_bits"))?;

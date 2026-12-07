@@ -185,7 +185,7 @@ fn test_union_serialization_after_updates_and_downsampling() {
 fn test_sketch_file(path: &Path, expected_cardinality: usize) -> CpcSketch {
     let expected = expected_cardinality as f64;
 
-    let bytes = fs::read(path).unwrap();
+    let mut bytes = fs::read(path).unwrap();
     let sketch = CpcSketch::deserialize(&bytes).unwrap();
     assert_that!(sketch.estimate(), near(expected, expected * 0.02));
 
@@ -210,6 +210,12 @@ fn test_sketch_file(path: &Path, expected_cardinality: usize) -> CpcSketch {
         round_trip.estimate(),
         "Estimates differ after round-trip for {}",
         path.display()
+    );
+
+    bytes.push(0);
+    assert_eq!(
+        CpcSketch::deserialize(&bytes).unwrap_err().kind(),
+        ErrorKind::InvalidData,
     );
 
     sketch

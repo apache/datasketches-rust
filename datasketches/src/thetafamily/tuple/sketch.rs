@@ -28,6 +28,7 @@ use std::iter::FusedIterator;
 use std::slice;
 
 use crate::codec::SketchSlice;
+use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in_range;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -701,6 +702,7 @@ impl<S> CompactTupleSketch<S> {
         let ordered = (flags & FLAGS_IS_ORDERED) != 0;
 
         if empty {
+            ensure_consumed(&cursor, "Tuple")?;
             return Ok(Self::from_compact_state(CompactSketchState::empty(
                 expected_seed_hash,
             )));
@@ -757,6 +759,7 @@ impl<S> CompactTupleSketch<S> {
             retained_entries.push(TupleEntry::new(hash, summary));
         }
 
+        ensure_consumed(&cursor, "Tuple")?;
         Ok(Self::from_compact_state(CompactSketchState::non_empty(
             retained_entries,
             theta,

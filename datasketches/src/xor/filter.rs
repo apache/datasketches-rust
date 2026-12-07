@@ -21,6 +21,7 @@ use std::hash::Hasher;
 
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
+use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in_range;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -152,7 +153,7 @@ impl Fingerprints {
     fn deserialize(
         filter_type: XorFilterType,
         capacity: usize,
-        mut cursor: SketchSlice<'_>,
+        cursor: &mut SketchSlice<'_>,
     ) -> Result<Self, Error> {
         let fingerprint_bytes = capacity
             .checked_mul(filter_type.bytes_per_fingerprint())
@@ -168,7 +169,11 @@ impl Fingerprints {
         }
 
         let fingerprints = match filter_type {
-            XorFilterType::Xor8 => Self::Xor8(cursor.remaining()[..capacity].into()),
+            XorFilterType::Xor8 => {
+                let slots = cursor.remaining()[..fingerprint_bytes].into();
+                cursor.advance(fingerprint_bytes);
+                Self::Xor8(slots)
+            }
             XorFilterType::Xor16 => {
                 let mut slots = Vec::with_capacity(capacity);
                 for _ in 0..capacity {
@@ -489,13 +494,13 @@ impl XorFilter {
 
     /// Deserializes an owned filter from bytes.
     ///
-    /// Also accepts data serialized by other DataSketches implementations. Trailing bytes are
-    /// ignored.
+    /// Also accepts data serialized by other DataSketches implementations.
     ///
     /// # Errors
     ///
     /// Returns an error if the image is truncated, belongs to another sketch family or version, or
     /// contains metadata that could make a membership query index outside the fingerprint payload.
+    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the image contains trailing bytes.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         let mut cursor = SketchSlice::new(bytes);
 
@@ -560,7 +565,8 @@ impl XorFilter {
             )));
         }
 
-        let fingerprints = Fingerprints::deserialize(filter_type, capacity, cursor)?;
+        let fingerprints = Fingerprints::deserialize(filter_type, capacity, &mut cursor)?;
+        ensure_consumed(&cursor, "XorFilter")?;
 
         Ok(Self {
             segment_length,
