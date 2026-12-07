@@ -102,10 +102,6 @@ impl<T: DensityValue> DensitySketch<T, GaussianKernel> {
     /// sketches built with a custom [`Kernel`]. See the
     /// [module documentation](crate::density#cross-language-compatibility) for compatibility notes.
     ///
-    /// Non-empty images omit the level count and are parsed to the end of the slice, including
-    /// optional empty top levels emitted by DataSketches C++. Callers must supply an externally
-    /// framed slice containing one sketch.
-    ///
     /// # Errors
     ///
     /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
@@ -458,10 +454,6 @@ impl<T: DensityValue, K: Kernel<T>> DensitySketch<T, K> {
     /// Also accepts data serialized by other DataSketches implementations when both sides use the
     /// same coordinate type and an equivalent `kernel`. See the
     /// [module documentation](crate::density#cross-language-compatibility) for compatibility notes.
-    ///
-    /// Non-empty images omit the level count and are parsed to the end of the slice, including
-    /// optional empty top levels emitted by DataSketches C++. Callers must supply an externally
-    /// framed slice containing one sketch.
     ///
     /// # Errors
     ///
