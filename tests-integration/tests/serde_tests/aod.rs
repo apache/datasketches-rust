@@ -22,11 +22,11 @@ use std::path::PathBuf;
 
 use datasketches::aod::ArrayOfDoublesSketchBuilder;
 use datasketches::aod::CompactArrayOfDoublesSketch;
-use datasketches::codec::SketchSlice;
 use datasketches::error::ErrorKind;
 use tests_integration::MAX_THETA;
 use tests_integration::ZERO_HASH_SEED;
 
+use crate::assert_deserialize_from_frames;
 use crate::serialization_test_data;
 
 const N_STD: [u64; 8] = [0, 1, 10, 100, 1_000, 10_000, 100_000, 1_000_000];
@@ -524,34 +524,12 @@ fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
         .unwrap();
     sketch.update(7, [1., 2.]).unwrap();
     let second = sketch.compact(true).serialize();
-    let bytes = [first.as_slice(), second.as_slice()].concat();
-    assert_eq!(
-        CompactArrayOfDoublesSketch::deserialize(&bytes)
-            .unwrap_err()
-            .kind(),
-        ErrorKind::InvalidData
+    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+        &first,
+        &second,
+        CompactArrayOfDoublesSketch::deserialize_from,
+        |cursor| CompactArrayOfDoublesSketch::deserialize_from_with_seed(cursor, 123),
     );
-    let mut cursor = SketchSlice::new(&bytes);
-    assert!(
-        CompactArrayOfDoublesSketch::deserialize_from(&mut cursor)
-            .unwrap()
-            .is_empty()
-    );
-    assert_eq!(cursor.position(), first.len());
-    assert_eq!(
-        CompactArrayOfDoublesSketch::deserialize_from_with_seed(&mut cursor, 123)
-            .unwrap()
-            .serialize(),
-        second
-    );
-    assert_eq!(cursor.position(), bytes.len());
-    assert!(cursor.is_empty());
-
-    let mut cursor = SketchSlice::new(&bytes[..bytes.len() - 1]);
-    cursor.advance(first.len());
-    let error =
-        CompactArrayOfDoublesSketch::deserialize_from_with_seed(&mut cursor, 123).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::InvalidData);
-    assert_eq!(cursor.position(), first.len());
-    assert_eq!(cursor.remaining(), &second[..second.len() - 1]);
+    assert!(decoded_first.is_empty());
+    assert_eq!(decoded_second.serialize(), second);
 }

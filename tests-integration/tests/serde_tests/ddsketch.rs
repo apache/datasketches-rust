@@ -17,13 +17,13 @@
 
 use std::fs;
 
-use datasketches::codec::SketchSlice;
 use datasketches::ddsketch::DdSketch;
 use datasketches::ddsketch::DdSketchBuilder;
 use datasketches::ddsketch::MappingKind;
 use datasketches::ddsketch::StoreKind;
 use datasketches::error::ErrorKind;
 
+use crate::assert_deserialize_from_frames;
 use crate::serialization_test_data;
 
 const N_STD: [u64; 8] = [0, 1, 10, 100, 1_000, 10_000, 100_000, 1_000_000];
@@ -1553,25 +1553,12 @@ fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
     let empty = sketch.serialize();
     sketch.update(3.5);
     let populated = sketch.serialize();
-    let buf = [populated.as_slice(), empty.as_slice()].concat();
-    let mut cursor = SketchSlice::new(&buf);
-    let first = DdSketch::<u64>::deserialize_from(&mut cursor).unwrap();
-    assert_eq!(first.total_weight(), 1);
-    assert_eq!(cursor.remaining(), empty);
-    assert!(
-        DdSketch::<u64>::deserialize_from(&mut cursor)
-            .unwrap()
-            .is_empty()
+    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+        &empty,
+        &populated,
+        DdSketch::<u64>::deserialize_from,
+        DdSketch::<u64>::deserialize_from,
     );
-    assert!(cursor.is_empty());
-    assert_eq!(cursor.position(), buf.len());
-
-    let buf = [empty.as_slice(), &populated[..populated.len() - 1]].concat();
-    let mut cursor = SketchSlice::new(&buf);
-    DdSketch::<u64>::deserialize_from(&mut cursor).unwrap();
-    let saved = cursor;
-    let error = DdSketch::<u64>::deserialize_from(&mut cursor).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::InvalidData);
-    assert_eq!(cursor.position(), saved.position());
-    assert_eq!(cursor.remaining(), saved.remaining());
+    assert!(decoded_first.is_empty());
+    assert_eq!(decoded_second.total_weight(), 1);
 }

@@ -27,6 +27,7 @@ use datasketches::kll::KllFloat;
 use datasketches::kll::KllSketch;
 use datasketches::kll::KllValue;
 
+use crate::assert_deserialize_from_frames;
 use crate::serialization_test_data;
 
 const DEFAULT_K: u16 = 200;
@@ -610,25 +611,12 @@ fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
     let empty = sketch.serialize();
     sketch.update(String::from("variable length"));
     let populated = sketch.serialize();
-    let buf = [populated.as_slice(), empty.as_slice()].concat();
-    let mut cursor = SketchSlice::new(&buf);
-    let first = KllSketch::<String>::deserialize_from(&mut cursor).unwrap();
-    assert_eq!(first.total_weight(), 1);
-    assert_eq!(cursor.remaining(), empty);
-    assert!(
-        KllSketch::<String>::deserialize_from(&mut cursor)
-            .unwrap()
-            .is_empty()
+    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+        &empty,
+        &populated,
+        KllSketch::<String>::deserialize_from,
+        KllSketch::<String>::deserialize_from,
     );
-    assert!(cursor.is_empty());
-    assert_eq!(cursor.position(), buf.len());
-
-    let buf = [empty.as_slice(), &populated[..populated.len() - 1]].concat();
-    let mut cursor = SketchSlice::new(&buf);
-    KllSketch::<String>::deserialize_from(&mut cursor).unwrap();
-    let saved = cursor;
-    let error = KllSketch::<String>::deserialize_from(&mut cursor).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::InvalidData);
-    assert_eq!(cursor.position(), saved.position());
-    assert_eq!(cursor.remaining(), saved.remaining());
+    assert!(decoded_first.is_empty());
+    assert_eq!(decoded_second.total_weight(), 1);
 }

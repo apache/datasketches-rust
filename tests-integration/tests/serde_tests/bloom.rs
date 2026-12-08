@@ -27,6 +27,7 @@ use datasketches::hash::value::raw_bytes;
 use googletest::assert_that;
 use googletest::prelude::gt;
 
+use crate::assert_deserialize_from_frames;
 use crate::serialization_test_data;
 
 fn filter_snapshot(filter: &BloomFilter) -> (u64, u16, u64, u64, Vec<u8>) {
@@ -360,32 +361,14 @@ fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
     let first = filter.serialize();
     filter.insert(7);
     let mut second = filter.serialize();
-    let bytes = [first.as_slice(), second.as_slice()].concat();
-    assert_eq!(
-        BloomFilter::deserialize(&bytes).unwrap_err().kind(),
-        ErrorKind::InvalidData
+    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+        &first,
+        &second,
+        BloomFilter::deserialize_from,
+        BloomFilter::deserialize_from,
     );
-    let mut cursor = SketchSlice::new(&bytes);
-    assert!(
-        BloomFilter::deserialize_from(&mut cursor)
-            .unwrap()
-            .is_empty()
-    );
-    assert_eq!(cursor.position(), first.len());
-    assert!(
-        BloomFilter::deserialize_from(&mut cursor)
-            .unwrap()
-            .contains(7)
-    );
-    assert_eq!(cursor.position(), bytes.len());
-    assert!(cursor.is_empty());
-
-    let mut cursor = SketchSlice::new(&bytes[..bytes.len() - 1]);
-    cursor.advance(first.len());
-    let error = BloomFilter::deserialize_from(&mut cursor).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::InvalidData);
-    assert_eq!(cursor.position(), first.len());
-    assert_eq!(cursor.remaining(), &second[..second.len() - 1]);
+    assert!(decoded_first.is_empty());
+    assert!(decoded_second.contains(7));
 
     second[3] |= 1 << 2;
     let mut cursor = SketchSlice::new(&second);

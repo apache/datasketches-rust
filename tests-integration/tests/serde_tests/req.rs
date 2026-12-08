@@ -18,7 +18,6 @@
 use std::fs;
 use std::path::PathBuf;
 
-use datasketches::codec::SketchSlice;
 use datasketches::common::SearchCriteria;
 use datasketches::req::RankAccuracy;
 use datasketches::req::ReqFloat;
@@ -29,6 +28,7 @@ use googletest::prelude::anything;
 use googletest::prelude::err;
 use googletest::prelude::ok;
 
+use crate::assert_deserialize_from_frames;
 use crate::serialization_test_data;
 
 type ReqF32 = ReqFloat<f32>;
@@ -738,25 +738,12 @@ fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
     let empty = sketch.serialize();
     sketch.update(42);
     let populated = sketch.serialize();
-    let buf = [populated.as_slice(), empty.as_slice()].concat();
-    let mut cursor = SketchSlice::new(&buf);
-    let first = ReqSketch::<i64>::deserialize_from(&mut cursor).unwrap();
-    assert_eq!(first.total_weight(), 1);
-    assert_eq!(cursor.remaining(), empty);
-    assert!(
-        ReqSketch::<i64>::deserialize_from(&mut cursor)
-            .unwrap()
-            .is_empty()
+    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+        &empty,
+        &populated,
+        ReqSketch::<i64>::deserialize_from,
+        ReqSketch::<i64>::deserialize_from,
     );
-    assert!(cursor.is_empty());
-    assert_eq!(cursor.position(), buf.len());
-
-    let buf = [empty.as_slice(), &populated[..populated.len() - 1]].concat();
-    let mut cursor = SketchSlice::new(&buf);
-    ReqSketch::<i64>::deserialize_from(&mut cursor).unwrap();
-    let saved = cursor;
-    let error = ReqSketch::<i64>::deserialize_from(&mut cursor).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::InvalidData);
-    assert_eq!(cursor.position(), saved.position());
-    assert_eq!(cursor.remaining(), saved.remaining());
+    assert!(decoded_first.is_empty());
+    assert_eq!(decoded_second.total_weight(), 1);
 }

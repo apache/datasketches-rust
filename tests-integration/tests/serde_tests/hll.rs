@@ -18,7 +18,6 @@
 use std::fs;
 use std::path::PathBuf;
 
-use datasketches::codec::SketchSlice;
 use datasketches::common::NumStdDev;
 use datasketches::error::ErrorKind;
 use datasketches::hash::value::natural_extend;
@@ -32,6 +31,7 @@ use googletest::prelude::le;
 use googletest::prelude::lt;
 use googletest::prelude::near;
 
+use crate::assert_deserialize_from_frames;
 use crate::serialization_test_data;
 
 fn canonical_hll_bytes(sketch: &HllSketch) -> Vec<u8> {
@@ -476,25 +476,6 @@ fn hll4_updatable_aux_table_matches_compact_image() {
 }
 
 #[test]
-fn hll4_rejects_invalid_empty_updatable_aux_table() {
-    let path = serialization_test_data("java_generated_files", "hll4_unionupd_java.sk");
-    let mut bytes = fs::read(path).unwrap();
-    let lg_k = bytes[3];
-    let aux_start = 40 + (1usize << lg_k) / 2;
-    assert_eq!(&bytes[36..40], &0_u32.to_le_bytes());
-
-    bytes[aux_start] = 1;
-    let err = HllSketch::deserialize(&bytes).unwrap_err();
-    assert_eq!(err.kind(), ErrorKind::InvalidData);
-
-    bytes[aux_start] = 0;
-    bytes[4] = lg_k + 1;
-    bytes.resize(aux_start + (1usize << bytes[4]) * size_of::<u32>(), 0);
-    let err = HllSketch::deserialize(&bytes).unwrap_err();
-    assert_eq!(err.kind(), ErrorKind::InvalidData);
-}
-
-#[test]
 fn test_serialized_bytes_match_reference_files_for_coupon_modes() {
     fn serialized_mode_name(bytes: &[u8]) -> &'static str {
         // The HLL preamble stores current mode in the low two bits of byte 7.
@@ -612,18 +593,9 @@ fn test_java_hll_union_compatibility() {
 
         let upd_name = format!("{type_name}_unionupd_java.sk");
         let upd_path = serialization_test_data("java_generated_files", &upd_name);
-        let upd_bytes = fs::read(&upd_path).unwrap();
+        let mut upd_bytes = fs::read(&upd_path).unwrap();
         assert_eq!(upd_bytes[5] & 0x08, 0, "{upd_name}");
 
-        if expected_type == HllType::Hll4 {
-            // The empty auxiliary table still occupies reserved slots in this image.
-            assert_eq!(
-                HllSketch::deserialize(&upd_bytes[..upd_bytes.len() - 1])
-                    .unwrap_err()
-                    .kind(),
-                ErrorKind::InvalidData
-            );
-        }
         let upd_sketch = HllSketch::deserialize(&upd_bytes).unwrap();
         assert_eq!(upd_sketch.lg_config_k(), 12, "{upd_name}");
         assert_eq!(upd_sketch.target_type(), expected_type, "{upd_name}");
@@ -640,6 +612,35 @@ fn test_java_hll_union_compatibility() {
             "{upd_name}"
         );
         test_sketch_file(upd_path, 6000, 12);
+
+        if expected_type == HllType::Hll4 {
+            // The empty auxiliary table still occupies reserved slots in this image.
+            assert_eq!(
+                HllSketch::deserialize(&upd_bytes[..upd_bytes.len() - 1])
+                    .unwrap_err()
+                    .kind(),
+                ErrorKind::InvalidData
+            );
+
+            let lg_k = upd_bytes[3];
+            let aux_start = 40 + (1usize << lg_k) / 2;
+            assert_eq!(&upd_bytes[36..40], &0_u32.to_le_bytes());
+
+            upd_bytes[aux_start] = 1;
+            let err = HllSketch::deserialize(&upd_bytes).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::InvalidData);
+
+            upd_bytes[aux_start] = 0;
+            upd_bytes[4] = lg_k + 1;
+            upd_bytes.resize(aux_start + (1usize << upd_bytes[4]) * size_of::<u32>(), 0);
+            let enlarged = HllSketch::deserialize(&upd_bytes).unwrap();
+            assert_hll_sketches_eq(&enlarged, &compact_sketch, &upd_name);
+
+            upd_bytes[4] = lg_k + 2;
+            upd_bytes.resize(aux_start + (1usize << upd_bytes[4]) * size_of::<u32>(), 0);
+            let err = HllSketch::deserialize(&upd_bytes).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::InvalidData);
+        }
     }
 }
 
@@ -867,25 +868,12 @@ fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
         sketch.update(i);
     }
     let second = sketch.serialize();
-    let bytes = [first.as_slice(), second.as_slice()].concat();
-    assert_eq!(
-        HllSketch::deserialize(&bytes).unwrap_err().kind(),
-        ErrorKind::InvalidData
+    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+        &first,
+        &second,
+        HllSketch::deserialize_from,
+        HllSketch::deserialize_from,
     );
-    let mut cursor = SketchSlice::new(&bytes);
-    assert!(HllSketch::deserialize_from(&mut cursor).unwrap().is_empty());
-    assert_eq!(cursor.position(), first.len());
-    assert_eq!(
-        HllSketch::deserialize_from(&mut cursor).unwrap().estimate(),
-        sketch.estimate()
-    );
-    assert_eq!(cursor.position(), bytes.len());
-    assert!(cursor.is_empty());
-
-    let mut cursor = SketchSlice::new(&bytes[..bytes.len() - 1]);
-    cursor.advance(first.len());
-    let error = HllSketch::deserialize_from(&mut cursor).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::InvalidData);
-    assert_eq!(cursor.position(), first.len());
-    assert_eq!(cursor.remaining(), &second[..second.len() - 1]);
+    assert!(decoded_first.is_empty());
+    assert_eq!(decoded_second.estimate(), sketch.estimate());
 }

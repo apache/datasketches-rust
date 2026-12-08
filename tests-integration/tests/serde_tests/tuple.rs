@@ -40,6 +40,7 @@ use googletest::prelude::eq;
 use googletest::prelude::near;
 use tests_integration::ZERO_HASH_SEED;
 
+use crate::assert_deserialize_from_frames;
 use crate::serialization_test_data;
 
 fn test_sketch_file(path: PathBuf, expected_cardinality: usize) {
@@ -454,36 +455,14 @@ fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
     sketch.update(7, "variable length");
     sketch.update(8, "another entry");
     let mut second = sketch.compact(true).serialize();
-    let bytes = [first.as_slice(), second.as_slice()].concat();
-    assert_eq!(
-        CompactTupleSketch::<Tags>::deserialize(&bytes)
-            .unwrap_err()
-            .kind(),
-        ErrorKind::InvalidData
+    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+        &first,
+        &second,
+        CompactTupleSketch::<Tags>::deserialize_from,
+        |cursor| CompactTupleSketch::<Tags>::deserialize_from_with_seed(cursor, 123),
     );
-    let mut cursor = SketchSlice::new(&bytes);
-    assert!(
-        CompactTupleSketch::<Tags>::deserialize_from(&mut cursor)
-            .unwrap()
-            .is_empty()
-    );
-    assert_eq!(cursor.position(), first.len());
-    assert_eq!(
-        CompactTupleSketch::<Tags>::deserialize_from_with_seed(&mut cursor, 123)
-            .unwrap()
-            .serialize(),
-        second
-    );
-    assert_eq!(cursor.position(), bytes.len());
-    assert!(cursor.is_empty());
-
-    let mut cursor = SketchSlice::new(&bytes[..bytes.len() - 1]);
-    cursor.advance(first.len());
-    let error =
-        CompactTupleSketch::<Tags>::deserialize_from_with_seed(&mut cursor, 123).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::InvalidData);
-    assert_eq!(cursor.position(), first.len());
-    assert_eq!(cursor.remaining(), &second[..second.len() - 1]);
+    assert!(decoded_first.is_empty());
+    assert_eq!(decoded_second.serialize(), second);
 
     second[5] |= 1 << 2;
     let mut cursor = SketchSlice::new(&second);

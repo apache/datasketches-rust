@@ -28,6 +28,7 @@ use googletest::assert_that;
 use googletest::prelude::contains_substring;
 use googletest::prelude::gt;
 
+use crate::assert_deserialize_from_frames;
 use crate::serialization_test_data;
 
 #[derive(Debug, PartialEq, Eq, Hash)]
@@ -117,13 +118,17 @@ fn test_longs_purged_round_trip() {
 }
 
 fn check_purged_compatibility<T: FrequentItemValue>(dir: &str, filename: &str) {
-    let bytes = fs::read(serialization_test_data(dir, filename)).unwrap();
+    let mut bytes = fs::read(serialization_test_data(dir, filename)).unwrap();
     let sketch = FrequentItemsSketch::<T>::deserialize(&bytes).unwrap();
     assert!(!sketch.is_empty());
     assert_eq!(sketch.num_retained(), 0);
     assert_eq!(sketch.total_weight(), 193);
     assert_eq!(sketch.maximum_error(), 1);
     assert_eq!(sketch.serialize(), bytes);
+
+    bytes.push(0);
+    let error = FrequentItemsSketch::<T>::deserialize(&bytes).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
 }
 
 #[test]
@@ -692,54 +697,21 @@ fn test_deserialize_rejects_num_active_exceeding_payload() {
 }
 
 #[test]
-fn trailing_bytes_are_rejected() {
-    let mut sketch = FrequentItemsSketch::<String>::new(32).unwrap();
-    let empty = sketch.serialize();
-    sketch.update(String::from("apple"));
-    for mut bytes in [empty, sketch.serialize()] {
-        bytes.push(0);
-        assert_eq!(
-            FrequentItemsSketch::<String>::deserialize(&bytes)
-                .unwrap_err()
-                .kind(),
-            ErrorKind::InvalidData,
-        );
-    }
-}
-
-#[test]
 fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
     let mut sketch = FrequentItemsSketch::<String>::new(64).unwrap();
-    let first = sketch.serialize();
+    let mut first = sketch.serialize();
     sketch.update("variable length".into());
     let second = sketch.serialize();
-    let bytes = [first.as_slice(), second.as_slice()].concat();
-    assert_eq!(
-        FrequentItemsSketch::<String>::deserialize(&bytes)
-            .unwrap_err()
-            .kind(),
-        ErrorKind::InvalidData
+    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+        &first,
+        &second,
+        FrequentItemsSketch::<String>::deserialize_from,
+        FrequentItemsSketch::<String>::deserialize_from,
     );
-    let mut cursor = SketchSlice::new(&bytes);
-    assert!(
-        FrequentItemsSketch::<String>::deserialize_from(&mut cursor)
-            .unwrap()
-            .is_empty()
-    );
-    assert_eq!(cursor.position(), first.len());
-    assert_eq!(
-        FrequentItemsSketch::<String>::deserialize_from(&mut cursor)
-            .unwrap()
-            .total_weight(),
-        1
-    );
-    assert_eq!(cursor.position(), bytes.len());
-    assert!(cursor.is_empty());
+    assert!(decoded_first.is_empty());
+    assert_eq!(decoded_second.total_weight(), 1);
 
-    let mut cursor = SketchSlice::new(&bytes[..bytes.len() - 1]);
-    cursor.advance(first.len());
-    let error = FrequentItemsSketch::<String>::deserialize_from(&mut cursor).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::InvalidData);
-    assert_eq!(cursor.position(), first.len());
-    assert_eq!(cursor.remaining(), &second[..second.len() - 1]);
+    first.push(0);
+    let err = FrequentItemsSketch::<String>::deserialize(&first).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
 }

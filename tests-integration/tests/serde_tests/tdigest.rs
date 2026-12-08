@@ -29,6 +29,7 @@ use googletest::prelude::is_finite;
 use googletest::prelude::le;
 use googletest::prelude::near;
 
+use crate::assert_deserialize_from_frames;
 use crate::serialization_test_data;
 
 fn patterned_digest(k: u16, len: usize, salt: usize) -> TDigestMut {
@@ -553,24 +554,9 @@ fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
         ),
     ];
     for (decode, decode_f32) in decoders {
-        let mut cursor = SketchSlice::new(&bytes);
-        assert_eq!(decode_f32(&mut cursor).unwrap().total_weight(), 10);
-        assert_eq!(cursor.position(), single.len());
-        assert_eq!(decode(&mut cursor).unwrap().total_weight(), 10_000);
-        assert_eq!(cursor.position(), bytes.len());
-        assert!(cursor.is_empty());
-
-        for (image, read) in [(&reference, decode), (&single, decode_f32)] {
-            let truncated = &image[..image.len() - 1];
-            let framed = [single.as_slice(), truncated].concat();
-            let mut cursor = SketchSlice::new(&framed);
-            cursor.advance(single.len());
-            assert_eq!(
-                read(&mut cursor).unwrap_err().kind(),
-                ErrorKind::InvalidData
-            );
-            assert_eq!(cursor.position(), single.len());
-            assert_eq!(cursor.remaining(), truncated);
-        }
+        let (short, long) = assert_deserialize_from_frames(&single, &reference, decode_f32, decode);
+        assert_eq!(short.total_weight(), 10);
+        assert_eq!(long.total_weight(), 10_000);
+        assert_deserialize_from_frames(&reference, &single, decode, decode_f32);
     }
 }

@@ -17,12 +17,12 @@
 
 use std::fs;
 
-use datasketches::codec::SketchSlice;
 use datasketches::error::ErrorKind;
 use datasketches::xor::XorFilter;
 use datasketches::xor::XorFilterBuilder;
 use datasketches::xor::XorFilterType;
 
+use crate::assert_deserialize_from_frames;
 use crate::serialization_test_data;
 
 // Generated from datasketches-java commit 1ed3eab435a4767d672ce5797eb53f66b14d78bb.
@@ -261,27 +261,12 @@ fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
         XorFilter::deserialize(&bytes).unwrap_err().kind(),
         ErrorKind::InvalidData
     );
-    let mut cursor = SketchSlice::new(&bytes);
-    assert_eq!(
-        XorFilter::deserialize_from(&mut cursor)
-            .unwrap()
-            .filter_type(),
-        XorFilterType::Xor8
+    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+        &first,
+        &second,
+        XorFilter::deserialize_from,
+        XorFilter::deserialize_from,
     );
-    assert_eq!(cursor.position(), first.len());
-    assert_eq!(
-        XorFilter::deserialize_from(&mut cursor)
-            .unwrap()
-            .filter_type(),
-        XorFilterType::Xor32
-    );
-    assert_eq!(cursor.position(), bytes.len());
-    assert!(cursor.is_empty());
-
-    let mut cursor = SketchSlice::new(&bytes[..bytes.len() - 1]);
-    cursor.advance(first.len());
-    let error = XorFilter::deserialize_from(&mut cursor).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::InvalidData);
-    assert_eq!(cursor.position(), first.len());
-    assert_eq!(cursor.remaining(), &second[..second.len() - 1]);
+    assert_eq!(decoded_first.filter_type(), XorFilterType::Xor8);
+    assert_eq!(decoded_second.filter_type(), XorFilterType::Xor32);
 }
