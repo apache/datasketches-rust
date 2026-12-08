@@ -29,6 +29,24 @@ use googletest::prelude::near;
 use crate::serialization_test_data;
 
 #[test]
+fn test_empty_sketch_updates_after_deserialize() {
+    for lg_k in [4, 11] {
+        let mut fresh = CpcSketch::new(lg_k).unwrap();
+        let mut decoded = CpcSketch::deserialize(&fresh.serialize()).unwrap();
+        fresh.update(1);
+        decoded.update(1);
+        assert_eq!(decoded.estimate(), 1.0);
+        assert_eq!(decoded.estimate(), fresh.estimate());
+
+        for value in 2..=16 {
+            fresh.update(value);
+            decoded.update(value);
+        }
+        assert_eq!(decoded.estimate(), fresh.estimate());
+    }
+}
+
+#[test]
 fn test_union_serialize_all_flavors_and_subsequent_merges() {
     const SEED: u64 = 0x5eed_cafe;
 

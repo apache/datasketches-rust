@@ -683,6 +683,9 @@ impl CpcSketch {
         if !(MIN_LG_K..=MAX_LG_K).contains(&lg_k) {
             return Err(Error::deserial(format!("lg_k out of range; got {}", lg_k)));
         }
+        if !has_hip || !(has_table || has_window) {
+            kxp = (1u64 << lg_k) as f64;
+        }
         if first_interesting_column > 63 {
             return Err(Error::deserial(format!(
                 "first_interesting_column out of range; got {}",
