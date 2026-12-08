@@ -35,7 +35,7 @@ const FLAG_HAS_TABLE: u8 = 3;
 const FLAG_HAS_WINDOW: u8 = 4;
 
 #[derive(Debug, Clone, Copy)]
-pub(super) struct HipValues {
+pub struct HipValues {
     pub kxp: f64,
     pub est_accum: f64,
 }
@@ -51,7 +51,7 @@ pub(super) struct HipValues {
 ///
 /// The HIP pair (`kxp: f64`, `hip_est_accum: f64`) precedes the lengths only in the combined
 /// layout. Payload bytes follow in window-first, then table order.
-pub(super) struct CompressedPreamble {
+pub struct CompressedPreamble {
     pub lg_k: u8,
     pub first_interesting_column: u8,
     pub seed_hash: u16,
