@@ -315,7 +315,7 @@ impl Array4 {
                 let min_lg_arr = lg_aux_arr_ints(lg_config_k);
                 let lg_arr = if lg_arr == 0 && aux_count == 0 {
                     min_lg_arr
-                } else if (min_lg_arr..=lg_config_k).contains(&lg_arr) {
+                } else if (min_lg_arr..=lg_config_k + 1).contains(&lg_arr) {
                     lg_arr
                 } else {
                     return Err(Error::deserial(format!("invalid HLL4 lg_arr: {lg_arr}")));

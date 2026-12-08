@@ -618,7 +618,8 @@ impl CompactThetaSketch {
     ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
-    /// Empty sketches use the hash of `seed` regardless of the stored seed hash.
+    /// Empty sketches use the hash of `seed` regardless of the stored seed hash, except legacy
+    /// 3-long v3 empty images, which validate their stored seed hash.
     ///
     /// # Errors
     ///
@@ -892,6 +893,9 @@ impl CompactThetaSketch {
         cursor: &mut SketchSlice<'_>,
         expected_seed_hash: u16,
     ) -> Result<Self, Error> {
+        if pre_longs > 2 {
+            return Err(Error::invalid_preamble_longs(&[1, 2], pre_longs));
+        }
         let entry_bits = cursor.read_u8().map_err(insufficient_data("entry_bits"))?;
         let num_entries_bytes = cursor.read_u8().map_err(insufficient_data("num_entries"))?;
         if num_entries_bytes > size_of::<u32>() as u8 {
@@ -929,6 +933,11 @@ impl CompactThetaSketch {
                 .read_u8()
                 .map_err(insufficient_data("num_entries_byte"))?;
             num_entries |= (entry_count_byte as usize) << ((i as usize) << 3);
+        }
+        if empty && num_entries != 0 {
+            return Err(Error::deserial(
+                "empty Theta v4 sketch has nonzero num_entries",
+            ));
         }
         if num_entries > 0 && !(1..=63).contains(&entry_bits) {
             return Err(Error::deserial(format!(

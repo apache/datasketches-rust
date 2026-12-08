@@ -662,7 +662,7 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
         bytes.into_bytes()
     }
 
-    fn deserialize_inner(cursor: &mut SketchSlice<'_>, require_eof: bool) -> Result<Self, Error>
+    fn deserialize_inner(cursor: &mut SketchSlice<'_>) -> Result<Self, Error>
     where
         T: FrequentItemValue,
     {
@@ -695,9 +695,6 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
         if is_empty {
             // datasketches-java also restores empty images at the minimum size. `lg_cur` carries
             // no item state here and must not control an eager allocation.
-            if require_eof {
-                ensure_consumed(cursor, "FrequentItems")?;
-            }
             return Ok(Self::with_lg_map_sizes(lg_max, LG_MIN_MAP_SIZE));
         }
 
@@ -764,9 +761,6 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
             let item = T::deserialize_value(cursor)
                 .map_err(|error| error.with_context("item index", i))?;
             items.push(item);
-        }
-        if require_eof {
-            ensure_consumed(cursor, "FrequentItems")?;
         }
 
         let mut sketch = Self::with_lg_map_sizes(lg_max, lg_cur);
@@ -852,7 +846,10 @@ impl<T: FrequentItemValue> FrequentItemsSketch<T> {
     /// assert!(decoded.estimate(&apple) >= 2);
     /// ```
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        Self::deserialize_inner(&mut SketchSlice::new(bytes), true)
+        let mut cursor = SketchSlice::new(bytes);
+        let sketch = Self::deserialize_from(&mut cursor)?;
+        ensure_consumed(&cursor, "FrequentItems")?;
+        Ok(sketch)
     }
 
     /// Deserializes one sketch from `input`, advancing past it on success.
@@ -862,7 +859,7 @@ impl<T: FrequentItemValue> FrequentItemsSketch<T> {
     /// Leaves `input` unchanged if decoding fails.
     pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
         let mut cursor = *input;
-        let sketch = Self::deserialize_inner(&mut cursor, false)?;
+        let sketch = Self::deserialize_inner(&mut cursor)?;
         *input = cursor;
         Ok(sketch)
     }
