@@ -17,6 +17,7 @@
 
 use std::fmt;
 
+use crate::codec::Deserializer;
 use crate::common::random::random_below;
 use crate::common::random::random_bit;
 use crate::density::MAX_LEVELS;
@@ -98,8 +99,8 @@ impl<T: DensityValue> DensitySketch<T, GaussianKernel> {
     /// Deserializes a sketch from bytes using [`GaussianKernel`].
     ///
     /// Also accepts data serialized by other DataSketches implementations when both sides use the
-    /// same coordinate type and [`GaussianKernel`]. Use [`Self::deserialize_with_kernel`] for
-    /// sketches built with a custom [`Kernel`]. See the
+    /// same coordinate type and [`GaussianKernel`]. Use [`Self::deserialize_with`] with
+    /// [`KernelDeserializer`] for sketches built with a custom [`Kernel`]. See the
     /// [module documentation](crate::density#cross-language-compatibility) for compatibility notes.
     ///
     /// # Errors
@@ -120,11 +121,44 @@ impl<T: DensityValue> DensitySketch<T, GaussianKernel> {
     /// # Ok::<(), datasketches::error::Error>(())
     /// ```
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        deserialize_sketch(bytes, GaussianKernel)
+        Self::deserialize_with(bytes)
     }
 }
 
 impl<T: DensityValue, K> DensitySketch<T, K> {
+    /// Deserializes a sketch using the supplied deserializer.
+    ///
+    /// A `&[u8]` decodes a whole sketch using [`GaussianKernel`]. Use [`KernelDeserializer`]
+    /// to supply the kernel for a whole sketch.
+    ///
+    /// Also accepts data serialized by other DataSketches implementations when both sides use the
+    /// same coordinate type and an equivalent kernel. See the
+    /// [module documentation](crate::density#cross-language-compatibility) for compatibility notes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
+    /// malformed, or contains non-finite coordinates.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use datasketches::density::DensitySketch;
+    /// use datasketches::density::GaussianKernel;
+    /// use datasketches::density::KernelDeserializer;
+    ///
+    /// let mut sketch = DensitySketch::<f64, _>::with_kernel(8, 2, GaussianKernel)?;
+    /// sketch.update(&[0.0, 1.0])?;
+    /// let bytes = sketch.serialize();
+    /// let decoded =
+    ///     DensitySketch::<f64, _>::deserialize_with(KernelDeserializer::new(&bytes, GaussianKernel))?;
+    /// assert_eq!(decoded.total_weight(), 1);
+    /// # Ok::<(), datasketches::error::Error>(())
+    /// ```
+    pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
+        deserializer.deserialize()
+    }
+
     fn make_with_kernel(k: u16, dim: u32, kernel: K) -> Result<Self, Error> {
         if k < MIN_K {
             return Err(Error::invalid_argument(format!(
@@ -247,6 +281,34 @@ impl<T: DensityValue, K> DensitySketch<T, K> {
             return Err(Error::invalid_argument("point coordinates must be finite"));
         }
         Ok(())
+    }
+}
+
+/// A deserializer for a whole density sketch with a caller-supplied kernel.
+#[derive(Debug, Clone, Copy)]
+pub struct KernelDeserializer<'a, K> {
+    bytes: &'a [u8],
+    kernel: K,
+}
+
+impl<'a, K> KernelDeserializer<'a, K> {
+    /// Creates a deserializer using the kernel associated with the serialized sketch.
+    pub fn new(bytes: &'a [u8], kernel: K) -> Self {
+        Self { bytes, kernel }
+    }
+}
+
+impl<T: DensityValue> Deserializer<DensitySketch<T, GaussianKernel>> for &[u8] {
+    fn deserialize(self) -> Result<DensitySketch<T, GaussianKernel>, Error> {
+        deserialize_sketch(self, GaussianKernel)
+    }
+}
+
+impl<T: DensityValue, K: Kernel<T>> Deserializer<DensitySketch<T, K>>
+    for KernelDeserializer<'_, K>
+{
+    fn deserialize(self) -> Result<DensitySketch<T, K>, Error> {
+        deserialize_sketch(self.bytes, self.kernel)
     }
 }
 
@@ -447,34 +509,6 @@ impl<T: DensityValue, K: Kernel<T>> DensitySketch<T, K> {
     /// the same coordinate type and kernel. Kernel configuration is not stored in the image.
     pub fn serialize(&self) -> Vec<u8> {
         serialize_sketch(self)
-    }
-
-    /// Deserializes a sketch from bytes using `kernel`.
-    ///
-    /// Also accepts data serialized by other DataSketches implementations when both sides use the
-    /// same coordinate type and an equivalent `kernel`. See the
-    /// [module documentation](crate::density#cross-language-compatibility) for compatibility notes.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
-    /// malformed, or contains non-finite coordinates.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use datasketches::density::DensitySketch;
-    /// use datasketches::density::GaussianKernel;
-    ///
-    /// let mut sketch = DensitySketch::<f64, _>::with_kernel(8, 2, GaussianKernel)?;
-    /// sketch.update(&[0.0, 1.0])?;
-    /// let bytes = sketch.serialize();
-    /// let decoded = DensitySketch::<f64, _>::deserialize_with_kernel(&bytes, GaussianKernel)?;
-    /// assert_eq!(decoded.total_weight(), 1);
-    /// # Ok::<(), datasketches::error::Error>(())
-    /// ```
-    pub fn deserialize_with_kernel(bytes: &[u8], kernel: K) -> Result<Self, Error> {
-        deserialize_sketch(bytes, kernel)
     }
 
     fn compact(&mut self) {

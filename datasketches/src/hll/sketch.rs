@@ -18,6 +18,7 @@
 use std::fmt;
 use std::hash::Hash;
 
+use crate::codec::Deserializer;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_serial_version_is;
@@ -365,23 +366,23 @@ impl HllSketch {
     /// let decoded = HllSketch::deserialize(&bytes).unwrap();
     /// assert_eq!(decoded.estimate(), sketch.estimate());
     /// ```
-    pub fn deserialize(bytes: &[u8]) -> Result<HllSketch, Error> {
+    pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_from(&mut cursor)?;
+        let sketch = Self::deserialize_with(&mut cursor)?;
         ensure_consumed(&cursor, "HLL")?;
         Ok(sketch)
     }
 
-    /// Deserializes one sketch from `input`, advancing past it on success.
+    /// Deserializes one sketch using the supplied deserializer.
+    ///
+    /// A `&[u8]` must contain exactly one sketch. A `&mut SketchSlice<'_>` advances
+    /// past one sketch on success and retains its position on error.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let mut cursor = *input;
-        let sketch = Self::deserialize_inner(&mut cursor)?;
-        *input = cursor;
-        Ok(sketch)
+    /// Returns any error reported by the deserializer.
+    pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
+        deserializer.deserialize()
     }
 
     fn deserialize_inner(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
@@ -524,6 +525,21 @@ impl HllSketch {
             Mode::Array6(arr) => arr.estimated_size(),
             Mode::Array8(arr) => arr.estimated_size(),
         }
+    }
+}
+
+impl Deserializer<HllSketch> for &[u8] {
+    fn deserialize(self) -> Result<HllSketch, Error> {
+        HllSketch::deserialize(self)
+    }
+}
+
+impl Deserializer<HllSketch> for &mut SketchSlice<'_> {
+    fn deserialize(self) -> Result<HllSketch, Error> {
+        let mut cursor = *self;
+        let sketch = HllSketch::deserialize_inner(&mut cursor)?;
+        *self = cursor;
+        Ok(sketch)
     }
 }
 

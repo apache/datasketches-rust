@@ -21,6 +21,7 @@ use datasketches::density::DensitySketch;
 use datasketches::density::DensityValue;
 use datasketches::density::GaussianKernel;
 use datasketches::density::Kernel;
+use datasketches::density::KernelDeserializer;
 use datasketches::error::ErrorKind;
 
 use crate::serialization_test_data;
@@ -59,7 +60,7 @@ fn round_trips_for_rust_constructed_sketches() {
     let empty_f64 = DensitySketch::<f64>::new(12, 4).unwrap();
     let bytes = empty_f64.serialize();
     assert_eq!(bytes[2], 23);
-    let decoded = DensitySketch::<f64>::deserialize(&bytes).unwrap();
+    let decoded = DensitySketch::<f64>::deserialize_with(&bytes[..]).unwrap();
     assert!(decoded.is_empty());
     assert_eq!(decoded.k(), 12);
     assert_eq!(decoded.dim(), 4);
@@ -130,15 +131,18 @@ fn round_trips_for_rust_constructed_sketches() {
     assert_eq!(reused_decoded.estimate(&[3.0, 4.0]).unwrap(), Some(1.0));
     assert_eq!(reused_decoded.serialize(), reused_bytes);
 
-    // Custom kernel round-trip via deserialize_with_kernel.
+    // Custom kernel round-trip with an explicit kernel.
     let kernel = CustomScaleKernel { scale: 0.5 };
     let mut custom = DensitySketch::<f64, _>::with_kernel(8, 2, kernel.clone()).unwrap();
     for i in 0..40 {
         custom.update(&[i as f64 * 0.1, -(i as f64 * 0.1)]).unwrap();
     }
     let custom_bytes = custom.serialize();
-    let custom_restored =
-        DensitySketch::<f64, _>::deserialize_with_kernel(&custom_bytes, kernel.clone()).unwrap();
+    let custom_restored = DensitySketch::<f64, _>::deserialize_with(KernelDeserializer::new(
+        &custom_bytes,
+        kernel.clone(),
+    ))
+    .unwrap();
     assert_eq!(custom_restored.kernel(), &kernel);
     assert_eq!(custom_restored.serialize(), custom_bytes);
     assert_eq!(

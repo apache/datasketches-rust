@@ -27,7 +27,7 @@ use datasketches::hash::value::raw_bytes;
 use googletest::assert_that;
 use googletest::prelude::gt;
 
-use crate::assert_deserialize_from_frames;
+use crate::assert_deserialize_with_frames;
 use crate::serialization_test_data;
 
 fn filter_snapshot(filter: &BloomFilter) -> (u64, u16, u64, u64, Vec<u8>) {
@@ -353,7 +353,7 @@ fn serialized_bit_layout_matches_cross_language_vector() {
 }
 
 #[test]
-fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
     let mut filter = BloomFilterBuilder::with_size(192, 3)
         .seed(123)
         .build()
@@ -361,17 +361,17 @@ fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
     let first = filter.serialize();
     filter.insert(7);
     let mut second = filter.serialize();
-    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+    let (decoded_first, decoded_second) = assert_deserialize_with_frames(
         &first,
         &second,
-        BloomFilter::deserialize_from,
-        BloomFilter::deserialize_from,
+        |cursor| BloomFilter::deserialize_with(cursor),
+        |cursor| BloomFilter::deserialize_with(cursor),
     );
     assert!(decoded_first.is_empty());
     assert!(decoded_second.contains(7));
 
     second[3] |= 1 << 2;
     let mut cursor = SketchSlice::new(&second);
-    let err = BloomFilter::deserialize_from(&mut cursor).unwrap_err();
+    let err = BloomFilter::deserialize_with(&mut cursor).unwrap_err();
     assert_eq!((err.kind(), cursor.position()), (ErrorKind::InvalidData, 0));
 }

@@ -27,6 +27,8 @@ use std::hash::Hash;
 use std::iter::FusedIterator;
 use std::slice;
 
+use crate::codec::Deserializer;
+use crate::codec::SeededDeserializer;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in_range;
@@ -645,59 +647,22 @@ impl<S> CompactTupleSketch<S> {
     where
         S: TupleSummaryValue,
     {
-        Self::deserialize_with_seed(bytes, DEFAULT_UPDATE_SEED)
+        Self::deserialize_with(bytes)
     }
 
-    /// Deserializes a compact Tuple sketch using `seed`.
+    /// Deserializes a sketch using the supplied deserializer.
     ///
-    /// Also accepts data serialized by other DataSketches implementations when both
-    /// sides use the same [`TupleSummaryValue`] summary encoding.
+    /// A `&[u8]` must contain exactly one sketch. A `&mut SketchSlice<'_>` advances
+    /// by one sketch on success and remains unchanged on error. Both use the default seed.
+    /// Wrap either input in a [`SeededDeserializer`] to supply a custom seed.
     ///
-    /// Empty sketches use the hash of `seed` regardless of the stored seed hash.
+    /// Empty sketches use the supplied seed hash regardless of the stored hash.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is malformed, a non-empty image's seed hash does not
-    /// match `seed`, or `seed` itself computes to the reserved zero seed hash. Also propagates
-    /// errors from [`TupleSummaryValue::deserialize_value`].
-    pub fn deserialize_with_seed(bytes: &[u8], seed: u64) -> Result<Self, Error>
-    where
-        S: TupleSummaryValue,
-    {
-        let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_from_with_seed(&mut cursor, seed)?;
-        ensure_consumed(&cursor, "Tuple")?;
-        Ok(sketch)
-    }
-
-    /// Deserializes one sketch from `input`, advancing past it on success.
-    ///
-    /// # Errors
-    ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error>
-    where
-        S: TupleSummaryValue,
-    {
-        let mut cursor = *input;
-        let sketch = Self::deserialize_inner(&mut cursor, DEFAULT_UPDATE_SEED)?;
-        *input = cursor;
-        Ok(sketch)
-    }
-
-    /// Deserializes one sketch from `input`, using `seed`, advancing past it on success.
-    ///
-    /// # Errors
-    ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from_with_seed(input: &mut SketchSlice<'_>, seed: u64) -> Result<Self, Error>
-    where
-        S: TupleSummaryValue,
-    {
-        let mut cursor = *input;
-        let sketch = Self::deserialize_inner(&mut cursor, seed)?;
-        *input = cursor;
-        Ok(sketch)
+    /// Propagates errors from the supplied deserializer.
+    pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
+        deserializer.deserialize()
     }
 
     fn deserialize_inner(cursor: &mut SketchSlice<'_>, seed: u64) -> Result<Self, Error>
@@ -810,6 +775,40 @@ impl<S> CompactTupleSketch<S> {
             seed_hash,
             ordered,
         )))
+    }
+}
+
+impl<S: TupleSummaryValue> Deserializer<CompactTupleSketch<S>> for &[u8] {
+    fn deserialize(self) -> Result<CompactTupleSketch<S>, Error> {
+        SeededDeserializer::new(self, DEFAULT_UPDATE_SEED).deserialize()
+    }
+}
+
+impl<S: TupleSummaryValue> Deserializer<CompactTupleSketch<S>> for &mut SketchSlice<'_> {
+    fn deserialize(self) -> Result<CompactTupleSketch<S>, Error> {
+        SeededDeserializer::from_slice(self, DEFAULT_UPDATE_SEED).deserialize()
+    }
+}
+
+impl<S: TupleSummaryValue> Deserializer<CompactTupleSketch<S>> for SeededDeserializer<&[u8]> {
+    fn deserialize(self) -> Result<CompactTupleSketch<S>, Error> {
+        let (bytes, seed) = self.into_parts();
+        let mut cursor = SketchSlice::new(bytes);
+        let sketch = CompactTupleSketch::deserialize_inner(&mut cursor, seed)?;
+        ensure_consumed(&cursor, "Tuple")?;
+        Ok(sketch)
+    }
+}
+
+impl<S: TupleSummaryValue> Deserializer<CompactTupleSketch<S>>
+    for SeededDeserializer<&mut SketchSlice<'_>>
+{
+    fn deserialize(self) -> Result<CompactTupleSketch<S>, Error> {
+        let (input, seed) = self.into_parts();
+        let mut cursor = *input;
+        let sketch = CompactTupleSketch::deserialize_inner(&mut cursor, seed)?;
+        *input = cursor;
+        Ok(sketch)
     }
 }
 

@@ -19,6 +19,7 @@ use std::iter;
 
 use super::QuantilesSketch;
 use super::QuantilesValue;
+use crate::codec::Deserializer;
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
@@ -126,20 +127,8 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
     /// written by DataSketches Java's `toByteArray()`.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_from(&mut cursor)?;
+        let sketch = Self::deserialize_with(&mut cursor)?;
         ensure_consumed(&cursor, "Classic Quantiles")?;
-        Ok(sketch)
-    }
-
-    /// Deserializes one sketch from `input`, advancing past it on success.
-    ///
-    /// # Errors
-    ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let mut cursor = *input;
-        let sketch = Self::decode(&mut cursor)?;
-        *input = cursor;
         Ok(sketch)
     }
 
@@ -279,6 +268,35 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
             sketch.max_item = Some(max);
             sketch.levels = levels;
         }
+        Ok(sketch)
+    }
+}
+
+impl<T> QuantilesSketch<T> {
+    /// Deserializes one sketch using the supplied deserializer.
+    ///
+    /// A `&[u8]` must contain exactly one sketch. A `&mut SketchSlice<'_>` advances
+    /// past one sketch on success and retains its position on error.
+    ///
+    /// # Errors
+    ///
+    /// Returns any error reported by the deserializer.
+    pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
+        deserializer.deserialize()
+    }
+}
+
+impl<T: QuantilesValue + Ord> Deserializer<QuantilesSketch<T>> for &[u8] {
+    fn deserialize(self) -> Result<QuantilesSketch<T>, Error> {
+        QuantilesSketch::deserialize(self)
+    }
+}
+
+impl<T: QuantilesValue + Ord> Deserializer<QuantilesSketch<T>> for &mut SketchSlice<'_> {
+    fn deserialize(self) -> Result<QuantilesSketch<T>, Error> {
+        let mut cursor = *self;
+        let sketch = QuantilesSketch::decode(&mut cursor)?;
+        *self = cursor;
         Ok(sketch)
     }
 }

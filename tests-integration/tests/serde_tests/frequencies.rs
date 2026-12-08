@@ -28,7 +28,7 @@ use googletest::assert_that;
 use googletest::prelude::contains_substring;
 use googletest::prelude::gt;
 
-use crate::assert_deserialize_from_frames;
+use crate::assert_deserialize_with_frames;
 use crate::serialization_test_data;
 
 #[derive(Debug, PartialEq, Eq, Hash)]
@@ -697,16 +697,16 @@ fn test_deserialize_rejects_num_active_exceeding_payload() {
 }
 
 #[test]
-fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
     let mut sketch = FrequentItemsSketch::<String>::new(64).unwrap();
     let mut first = sketch.serialize();
     sketch.update("variable length".into());
     let second = sketch.serialize();
-    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+    let (decoded_first, decoded_second) = assert_deserialize_with_frames(
         &first,
         &second,
-        FrequentItemsSketch::<String>::deserialize_from,
-        FrequentItemsSketch::<String>::deserialize_from,
+        |cursor| FrequentItemsSketch::<String>::deserialize_with(cursor),
+        |cursor| FrequentItemsSketch::<String>::deserialize_with(cursor),
     );
     assert!(decoded_first.is_empty());
     assert_eq!(decoded_second.total_weight(), 1);

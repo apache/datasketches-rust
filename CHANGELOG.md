@@ -7,7 +7,7 @@ All significant changes to this project will be documented in this file.
 ### New features
 
 * Add Classic Quantiles (`QuantilesSketch`, `quantiles` feature) for ordered items, with exact extrema, merging across precisions, compact interchange with DataSketches Java and C++, and support for reading Java's default doubles format.
-* Extend `codec::SketchSlice` with `Copy`, `From<&[u8]>`, `std::io::Read`, `position()`, `is_empty()`, and `'a`-lifetime `remaining()`, and add transactional `deserialize_from` (plus `_with_seed` / `deserialize_f32_from` counterparts) across all 15 self-delimiting sketch families for decoding consecutive or embedded sketches without advancing the cursor on error.
+* Add `codec::Deserializer<T>`, `codec::SeededDeserializer`, `ddsketch::CompatDeserializer`, `density::KernelDeserializer`, and `tdigest::F32Deserializer`, extend `codec::SketchSlice` with `Copy`, `From<&[u8]>`, `std::io::Read`, `position()`, `is_empty()`, and `'a`-lifetime `remaining()`, and add `deserialize_with` across all 16 sketch families (supporting transactional `&mut SketchSlice` cursor decoding across the 15 self-delimiting families, and format- or option-specific deserializers).
 
 ### Performance improvements
 
@@ -15,11 +15,12 @@ All significant changes to this project will be documented in this file.
 
 ### Bug fixes
 
-* `TDigest::deserialize`, `TDigest::deserialize_f32`, `TDigestMut::deserialize`, and `TDigestMut::deserialize_f32` now validate payload length before allocating centroid storage for reference compatibility images.
+* `TDigest` and `TDigestMut` deserializers now validate payload length before allocating centroid storage for reference compatibility images.
 
 ### Breaking changes
 
-* Sketch deserializers (`CompactArrayOfDoublesSketch`, `BloomFilter`, `CountMinSketch`, `CpcSketch`, `FrequentItemsSketch`, `HllSketch`, `ReqSketch`, `TDigest`, `TDigestMut`, `CompactThetaSketch`, `CompactTupleSketch`, and `XorFilter`) now consistently return `InvalidData` when an input slice contains trailing bytes beyond the serialized sketch. Callers decoding from padded buffers or concatenated records should migrate to `deserialize_from(&mut SketchSlice::new(bytes))`.
+* Consolidate non-default sketch deserialization entry points (`deserialize_with_seed`, `deserialize_f32`, `deserialize_compat`, and `deserialize_with_kernel`) into `deserialize_with` using `codec::SeededDeserializer`, `tdigest::F32Deserializer`, `ddsketch::CompatDeserializer`, and `density::KernelDeserializer`.
+* Sketch deserializers (`CompactArrayOfDoublesSketch`, `BloomFilter`, `CountMinSketch`, `CpcSketch`, `FrequentItemsSketch`, `HllSketch`, `ReqSketch`, `TDigest`, `TDigestMut`, `CompactThetaSketch`, `CompactTupleSketch`, and `XorFilter`) now consistently return `InvalidData` when an input slice contains trailing bytes beyond the serialized sketch. Callers decoding from padded buffers or concatenated records should migrate to `deserialize_with(&mut SketchSlice::new(bytes))`.
 * `HllSketch::deserialize` now requires the full updatable physical layout for empty `LIST` images (8 empty slots) and `HLL4` images with zero auxiliary entries (reserved zeroed auxiliary table), and bounds updatable `HLL4` `lg_arr` by `lg_config_k + 1`. This breaks non-compact `HLL4` images written by `datasketches <= 0.3.0` without a reserved auxiliary table.
 
 ## v0.7.1 (2026-12-04)

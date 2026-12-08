@@ -66,5 +66,6 @@
 //! ```
 
 mod sketch;
+pub use self::sketch::F32Deserializer;
 pub use self::sketch::TDigest;
 pub use self::sketch::TDigestMut;

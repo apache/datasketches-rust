@@ -29,7 +29,8 @@
 //!
 //! The binary serialization format supports cross-language interchange when both sides use the
 //! same coordinate type and an equivalent [`Kernel`]; kernel configuration is not stored in the
-//! serialized image.
+//! serialized image. Supply that kernel to [`DensitySketch::deserialize_with`] using
+//! [`KernelDeserializer`].
 //!
 //! Earlier DataSketches C++ and DataSketches Python releases wrote Density snapshots using a
 //! conflicting format; Rust rejects those snapshots.
@@ -60,6 +61,7 @@ pub use self::iter::DensitySketchIter;
 pub use self::kernel::GaussianKernel;
 pub use self::kernel::Kernel;
 pub use self::sketch::DensitySketch;
+pub use self::sketch::KernelDeserializer;
 pub use self::value::DensityValue;
 
 const MIN_K: u16 = 2;

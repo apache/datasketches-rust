@@ -18,8 +18,11 @@
 //! Codec utilities for datasketches crate.
 
 mod decode;
+mod deserializer;
 mod encode;
 pub use self::decode::SketchSlice;
+pub use self::deserializer::Deserializer;
+pub use self::deserializer::SeededDeserializer;
 pub use self::encode::SketchBytes;
 
 #[cfg(any(

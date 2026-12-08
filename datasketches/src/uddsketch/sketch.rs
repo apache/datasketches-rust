@@ -17,6 +17,7 @@
 
 use std::fmt;
 
+use crate::codec::Deserializer;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
 use crate::error::Error;
@@ -434,21 +435,21 @@ impl UddSketch {
     /// an unsupported header, or violates bucket ordering, count, budget, or extrema invariants.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_from(&mut cursor)?;
+        let sketch = Self::deserialize_with(&mut cursor)?;
         ensure_consumed(&cursor, "UDDSketch")?;
         Ok(sketch)
     }
 
-    /// Deserializes one sketch from `input`, advancing past it on success.
+    /// Deserializes one sketch using the supplied deserializer.
+    ///
+    /// A `&[u8]` must contain exactly one sketch. A `&mut SketchSlice<'_>` advances
+    /// past one sketch on success and retains its position on error.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let mut cursor = *input;
-        let sketch = deserialize_sketch(&mut cursor)?;
-        *input = cursor;
-        Ok(sketch)
+    /// Returns any error reported by the deserializer.
+    pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
+        deserializer.deserialize()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -519,6 +520,21 @@ impl UddSketch {
             let estimate = self.mapping.value_at_level(key, self.num_collapses);
             estimate.clamp(self.min, self.max)
         }
+    }
+}
+
+impl Deserializer<UddSketch> for &[u8] {
+    fn deserialize(self) -> Result<UddSketch, Error> {
+        UddSketch::deserialize(self)
+    }
+}
+
+impl Deserializer<UddSketch> for &mut SketchSlice<'_> {
+    fn deserialize(self) -> Result<UddSketch, Error> {
+        let mut cursor = *self;
+        let sketch = deserialize_sketch(&mut cursor)?;
+        *self = cursor;
+        Ok(sketch)
     }
 }
 

@@ -83,7 +83,7 @@ impl ThetaUnion {
     /// exact singletons.
     ///
     /// The serialized data can be read by other DataSketches implementations via
-    /// [`CompactThetaSketch::deserialize`] or [`CompactThetaSketch::deserialize_with_seed`].
+    /// [`CompactThetaSketch::deserialize`] or [`CompactThetaSketch::deserialize_with`].
     ///
     /// # Examples
     ///

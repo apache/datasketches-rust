@@ -18,6 +18,7 @@
 use std::fs;
 use std::path::PathBuf;
 
+use datasketches::codec::SeededDeserializer;
 use datasketches::codec::SketchBytes;
 use datasketches::codec::SketchSlice;
 use datasketches::common::NumStdDev;
@@ -29,7 +30,7 @@ use googletest::assert_that;
 use googletest::prelude::near;
 use tests_integration::ZERO_HASH_SEED;
 
-use crate::assert_deserialize_from_frames;
+use crate::assert_deserialize_with_frames;
 use crate::serialization_test_data;
 
 fn serialize_v2_exact(entries: &[u64]) -> Vec<u8> {
@@ -252,7 +253,8 @@ fn empty_sketch_serialization() {
     for mut bytes in [expected, vec![1, 4, 3, 0, 1, 0x1e, 0, 0, 0]] {
         for stored_seed_hash in [0, other_seed_hash] {
             bytes[6..8].copy_from_slice(&stored_seed_hash.to_le_bytes());
-            let restored = CompactThetaSketch::deserialize_with_seed(&bytes, 123).unwrap();
+            let restored =
+                CompactThetaSketch::deserialize_with(SeededDeserializer::new(&bytes, 123)).unwrap();
             assert!(restored.is_empty());
             assert_eq!(restored.seed_hash(), sketch.seed_hash());
         }
@@ -311,14 +313,16 @@ fn non_empty_images_without_entries_preserve_seed_hash() {
     for version in [2, 3] {
         let mut bytes = compact.serialize();
         bytes[1] = version;
-        let restored = CompactThetaSketch::deserialize_with_seed(&bytes, 123).unwrap();
+        let restored =
+            CompactThetaSketch::deserialize_with(SeededDeserializer::new(&bytes, 123)).unwrap();
         assert!(!restored.is_empty());
         assert_eq!(restored.theta64(), compact.theta64());
         let err = CompactThetaSketch::deserialize(&bytes).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::InvalidData);
 
         bytes[6..8].fill(0);
-        let err = CompactThetaSketch::deserialize_with_seed(&bytes, 123).unwrap_err();
+        let err =
+            CompactThetaSketch::deserialize_with(SeededDeserializer::new(&bytes, 123)).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::InvalidData);
     }
 }
@@ -335,10 +339,11 @@ fn malformed_input_is_rejected() {
     let err = CompactThetaSketch::deserialize(truncated).unwrap_err();
     assert_eq!(err.kind(), ErrorKind::InvalidData);
 
-    let err = CompactThetaSketch::deserialize_with_seed(&bytes, 8).unwrap_err();
+    let err = CompactThetaSketch::deserialize_with(SeededDeserializer::new(&bytes, 8)).unwrap_err();
     assert_eq!(err.kind(), ErrorKind::InvalidData);
 
-    let err = CompactThetaSketch::deserialize_with_seed(&bytes, ZERO_HASH_SEED).unwrap_err();
+    let err = CompactThetaSketch::deserialize_with(SeededDeserializer::new(&bytes, ZERO_HASH_SEED))
+        .unwrap_err();
     assert_eq!(err.kind(), ErrorKind::InvalidData);
 
     let mut wrong_family = bytes.clone();
@@ -451,7 +456,8 @@ fn test_v2_java_empty_layouts() {
 
         for stored_seed_hash in [0, other_seed_hash] {
             bytes[6..8].copy_from_slice(&stored_seed_hash.to_le_bytes());
-            let sketch = CompactThetaSketch::deserialize_with_seed(&bytes, 123).unwrap();
+            let sketch =
+                CompactThetaSketch::deserialize_with(SeededDeserializer::new(&bytes, 123)).unwrap();
             assert!(sketch.is_empty());
             assert_eq!(sketch.seed_hash(), expected_seed_hash);
         }
@@ -510,7 +516,9 @@ fn union_serialization_matches_compact_result() {
                 union.to_sketch(ordered).serialize(),
                 "rows={rows}, probability={probability}, mixed={mixed_precision}, ordered={ordered}",
             );
-            let restored = CompactThetaSketch::deserialize_with_seed(&bytes, seed).unwrap();
+            let restored =
+                CompactThetaSketch::deserialize_with(SeededDeserializer::new(&bytes, seed))
+                    .unwrap();
             assert_eq!(restored.serialize(), bytes);
         }
         union.reset();
@@ -589,7 +597,9 @@ fn union_compressed_serialization_matches_compact_result() {
             assert!(compressed.len() <= union.serialize(true).len());
         }
 
-        let restored = CompactThetaSketch::deserialize_with_seed(&compressed, seed).unwrap();
+        let restored =
+            CompactThetaSketch::deserialize_with(SeededDeserializer::new(&compressed, seed))
+                .unwrap();
         assert_eq!(restored.is_empty(), expected_sketch.is_empty());
         assert_eq!(
             restored.is_estimation_mode(),
@@ -619,7 +629,7 @@ fn union_compressed_serialization_matches_compact_result() {
 }
 
 #[test]
-fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
     let mut sketch = ThetaSketchBuilder::default().build().unwrap();
     for i in 0..32 {
         sketch.update(i);
@@ -628,11 +638,11 @@ fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
     let mut seeded = ThetaSketchBuilder::default().seed(123).build().unwrap();
     seeded.update(7);
     let second = seeded.compact(true).serialize();
-    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+    let (decoded_first, decoded_second) = assert_deserialize_with_frames(
         &first,
         &second,
-        CompactThetaSketch::deserialize_from,
-        |cursor| CompactThetaSketch::deserialize_from_with_seed(cursor, 123),
+        |cursor| CompactThetaSketch::deserialize_with(cursor),
+        |cursor| CompactThetaSketch::deserialize_with(SeededDeserializer::from_slice(cursor, 123)),
     );
     assert_eq!(decoded_first.num_retained(), 32);
     assert_eq!(decoded_second.num_retained(), 1);
@@ -644,7 +654,7 @@ fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
     invalid_empty[5] |= 1 << 2;
     for bytes in [invalid_preamble, invalid_empty] {
         let mut cursor = SketchSlice::new(&bytes);
-        let err = CompactThetaSketch::deserialize_from(&mut cursor).unwrap_err();
+        let err = CompactThetaSketch::deserialize_with(&mut cursor).unwrap_err();
         assert_eq!((err.kind(), cursor.position()), (ErrorKind::InvalidData, 0));
     }
 }

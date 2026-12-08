@@ -38,6 +38,7 @@ use super::serialization::SERIAL_VERSION_2;
 use super::sorted_view::SortedView;
 use super::sorted_view::build_sorted_view;
 use super::value::KllValue;
+use crate::codec::Deserializer;
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
@@ -736,20 +737,37 @@ impl<T: KllValue + Ord> KllSketch<T> {
     /// totally ordered.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_from(&mut cursor)?;
+        let sketch = Self::deserialize_with(&mut cursor)?;
         ensure_consumed(&cursor, "KLL")?;
         Ok(sketch)
     }
+}
 
-    /// Deserializes one sketch from `input`, advancing past it on success.
+impl<T> KllSketch<T> {
+    /// Deserializes one sketch using the supplied deserializer.
+    ///
+    /// A `&[u8]` must contain exactly one sketch. A `&mut SketchSlice<'_>` advances
+    /// past one sketch on success and retains its position on error.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let mut cursor = *input;
+    /// Returns any error reported by the deserializer.
+    pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
+        deserializer.deserialize()
+    }
+}
+
+impl<T: KllValue + Ord> Deserializer<KllSketch<T>> for &[u8] {
+    fn deserialize(self) -> Result<KllSketch<T>, Error> {
+        KllSketch::deserialize(self)
+    }
+}
+
+impl<T: KllValue + Ord> Deserializer<KllSketch<T>> for &mut SketchSlice<'_> {
+    fn deserialize(self) -> Result<KllSketch<T>, Error> {
+        let mut cursor = *self;
         let sketch = deserialize_with_serde(&mut cursor)?;
-        *input = cursor;
+        *self = cursor;
         Ok(sketch)
     }
 }

@@ -19,6 +19,7 @@
 
 use std::fmt;
 
+use crate::codec::Deserializer;
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
@@ -639,24 +640,21 @@ where
         T: ReqValue,
     {
         let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_from(&mut cursor)?;
+        let sketch = Self::deserialize_with(&mut cursor)?;
         ensure_consumed(&cursor, "REQ")?;
         Ok(sketch)
     }
 
-    /// Deserializes one sketch from `input`, advancing past it on success.
+    /// Deserializes one sketch using the supplied deserializer.
+    ///
+    /// A `&[u8]` must contain exactly one sketch. A `&mut SketchSlice<'_>` advances
+    /// past one sketch on success and retains its position on error.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error>
-    where
-        T: ReqValue,
-    {
-        let mut cursor = *input;
-        let sketch = Self::decode(&mut cursor)?;
-        *input = cursor;
-        Ok(sketch)
+    /// Returns any error reported by the deserializer.
+    pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
+        deserializer.deserialize()
     }
 
     fn decode(cursor: &mut SketchSlice<'_>) -> Result<Self, Error>
@@ -908,6 +906,21 @@ where
 
     fn update_num_retained(&mut self) {
         self.num_retained = self.compactors.iter().map(|c| c.num_items()).sum();
+    }
+}
+
+impl<T: ReqValue + Clone + Ord> Deserializer<ReqSketch<T>> for &[u8] {
+    fn deserialize(self) -> Result<ReqSketch<T>, Error> {
+        ReqSketch::deserialize(self)
+    }
+}
+
+impl<T: ReqValue + Clone + Ord> Deserializer<ReqSketch<T>> for &mut SketchSlice<'_> {
+    fn deserialize(self) -> Result<ReqSketch<T>, Error> {
+        let mut cursor = *self;
+        let sketch = ReqSketch::decode(&mut cursor)?;
+        *self = cursor;
+        Ok(sketch)
     }
 }
 

@@ -23,6 +23,8 @@ use crate::aod::hash_table::AodIter;
 use crate::aod::policy::check_num_values;
 use crate::aod::serialization::deserialize_compact;
 use crate::aod::serialization::serialize_compact;
+use crate::codec::Deserializer;
+use crate::codec::SeededDeserializer;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
 use crate::common::NumStdDev;
@@ -567,50 +569,50 @@ impl CompactArrayOfDoublesSketch {
     /// Returns `InvalidData` if the image is malformed or a non-empty image's seed hash does not
     /// match the default seed.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        Self::deserialize_with_seed(bytes, DEFAULT_UPDATE_SEED)
+        Self::deserialize_with(bytes)
     }
 
-    /// Deserializes a compact ArrayOfDoubles sketch using `seed`.
+    /// Deserializes a sketch using the supplied deserializer.
     ///
-    /// Also accepts data serialized by other DataSketches implementations when encoded in the
-    /// compact ArrayOfDoubles format (`sketch_type = 3`). DataSketches Java's updatable
-    /// (`sketch_type = 2`) and union (`sketch_type = 4`) images must be compacted via
-    /// `.compact()` or `.getResult()` before exchange. Images with `num_values` in `128..=255` can
-    /// originate from DataSketches C++ and Go, but not from DataSketches Java. Empty sketches use
-    /// the hash of `seed` regardless of the stored seed hash.
+    /// A `&[u8]` must contain exactly one sketch. A `&mut SketchSlice<'_>` advances
+    /// by one sketch on success and remains unchanged on error. Both use the default seed.
+    /// Wrap either input in a [`SeededDeserializer`] to supply a custom seed.
+    ///
+    /// Empty sketches use the supplied seed hash regardless of the stored hash.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is malformed, a non-empty image's seed hash does not
-    /// match `seed`, or `seed` itself computes to the reserved zero seed hash.
-    pub fn deserialize_with_seed(bytes: &[u8], seed: u64) -> Result<Self, Error> {
+    /// Propagates errors from the supplied deserializer.
+    pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
+        deserializer.deserialize()
+    }
+}
+
+impl Deserializer<CompactArrayOfDoublesSketch> for &[u8] {
+    fn deserialize(self) -> Result<CompactArrayOfDoublesSketch, Error> {
+        SeededDeserializer::new(self, DEFAULT_UPDATE_SEED).deserialize()
+    }
+}
+
+impl Deserializer<CompactArrayOfDoublesSketch> for &mut SketchSlice<'_> {
+    fn deserialize(self) -> Result<CompactArrayOfDoublesSketch, Error> {
+        SeededDeserializer::from_slice(self, DEFAULT_UPDATE_SEED).deserialize()
+    }
+}
+
+impl Deserializer<CompactArrayOfDoublesSketch> for SeededDeserializer<&[u8]> {
+    fn deserialize(self) -> Result<CompactArrayOfDoublesSketch, Error> {
+        let (bytes, seed) = self.into_parts();
         let mut cursor = SketchSlice::new(bytes);
         let sketch = deserialize_compact(&mut cursor, seed)?;
         ensure_consumed(&cursor, "ArrayOfDoubles")?;
         Ok(sketch)
     }
+}
 
-    /// Deserializes one sketch from `input`, advancing past it on success.
-    ///
-    /// # Errors
-    ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let mut cursor = *input;
-        let sketch = deserialize_compact(&mut cursor, DEFAULT_UPDATE_SEED)?;
-        *input = cursor;
-        Ok(sketch)
-    }
-
-    /// Deserializes one sketch from `input`, using `seed`, advancing past it on success.
-    ///
-    /// # Errors
-    ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from_with_seed(
-        input: &mut SketchSlice<'_>,
-        seed: u64,
-    ) -> Result<Self, Error> {
+impl Deserializer<CompactArrayOfDoublesSketch> for SeededDeserializer<&mut SketchSlice<'_>> {
+    fn deserialize(self) -> Result<CompactArrayOfDoublesSketch, Error> {
+        let (input, seed) = self.into_parts();
         let mut cursor = *input;
         let sketch = deserialize_compact(&mut cursor, seed)?;
         *input = cursor;

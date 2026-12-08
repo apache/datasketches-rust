@@ -31,7 +31,7 @@ use googletest::prelude::le;
 use googletest::prelude::lt;
 use googletest::prelude::near;
 
-use crate::assert_deserialize_from_frames;
+use crate::assert_deserialize_with_frames;
 use crate::serialization_test_data;
 
 fn canonical_hll_bytes(sketch: &HllSketch) -> Vec<u8> {
@@ -859,7 +859,7 @@ fn updatable_empty_list_requires_eight_empty_slots() {
 }
 
 #[test]
-fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
     let mut first = HllSketch::new(8, HllType::Hll4).unwrap().serialize();
     first[5] &= !8; // Updatable list images store all eight coupon slots.
     first.resize(40, 0);
@@ -868,11 +868,11 @@ fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
         sketch.update(i);
     }
     let second = sketch.serialize();
-    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+    let (decoded_first, decoded_second) = assert_deserialize_with_frames(
         &first,
         &second,
-        HllSketch::deserialize_from,
-        HllSketch::deserialize_from,
+        |cursor| HllSketch::deserialize_with(cursor),
+        |cursor| HllSketch::deserialize_with(cursor),
     );
     assert!(decoded_first.is_empty());
     assert_eq!(decoded_second.estimate(), sketch.estimate());

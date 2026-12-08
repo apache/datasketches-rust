@@ -21,7 +21,7 @@ use datasketches::codec::SketchSlice;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
 
-pub fn assert_deserialize_from_frames<T, U>(
+pub fn assert_deserialize_with_frames<T, U>(
     first: &[u8],
     second: &[u8],
     decode_first: impl Fn(&mut SketchSlice<'_>) -> Result<T, Error>,

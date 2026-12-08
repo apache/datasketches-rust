@@ -19,6 +19,7 @@ use std::fmt;
 use std::hash::Hash;
 use std::hash::Hasher;
 
+use crate::codec::Deserializer;
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
@@ -503,21 +504,21 @@ impl XorFilter {
     /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the image contains trailing bytes.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_from(&mut cursor)?;
+        let sketch = Self::deserialize_with(&mut cursor)?;
         ensure_consumed(&cursor, "XorFilter")?;
         Ok(sketch)
     }
 
-    /// Deserializes one filter from `input`, advancing past it on success.
+    /// Deserializes one filter using the supplied deserializer.
+    ///
+    /// A `&[u8]` must contain exactly one filter. A `&mut SketchSlice<'_>` advances
+    /// past one filter on success and retains its position on error.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let mut cursor = *input;
-        let sketch = Self::deserialize_inner(&mut cursor)?;
-        *input = cursor;
-        Ok(sketch)
+    /// Returns any error reported by the deserializer.
+    pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
+        deserializer.deserialize()
     }
 
     fn deserialize_inner(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
@@ -589,6 +590,21 @@ impl XorFilter {
             seed,
             fingerprints,
         })
+    }
+}
+
+impl Deserializer<XorFilter> for &[u8] {
+    fn deserialize(self) -> Result<XorFilter, Error> {
+        XorFilter::deserialize(self)
+    }
+}
+
+impl Deserializer<XorFilter> for &mut SketchSlice<'_> {
+    fn deserialize(self) -> Result<XorFilter, Error> {
+        let mut cursor = *self;
+        let sketch = XorFilter::deserialize_inner(&mut cursor)?;
+        *self = cursor;
+        Ok(sketch)
     }
 }
 

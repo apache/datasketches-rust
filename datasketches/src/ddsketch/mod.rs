@@ -47,8 +47,8 @@
 //! For wire interchange with the compact flag-block binary format of the [Java][java-ref] and
 //! [Go][go-ref] reference implementations across [`MappingKind::Cubic`], [`MappingKind::Linear`],
 //! and [`MappingKind::Logarithmic`], use [`DdSketch::serialize_compat`] and
-//! [`DdSketch::deserialize_compat`] (distinct from the Protobuf format used by the Python and
-//! JavaScript reference libraries). Positive magnitudes are indexed with
+//! [`DdSketch::deserialize_with`] with [`CompatDeserializer`] (distinct from the Protobuf format
+//! used by the Python and JavaScript reference libraries). Positive magnitudes are indexed with
 //! `floor(approx_log(x) * multiplier + index_offset)`, whereas `sketches-java` and `sketches-go`
 //! evaluate `(int) raw - 1` when `raw < 0`; exact negative-integer boundary inputs therefore land
 //! one bucket lower in the reference implementations while remaining within `relative_accuracy` in
@@ -82,6 +82,7 @@ mod weight;
 
 pub use self::iter::DdSketchIter;
 pub use self::mapping::MappingKind;
+pub use self::sketch::CompatDeserializer;
 pub use self::sketch::DdSketch;
 pub use self::sketch::DdSketchBuilder;
 pub use self::store::StoreKind;

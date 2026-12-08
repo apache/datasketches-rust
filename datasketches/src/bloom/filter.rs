@@ -19,6 +19,7 @@ use std::fmt;
 use std::hash::Hash;
 use std::hash::Hasher;
 
+use crate::codec::Deserializer;
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
@@ -359,16 +360,16 @@ impl BloomFilter {
         Ok(sketch)
     }
 
-    /// Deserializes one filter from `input`, advancing past it on success.
+    /// Deserializes one filter using the supplied deserializer.
+    ///
+    /// A `&[u8]` must contain exactly one filter. A `&mut SketchSlice<'_>` advances
+    /// past one filter on success and retains its position on error.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let mut cursor = *input;
-        let sketch = Self::deserialize_inner(&mut cursor, false)?;
-        *input = cursor;
-        Ok(sketch)
+    /// Returns any error reported by the deserializer.
+    pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
+        deserializer.deserialize()
     }
 
     fn deserialize_inner(cursor: &mut SketchSlice<'_>, require_eof: bool) -> Result<Self, Error> {
@@ -447,6 +448,21 @@ impl BloomFilter {
         let h1 = hasher.finish();
 
         (h0, h1)
+    }
+}
+
+impl Deserializer<BloomFilter> for &[u8] {
+    fn deserialize(self) -> Result<BloomFilter, Error> {
+        BloomFilter::deserialize(self)
+    }
+}
+
+impl Deserializer<BloomFilter> for &mut SketchSlice<'_> {
+    fn deserialize(self) -> Result<BloomFilter, Error> {
+        let mut cursor = *self;
+        let sketch = BloomFilter::deserialize_inner(&mut cursor, false)?;
+        *self = cursor;
+        Ok(sketch)
     }
 }
 
