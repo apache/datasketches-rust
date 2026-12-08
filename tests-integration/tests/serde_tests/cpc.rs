@@ -18,6 +18,7 @@
 use std::fs;
 use std::path::Path;
 
+use datasketches::codec::SketchSlice;
 use datasketches::cpc::CpcSketch;
 use datasketches::cpc::CpcUnion;
 use datasketches::cpc::CpcWrapper;
@@ -26,6 +27,7 @@ use datasketches::hash::value::sign_extend;
 use googletest::assert_that;
 use googletest::prelude::near;
 
+use crate::assert_deserialize_from_frames;
 use crate::serialization_test_data;
 
 #[test]
@@ -185,7 +187,7 @@ fn test_union_serialization_after_updates_and_downsampling() {
 fn test_sketch_file(path: &Path, expected_cardinality: usize) -> CpcSketch {
     let expected = expected_cardinality as f64;
 
-    let bytes = fs::read(path).unwrap();
+    let mut bytes = fs::read(path).unwrap();
     let sketch = CpcSketch::deserialize(&bytes).unwrap();
     assert_that!(sketch.estimate(), near(expected, expected * 0.02));
 
@@ -210,6 +212,12 @@ fn test_sketch_file(path: &Path, expected_cardinality: usize) -> CpcSketch {
         round_trip.estimate(),
         "Estimates differ after round-trip for {}",
         path.display()
+    );
+
+    bytes.push(0);
+    assert_eq!(
+        CpcSketch::deserialize(&bytes).unwrap_err().kind(),
+        ErrorKind::InvalidData,
     );
 
     sketch
@@ -309,4 +317,26 @@ fn test_rust_compatibility() {
     }
 
     assert_negative_one_file("rust_generated_files", "cpc_negative_one_rust.sk");
+}
+
+#[test]
+fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+    let mut first = CpcSketch::new(8).unwrap().serialize();
+    let mut sketch = CpcSketch::with_seed(8, 123).unwrap();
+    for i in 0..500 {
+        sketch.update(i);
+    }
+    let second = sketch.serialize();
+    let (decoded_first, decoded_second) =
+        assert_deserialize_from_frames(&first, &second, CpcSketch::deserialize_from, |cursor| {
+            CpcSketch::deserialize_from_with_seed(cursor, 123)
+        });
+    assert!(decoded_first.is_empty());
+    assert_eq!(decoded_second.estimate(), sketch.estimate());
+
+    first[5] |= 1 << 3;
+    first.extend_from_slice(&[0; 24]);
+    let mut cursor = SketchSlice::new(&first);
+    let err = CpcSketch::deserialize_from(&mut cursor).unwrap_err();
+    assert_eq!((err.kind(), cursor.position()), (ErrorKind::InvalidData, 0));
 }

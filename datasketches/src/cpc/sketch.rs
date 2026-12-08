@@ -19,6 +19,7 @@ use std::fmt;
 use std::hash::Hash;
 
 use crate::codec::SketchSlice;
+use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -599,6 +600,39 @@ impl CpcSketch {
     /// `seed` itself computes to the reserved zero seed hash.
     pub fn deserialize_with_seed(bytes: &[u8], seed: u64) -> Result<Self, Error> {
         let mut cursor = SketchSlice::new(bytes);
+        let sketch = Self::deserialize_from_with_seed(&mut cursor, seed)?;
+        ensure_consumed(&cursor, "CPC")?;
+        Ok(sketch)
+    }
+
+    /// Deserializes one sketch from `input`, advancing past it on success.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `input` unchanged if decoding fails.
+    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
+        let mut cursor = *input;
+        let sketch = Self::deserialize_inner(&mut cursor, DEFAULT_UPDATE_SEED)?;
+        *input = cursor;
+        Ok(sketch)
+    }
+
+    /// Deserializes one sketch from `input`, using `seed`, advancing past it on success.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `input` unchanged if decoding fails.
+    pub fn deserialize_from_with_seed(
+        input: &mut SketchSlice<'_>,
+        seed: u64,
+    ) -> Result<Self, Error> {
+        let mut cursor = *input;
+        let sketch = Self::deserialize_inner(&mut cursor, seed)?;
+        *input = cursor;
+        Ok(sketch)
+    }
+
+    fn deserialize_inner(cursor: &mut SketchSlice<'_>, seed: u64) -> Result<Self, Error> {
         let preamble_ints = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_ints"))?;
@@ -710,6 +744,11 @@ impl CpcSketch {
                 "sliding-window flag ({}) is inconsistent with the {:?} flavor",
                 has_window, flavor
             )));
+        }
+        if matches!(flavor, Flavor::Empty) && has_table {
+            return Err(Error::deserial(
+                "table flag must be unset for the Empty flavor",
+            ));
         }
         if matches!(flavor, Flavor::Sparse | Flavor::Hybrid) && !has_table {
             return Err(Error::deserial(format!(
@@ -836,6 +875,7 @@ impl CpcSketch {
                 (table, window)
             }
         };
+        cursor.advance(payload_bytes);
         Ok(CpcSketch {
             lg_k,
             seed,

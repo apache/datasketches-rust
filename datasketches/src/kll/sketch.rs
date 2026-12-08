@@ -40,6 +40,7 @@ use super::sorted_view::build_sorted_view;
 use super::value::KllValue;
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
+use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -526,9 +527,9 @@ fn serialize_with_serde<T: KllValue + Ord>(sketch: &KllSketch<T>) -> Vec<u8> {
     bytes.into_bytes()
 }
 
-fn deserialize_with_serde<T: KllValue + Ord>(bytes: &[u8]) -> Result<KllSketch<T>, Error> {
-    let mut cursor = SketchSlice::new(bytes);
-
+fn deserialize_with_serde<T: KllValue + Ord>(
+    cursor: &mut SketchSlice<'_>,
+) -> Result<KllSketch<T>, Error> {
     let preamble_ints = cursor
         .read_u8()
         .map_err(insufficient_data("preamble_ints"))?;
@@ -582,12 +583,6 @@ fn deserialize_with_serde<T: KllValue + Ord>(bytes: &[u8]) -> Result<KllSketch<T
     }
 
     if is_empty {
-        let trailing_bytes = cursor.remaining().len();
-        if trailing_bytes != 0 {
-            return Err(Error::deserial(format!(
-                "expected end of KLL image, found {trailing_bytes} trailing bytes"
-            )));
-        }
         return Ok(KllSketch::make(
             k,
             k,
@@ -657,18 +652,12 @@ fn deserialize_with_serde<T: KllValue + Ord>(bytes: &[u8]) -> Result<KllSketch<T
     let min_item = if is_single_item {
         None
     } else {
-        Some(
-            T::deserialize(&mut cursor)
-                .map_err(|error| error.with_context("KLL item", "minimum"))?,
-        )
+        Some(T::deserialize(cursor).map_err(|error| error.with_context("KLL item", "minimum"))?)
     };
     let max_item = if is_single_item {
         None
     } else {
-        Some(
-            T::deserialize(&mut cursor)
-                .map_err(|error| error.with_context("KLL item", "maximum"))?,
-        )
+        Some(T::deserialize(cursor).map_err(|error| error.with_context("KLL item", "maximum"))?)
     };
 
     let num_retained = (level_offsets[num_levels] - level_offsets[0]) as usize;
@@ -693,7 +682,7 @@ fn deserialize_with_serde<T: KllValue + Ord>(bytes: &[u8]) -> Result<KllSketch<T
         let size = (level_offsets[level + 1] - level_offsets[level]) as usize;
         let mut items = Vec::with_capacity(size);
         for index in 0..size {
-            items.push(T::deserialize(&mut cursor).map_err(|error| {
+            items.push(T::deserialize(cursor).map_err(|error| {
                 error
                     .with_context("KLL level", level)
                     .with_context("item index", index)
@@ -723,12 +712,6 @@ fn deserialize_with_serde<T: KllValue + Ord>(bytes: &[u8]) -> Result<KllSketch<T
     }
 
     sketch.validate_deserialized_state()?;
-    let trailing_bytes = cursor.remaining().len();
-    if trailing_bytes != 0 {
-        return Err(Error::deserial(format!(
-            "expected end of KLL image, found {trailing_bytes} trailing bytes"
-        )));
-    }
 
     Ok(sketch)
 }
@@ -752,7 +735,22 @@ impl<T: KllValue + Ord> KllSketch<T> {
     /// Returns `InvalidData` if the image is truncated, malformed, or contains values that are not
     /// totally ordered.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        deserialize_with_serde(bytes)
+        let mut cursor = SketchSlice::new(bytes);
+        let sketch = Self::deserialize_from(&mut cursor)?;
+        ensure_consumed(&cursor, "KLL")?;
+        Ok(sketch)
+    }
+
+    /// Deserializes one sketch from `input`, advancing past it on success.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `input` unchanged if decoding fails.
+    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
+        let mut cursor = *input;
+        let sketch = deserialize_with_serde(&mut cursor)?;
+        *input = cursor;
+        Ok(sketch)
     }
 }
 

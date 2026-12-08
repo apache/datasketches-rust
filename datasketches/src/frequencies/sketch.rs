@@ -23,6 +23,7 @@ use std::hash::Hash;
 
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
+use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -37,7 +38,6 @@ use crate::frequencies::serialization::SERIAL_VERSION;
 
 type CountSerializeSize<T> = fn(&T) -> usize;
 type SerializeItem<T> = fn(&mut SketchBytes, &T);
-type DeserializeItems<T> = fn(SketchSlice<'_>, usize) -> Result<Vec<T>, Error>;
 
 const LG_MIN_MAP_SIZE: u8 = 3;
 const MIN_MAP_SIZE: usize = 1 << LG_MIN_MAP_SIZE;
@@ -662,11 +662,10 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
         bytes.into_bytes()
     }
 
-    fn deserialize_inner(
-        bytes: &[u8],
-        deserialize_items: DeserializeItems<T>,
-    ) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
+    fn deserialize_inner(cursor: &mut SketchSlice<'_>) -> Result<Self, Error>
+    where
+        T: FrequentItemValue,
+    {
         let pre_longs = cursor.read_u8().map_err(insufficient_data("pre_longs"))?;
         let pre_longs = pre_longs & 0x3F;
         let serial_version = cursor
@@ -757,11 +756,11 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
             ));
         }
 
-        let items = deserialize_items(cursor, active_items)?;
-        if items.len() != active_items {
-            return Err(Error::deserial(
-                "item count mismatch during deserialization",
-            ));
+        let mut items = Vec::with_capacity(active_items);
+        for i in 0..active_items {
+            let item = T::deserialize_value(cursor)
+                .map_err(|error| error.with_context("item index", i))?;
+            items.push(item);
         }
 
         let mut sketch = Self::with_lg_map_sizes(lg_max, lg_cur);
@@ -847,14 +846,21 @@ impl<T: FrequentItemValue> FrequentItemsSketch<T> {
     /// assert!(decoded.estimate(&apple) >= 2);
     /// ```
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        Self::deserialize_inner(bytes, |mut cursor, num_items| {
-            let mut items = Vec::with_capacity(num_items);
-            for i in 0..num_items {
-                let item = T::deserialize_value(&mut cursor)
-                    .map_err(|error| error.with_context("item index", i))?;
-                items.push(item);
-            }
-            Ok(items)
-        })
+        let mut cursor = SketchSlice::new(bytes);
+        let sketch = Self::deserialize_from(&mut cursor)?;
+        ensure_consumed(&cursor, "FrequentItems")?;
+        Ok(sketch)
+    }
+
+    /// Deserializes one sketch from `input`, advancing past it on success.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `input` unchanged if decoding fails.
+    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
+        let mut cursor = *input;
+        let sketch = Self::deserialize_inner(&mut cursor)?;
+        *input = cursor;
+        Ok(sketch)
     }
 }

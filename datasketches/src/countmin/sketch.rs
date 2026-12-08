@@ -21,6 +21,7 @@ use std::hash::Hasher;
 
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
+use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -570,6 +571,44 @@ impl<T: CountMinValue> CountMinSketch<T> {
     /// assert!(decoded.estimate(1i64) >= 1);
     /// ```
     pub fn deserialize_with_seed(bytes: &[u8], seed: u64) -> Result<Self, Error> {
+        let mut cursor = SketchSlice::new(bytes);
+        let sketch = Self::deserialize_inner(&mut cursor, seed, true)?;
+        ensure_consumed(&cursor, "CountMin")?;
+        Ok(sketch)
+    }
+
+    /// Deserializes one sketch from `input`, advancing past it on success.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `input` unchanged if decoding fails.
+    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
+        let mut cursor = *input;
+        let sketch = Self::deserialize_inner(&mut cursor, DEFAULT_UPDATE_SEED, false)?;
+        *input = cursor;
+        Ok(sketch)
+    }
+
+    /// Deserializes one sketch from `input`, using `seed`, advancing past it on success.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `input` unchanged if decoding fails.
+    pub fn deserialize_from_with_seed(
+        input: &mut SketchSlice<'_>,
+        seed: u64,
+    ) -> Result<Self, Error> {
+        let mut cursor = *input;
+        let sketch = Self::deserialize_inner(&mut cursor, seed, false)?;
+        *input = cursor;
+        Ok(sketch)
+    }
+
+    fn deserialize_inner(
+        cursor: &mut SketchSlice<'_>,
+        seed: u64,
+        require_eof: bool,
+    ) -> Result<Self, Error> {
         fn read_value<T: CountMinValue>(
             cursor: &mut SketchSlice<'_>,
             tag: &'static str,
@@ -579,7 +618,6 @@ impl<T: CountMinValue> CountMinSketch<T> {
             T::try_from_bytes(bs)
         }
 
-        let mut cursor = SketchSlice::new(bytes);
         let preamble_longs = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_longs"))?;
@@ -616,7 +654,11 @@ impl<T: CountMinValue> CountMinSketch<T> {
         let entries =
             serial_version.entries_for_config(num_hashes, num_buckets, ErrorKind::InvalidData)?;
         let is_empty = (flags & FLAGS_IS_EMPTY) != 0;
-        if !is_empty {
+        if is_empty {
+            if require_eof {
+                ensure_consumed(cursor, "CountMin")?;
+            }
+        } else {
             let payload_values = entries
                 .checked_add(1)
                 .ok_or_else(|| Error::deserial("CountMin payload value count overflows"))?;
@@ -644,14 +686,14 @@ impl<T: CountMinValue> CountMinSketch<T> {
             return Ok(sketch);
         }
 
-        sketch.total_weight = read_value(&mut cursor, "total_weight")?;
+        sketch.total_weight = read_value(cursor, "total_weight")?;
         if sketch.total_weight < T::ZERO {
             return Err(Error::deserial(
                 "total absolute weight must be non-negative",
             ));
         }
         for count in &mut sketch.counts {
-            *count = read_value(&mut cursor, "counts")?;
+            *count = read_value(cursor, "counts")?;
             if count
                 .checked_abs()
                 .is_none_or(|weight| weight > sketch.total_weight)

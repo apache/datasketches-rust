@@ -28,6 +28,7 @@ use googletest::assert_that;
 use googletest::prelude::contains_substring;
 use googletest::prelude::gt;
 
+use crate::assert_deserialize_from_frames;
 use crate::serialization_test_data;
 
 #[derive(Debug, PartialEq, Eq, Hash)]
@@ -117,13 +118,17 @@ fn test_longs_purged_round_trip() {
 }
 
 fn check_purged_compatibility<T: FrequentItemValue>(dir: &str, filename: &str) {
-    let bytes = fs::read(serialization_test_data(dir, filename)).unwrap();
+    let mut bytes = fs::read(serialization_test_data(dir, filename)).unwrap();
     let sketch = FrequentItemsSketch::<T>::deserialize(&bytes).unwrap();
     assert!(!sketch.is_empty());
     assert_eq!(sketch.num_retained(), 0);
     assert_eq!(sketch.total_weight(), 193);
     assert_eq!(sketch.maximum_error(), 1);
     assert_eq!(sketch.serialize(), bytes);
+
+    bytes.push(0);
+    let error = FrequentItemsSketch::<T>::deserialize(&bytes).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
 }
 
 #[test]
@@ -689,4 +694,24 @@ fn test_deserialize_rejects_num_active_exceeding_payload() {
     bytes[4] = 30;
     bytes[8..12].copy_from_slice(&700_000_000u32.to_le_bytes());
     assert!(FrequentItemsSketch::<i64>::deserialize(&bytes).is_err());
+}
+
+#[test]
+fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+    let mut sketch = FrequentItemsSketch::<String>::new(64).unwrap();
+    let mut first = sketch.serialize();
+    sketch.update("variable length".into());
+    let second = sketch.serialize();
+    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+        &first,
+        &second,
+        FrequentItemsSketch::<String>::deserialize_from,
+        FrequentItemsSketch::<String>::deserialize_from,
+    );
+    assert!(decoded_first.is_empty());
+    assert_eq!(decoded_second.total_weight(), 1);
+
+    first.push(0);
+    let err = FrequentItemsSketch::<String>::deserialize(&first).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
 }

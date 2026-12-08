@@ -182,10 +182,6 @@ pub fn serialize_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Vec<u8> {
     out.into_bytes()
 }
 
-pub fn deserialize_sketch<W: DdSketchWeight>(bytes: &[u8]) -> Result<DdSketch<W>, Error> {
-    deserialize_native(bytes)
-}
-
 pub fn serialize_compat_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Result<Vec<u8>, Error> {
     let mapping = sketch.mapping();
     let mapping_subflag = match mapping.kind() {
@@ -326,8 +322,9 @@ fn decode_store_kind(store_tag: u8, max_bins_u32: u32) -> Result<StoreKind, Erro
     }
 }
 
-fn deserialize_native<W: DdSketchWeight>(bytes: &[u8]) -> Result<DdSketch<W>, Error> {
-    let mut cursor = SketchSlice::new(bytes);
+pub fn deserialize_native<W: DdSketchWeight>(
+    cursor: &mut SketchSlice<'_>,
+) -> Result<DdSketch<W>, Error> {
     let preamble_longs = cursor
         .read_u8()
         .map_err(insufficient_data("preamble_longs"))?;
@@ -405,12 +402,6 @@ fn deserialize_native<W: DdSketchWeight>(bytes: &[u8]) -> Result<DdSketch<W>, Er
                 "collapsed or summary flags cannot be set on an empty DDSketch",
             ));
         }
-        let trailing = cursor.remaining().len();
-        if trailing != 0 {
-            return Err(Error::deserial(format!(
-                "expected end of empty DDSketch image, found {trailing} trailing bytes"
-            )));
-        }
         return Ok(DdSketch::from_parts(
             mapping,
             negative,
@@ -445,16 +436,16 @@ fn deserialize_native<W: DdSketchWeight>(bytes: &[u8]) -> Result<DdSketch<W>, Er
     };
 
     let is_dense_target = !matches!(encoded_store_kind, StoreKind::Sparse);
-    let zero_weight = W::decode_native(&mut cursor, "zero_weight")?;
+    let zero_weight = W::decode_native(cursor, "zero_weight")?;
     let (neg_weight, neg_span) = decode_native_store(
-        &mut cursor,
+        cursor,
         &mut negative,
         &mapping,
         is_dense_target,
         encoded_max_bins,
     )?;
     let (pos_weight, pos_span) = decode_native_store(
-        &mut cursor,
+        cursor,
         &mut positive,
         &mapping,
         is_dense_target,
@@ -479,13 +470,6 @@ fn deserialize_native<W: DdSketchWeight>(bytes: &[u8]) -> Result<DdSketch<W>, Er
         !zero_weight.is_zero(),
         !pos_weight.is_zero(),
     )?;
-
-    let trailing = cursor.remaining().len();
-    if trailing != 0 {
-        return Err(Error::deserial(format!(
-            "unexpected {trailing} trailing bytes after DDSketch payload"
-        )));
-    }
 
     if neg_collapsed {
         negative.set_collapsed(true);

@@ -21,7 +21,8 @@ use std::hash::Hasher;
 
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
-use crate::codec::assert::ensure_preamble_longs_in_range;
+use crate::codec::assert::ensure_consumed;
+use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -353,7 +354,24 @@ impl BloomFilter {
     /// malformed, truncated, or exceeds supported limits.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         let mut cursor = SketchSlice::new(bytes);
+        let sketch = Self::deserialize_inner(&mut cursor, true)?;
+        ensure_consumed(&cursor, "Bloom filter")?;
+        Ok(sketch)
+    }
 
+    /// Deserializes one filter from `input`, advancing past it on success.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `input` unchanged if decoding fails.
+    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
+        let mut cursor = *input;
+        let sketch = Self::deserialize_inner(&mut cursor, false)?;
+        *input = cursor;
+        Ok(sketch)
+    }
+
+    fn deserialize_inner(cursor: &mut SketchSlice<'_>, require_eof: bool) -> Result<Self, Error> {
         let preamble_longs = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_longs"))?;
@@ -365,12 +383,14 @@ impl BloomFilter {
 
         Family::BLOOMFILTER.validate_id(family_id)?;
         ensure_serial_version_is(SERIAL_VERSION, serial_version)?;
-        ensure_preamble_longs_in_range(
-            Family::BLOOMFILTER.min_pre_longs..=Family::BLOOMFILTER.max_pre_longs,
-            preamble_longs,
-        )?;
-
         let is_empty = (flags & EMPTY_FLAG_MASK) != 0;
+        let expected_preamble_longs = if is_empty {
+            Family::BLOOMFILTER.min_pre_longs
+        } else {
+            Family::BLOOMFILTER.max_pre_longs
+        };
+        ensure_preamble_longs_in(&[expected_preamble_longs], preamble_longs)?;
+
         let num_hashes = cursor
             .read_u16_le()
             .map_err(insufficient_data("num_hashes"))?;
@@ -383,7 +403,7 @@ impl BloomFilter {
             .read_u16_le()
             .map_err(insufficient_data("unused_header"))?;
         let seed = cursor.read_u64_le().map_err(insufficient_data("seed"))?;
-        let bits = BitArray::deserialize(cursor, is_empty)?;
+        let bits = BitArray::deserialize(cursor, is_empty, require_eof)?;
 
         Ok(Self {
             seed,
@@ -463,7 +483,11 @@ impl BitArray {
         Ok(Self::from_words(0, words))
     }
 
-    fn deserialize(mut cursor: SketchSlice<'_>, is_empty: bool) -> Result<Self, Error> {
+    fn deserialize(
+        cursor: &mut SketchSlice<'_>,
+        is_empty: bool,
+        require_eof: bool,
+    ) -> Result<Self, Error> {
         let num_longs = cursor
             .read_i32_le()
             .map_err(insufficient_data("num_longs"))?;
@@ -477,7 +501,11 @@ impl BitArray {
         let num_words = num_longs as u64;
         let word_len = allocatable_len(num_words, ErrorKind::InvalidData)?;
 
-        if !is_empty {
+        if is_empty {
+            if require_eof {
+                ensure_consumed(cursor, "Bloom filter")?;
+            }
+        } else {
             let payload_bytes = num_words
                 .checked_add(1)
                 .and_then(|words| words.checked_mul(size_of::<u64>() as u64))

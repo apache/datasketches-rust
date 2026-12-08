@@ -128,7 +128,7 @@ impl Array6 {
     }
 
     pub fn deserialize_registers(
-        mut cursor: SketchSlice,
+        cursor: &mut SketchSlice<'_>,
         lg_config_k: u8,
         ooo: bool,
     ) -> Result<Self, Error> {

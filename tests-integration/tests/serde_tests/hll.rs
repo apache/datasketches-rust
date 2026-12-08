@@ -31,6 +31,7 @@ use googletest::prelude::le;
 use googletest::prelude::lt;
 use googletest::prelude::near;
 
+use crate::assert_deserialize_from_frames;
 use crate::serialization_test_data;
 
 fn canonical_hll_bytes(sketch: &HllSketch) -> Vec<u8> {
@@ -281,7 +282,7 @@ fn union_serialization_hll4_handles_shifted_cur_min_and_multi_aux() {
 fn test_sketch_file(path: PathBuf, expected_cardinality: usize, expected_lg_k: u8) {
     let expected = expected_cardinality as f64;
 
-    let bytes = fs::read(&path).unwrap();
+    let mut bytes = fs::read(&path).unwrap();
     let sketch1 = HllSketch::deserialize(&bytes).unwrap();
     let estimate1 = sketch1.estimate();
 
@@ -348,6 +349,11 @@ fn test_sketch_file(path: PathBuf, expected_cardinality: usize, expected_lg_k: u
         estimate2,
         "Estimates differ after round-trip for {}",
         path.display()
+    );
+    bytes.push(0);
+    assert_eq!(
+        HllSketch::deserialize(&bytes).unwrap_err().kind(),
+        ErrorKind::InvalidData,
     );
 }
 
@@ -436,6 +442,12 @@ fn hll4_updatable_aux_table_matches_compact_image() {
     let aux_count = u32::from_le_bytes(compact[36..40].try_into().unwrap()) as usize;
     let aux_start = 40 + (1usize << lg_k) / 2;
     assert!(aux_count > 0);
+
+    let mut invalid = compact.clone();
+    invalid[4] = 0;
+    invalid[5] &= !8;
+    let err = HllSketch::deserialize(&invalid).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
 
     let mut aux_table = vec![0_u32; 1usize << lg_arr];
     let table_mask = aux_table.len() as u32 - 1;
@@ -581,7 +593,7 @@ fn test_java_hll_union_compatibility() {
 
         let upd_name = format!("{type_name}_unionupd_java.sk");
         let upd_path = serialization_test_data("java_generated_files", &upd_name);
-        let upd_bytes = fs::read(&upd_path).unwrap();
+        let mut upd_bytes = fs::read(&upd_path).unwrap();
         assert_eq!(upd_bytes[5] & 0x08, 0, "{upd_name}");
 
         let upd_sketch = HllSketch::deserialize(&upd_bytes).unwrap();
@@ -600,6 +612,35 @@ fn test_java_hll_union_compatibility() {
             "{upd_name}"
         );
         test_sketch_file(upd_path, 6000, 12);
+
+        if expected_type == HllType::Hll4 {
+            // The empty auxiliary table still occupies reserved slots in this image.
+            assert_eq!(
+                HllSketch::deserialize(&upd_bytes[..upd_bytes.len() - 1])
+                    .unwrap_err()
+                    .kind(),
+                ErrorKind::InvalidData
+            );
+
+            let lg_k = upd_bytes[3];
+            let aux_start = 40 + (1usize << lg_k) / 2;
+            assert_eq!(&upd_bytes[36..40], &0_u32.to_le_bytes());
+
+            upd_bytes[aux_start] = 1;
+            let err = HllSketch::deserialize(&upd_bytes).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::InvalidData);
+
+            upd_bytes[aux_start] = 0;
+            upd_bytes[4] = lg_k + 1;
+            upd_bytes.resize(aux_start + (1usize << upd_bytes[4]) * size_of::<u32>(), 0);
+            let enlarged = HllSketch::deserialize(&upd_bytes).unwrap();
+            assert_hll_sketches_eq(&enlarged, &compact_sketch, &upd_name);
+
+            upd_bytes[4] = lg_k + 2;
+            upd_bytes.resize(aux_start + (1usize << upd_bytes[4]) * size_of::<u32>(), 0);
+            let err = HllSketch::deserialize(&upd_bytes).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::InvalidData);
+        }
     }
 }
 
@@ -798,4 +839,41 @@ fn updatable_set_preserves_probe_positions_after_duplicate_updates() {
         restored.update(value);
     }
     assert_eq!(restored.serialize(), compact);
+}
+
+#[test]
+fn updatable_empty_list_requires_eight_empty_slots() {
+    let mut bytes = HllSketch::new(12, HllType::Hll4).unwrap().serialize();
+    bytes[5] &= !8; // clear the compact flag
+    bytes.resize(40, 0);
+    assert!(HllSketch::deserialize(&bytes).unwrap().is_empty());
+    let mut occupied = bytes.clone();
+    occupied[36] = 1;
+    bytes.push(0);
+    for invalid in [&occupied[..], &bytes[..39], &bytes] {
+        assert_eq!(
+            HllSketch::deserialize(invalid).unwrap_err().kind(),
+            ErrorKind::InvalidData
+        );
+    }
+}
+
+#[test]
+fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+    let mut first = HllSketch::new(8, HllType::Hll4).unwrap().serialize();
+    first[5] &= !8; // Updatable list images store all eight coupon slots.
+    first.resize(40, 0);
+    let mut sketch = HllSketch::new(8, HllType::Hll6).unwrap();
+    for i in 0..500 {
+        sketch.update(i);
+    }
+    let second = sketch.serialize();
+    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+        &first,
+        &second,
+        HllSketch::deserialize_from,
+        HllSketch::deserialize_from,
+    );
+    assert!(decoded_first.is_empty());
+    assert_eq!(decoded_second.estimate(), sketch.estimate());
 }

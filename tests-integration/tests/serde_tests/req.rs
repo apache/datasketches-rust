@@ -28,6 +28,7 @@ use googletest::prelude::anything;
 use googletest::prelude::err;
 use googletest::prelude::ok;
 
+use crate::assert_deserialize_from_frames;
 use crate::serialization_test_data;
 
 type ReqF32 = ReqFloat<f32>;
@@ -729,4 +730,20 @@ fn rust_compatibility() {
             m,
         );
     }
+}
+
+#[test]
+fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+    let mut sketch = ReqSketch::<i64>::default();
+    let empty = sketch.serialize();
+    sketch.update(42);
+    let populated = sketch.serialize();
+    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+        &empty,
+        &populated,
+        ReqSketch::<i64>::deserialize_from,
+        ReqSketch::<i64>::deserialize_from,
+    );
+    assert!(decoded_first.is_empty());
+    assert_eq!(decoded_second.total_weight(), 1);
 }

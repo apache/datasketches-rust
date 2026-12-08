@@ -27,6 +27,7 @@ use googletest::assert_that;
 use googletest::prelude::contains_substring;
 use tests_integration::ZERO_HASH_SEED;
 
+use crate::assert_deserialize_from_frames;
 use crate::serialization_test_data;
 
 fn sketch_snapshot<T: CountMinValue>(sketch: &CountMinSketch<T>) -> (u8, u32, u64, T, Vec<u8>) {
@@ -287,7 +288,7 @@ fn assert_v1_snapshot(
     expected_total_weight: u64,
 ) {
     let path = serialization_test_data(dir, filename);
-    let bytes = fs::read(&path).unwrap();
+    let mut bytes = fs::read(&path).unwrap();
 
     let sketch = CountMinSketch::<u64>::deserialize_with_seed(&bytes, seed).unwrap();
 
@@ -299,6 +300,13 @@ fn assert_v1_snapshot(
 
     let roundtrip = sketch.serialize();
     assert_eq!(roundtrip, bytes, "round-trip bytes differ for {filename}");
+    bytes.push(0);
+    assert_eq!(
+        CountMinSketch::<u64>::deserialize_with_seed(&bytes, seed)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData,
+    );
 }
 
 #[test]
@@ -497,4 +505,20 @@ fn test_truncated_non_empty_payload_is_rejected_before_table_allocation() {
 
     let error = CountMinSketch::<i64>::deserialize(&bytes).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidData);
+}
+
+#[test]
+fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+    let first = CountMinSketch::<u64>::new(3, 32).unwrap().serialize();
+    let mut sketch = CountMinSketch::<u64>::with_seed(3, 32, 123).unwrap();
+    sketch.update(7);
+    let second = sketch.serialize();
+    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+        &first,
+        &second,
+        CountMinSketch::<u64>::deserialize_from,
+        |cursor| CountMinSketch::<u64>::deserialize_from_with_seed(cursor, 123),
+    );
+    assert_eq!(decoded_first.total_weight(), 0);
+    assert_eq!(decoded_second.total_weight(), 1);
 }

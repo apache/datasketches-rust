@@ -82,7 +82,7 @@ impl HashSet {
     }
 
     pub fn deserialize(
-        mut cursor: SketchSlice,
+        cursor: &mut SketchSlice<'_>,
         lg_arr: usize,
         compact: bool,
     ) -> Result<Self, Error> {

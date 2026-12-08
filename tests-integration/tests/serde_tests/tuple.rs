@@ -40,12 +40,13 @@ use googletest::prelude::eq;
 use googletest::prelude::near;
 use tests_integration::ZERO_HASH_SEED;
 
+use crate::assert_deserialize_from_frames;
 use crate::serialization_test_data;
 
 fn test_sketch_file(path: PathBuf, expected_cardinality: usize) {
     let expected = expected_cardinality as f64;
 
-    let bytes = fs::read(&path).unwrap();
+    let mut bytes = fs::read(&path).unwrap();
     let sketch1 = CompactTupleSketch::<i32>::deserialize(&bytes)
         .unwrap_or_else(|err| panic!("Deserialization failed for {}: {}", path.display(), err));
 
@@ -84,6 +85,13 @@ fn test_sketch_file(path: PathBuf, expected_cardinality: usize) {
         estimate2,
         "Estimates differ after round-trip for {}",
         path.display()
+    );
+    bytes.push(0);
+    assert_eq!(
+        CompactTupleSketch::<i32>::deserialize(&bytes)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData,
     );
 }
 
@@ -431,4 +439,33 @@ fn union_serialization_with_heap_backed_summaries_supports_later_merges() {
             assert_eq!(from_bytes.serialize(true), from_sketch.serialize(true));
         }
     }
+}
+
+#[test]
+fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+    let first = TupleSketchBuilder::new(TagsPolicy)
+        .build()
+        .unwrap()
+        .compact(true)
+        .serialize();
+    let mut sketch = TupleSketchBuilder::new(TagsPolicy)
+        .seed(123)
+        .build()
+        .unwrap();
+    sketch.update(7, "variable length");
+    sketch.update(8, "another entry");
+    let mut second = sketch.compact(true).serialize();
+    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+        &first,
+        &second,
+        CompactTupleSketch::<Tags>::deserialize_from,
+        |cursor| CompactTupleSketch::<Tags>::deserialize_from_with_seed(cursor, 123),
+    );
+    assert!(decoded_first.is_empty());
+    assert_eq!(decoded_second.serialize(), second);
+
+    second[5] |= 1 << 2;
+    let mut cursor = SketchSlice::new(&second);
+    let err = CompactTupleSketch::<Tags>::deserialize_from_with_seed(&mut cursor, 123).unwrap_err();
+    assert_eq!((err.kind(), cursor.position()), (ErrorKind::InvalidData, 0));
 }

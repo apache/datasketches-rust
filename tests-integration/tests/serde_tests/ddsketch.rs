@@ -23,6 +23,7 @@ use datasketches::ddsketch::MappingKind;
 use datasketches::ddsketch::StoreKind;
 use datasketches::error::ErrorKind;
 
+use crate::assert_deserialize_from_frames;
 use crate::serialization_test_data;
 
 const N_STD: [u64; 8] = [0, 1, 10, 100, 1_000, 10_000, 100_000, 1_000_000];
@@ -1544,4 +1545,20 @@ fn encode_test_varint(out: &mut Vec<u8>, v: i64) {
         u >>= 7;
     }
     out.push(u as u8);
+}
+
+#[test]
+fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+    let mut sketch = DdSketch::<u64>::default();
+    let empty = sketch.serialize();
+    sketch.update(3.5);
+    let populated = sketch.serialize();
+    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+        &empty,
+        &populated,
+        DdSketch::<u64>::deserialize_from,
+        DdSketch::<u64>::deserialize_from,
+    );
+    assert!(decoded_first.is_empty());
+    assert_eq!(decoded_second.total_weight(), 1);
 }

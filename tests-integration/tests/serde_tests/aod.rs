@@ -26,12 +26,13 @@ use datasketches::error::ErrorKind;
 use tests_integration::MAX_THETA;
 use tests_integration::ZERO_HASH_SEED;
 
+use crate::assert_deserialize_from_frames;
 use crate::serialization_test_data;
 
 const N_STD: [u64; 8] = [0, 1, 10, 100, 1_000, 10_000, 100_000, 1_000_000];
 
 fn test_sketch_file(path: PathBuf, expected_cardinality: u64, num_values: u8) {
-    let bytes = fs::read(&path).unwrap();
+    let mut bytes = fs::read(&path).unwrap();
     let sketch = CompactArrayOfDoublesSketch::deserialize(&bytes)
         .unwrap_or_else(|err| panic!("deserialization failed for {}: {err}", path.display()));
 
@@ -62,6 +63,13 @@ fn test_sketch_file(path: PathBuf, expected_cardinality: u64, num_values: u8) {
         assert_eq!(actual.hash(), expected.hash());
         assert_eq!(actual.values(), expected.values());
     }
+    bytes.push(0);
+    assert_eq!(
+        CompactArrayOfDoublesSketch::deserialize(&bytes)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData,
+    );
 }
 
 #[test]
@@ -500,4 +508,28 @@ fn compact_round_trip_preserves_values() {
         actual.sort_unstable_by_key(|entry| entry.0);
         assert_eq!(actual, expected);
     }
+}
+
+#[test]
+fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+    let first = ArrayOfDoublesSketchBuilder::default()
+        .build()
+        .unwrap()
+        .compact(true)
+        .serialize();
+    let mut sketch = ArrayOfDoublesSketchBuilder::default()
+        .seed(123)
+        .num_values(2)
+        .build()
+        .unwrap();
+    sketch.update(7, [1., 2.]).unwrap();
+    let second = sketch.compact(true).serialize();
+    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+        &first,
+        &second,
+        CompactArrayOfDoublesSketch::deserialize_from,
+        |cursor| CompactArrayOfDoublesSketch::deserialize_from_with_seed(cursor, 123),
+    );
+    assert!(decoded_first.is_empty());
+    assert_eq!(decoded_second.serialize(), second);
 }

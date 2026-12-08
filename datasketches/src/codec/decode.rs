@@ -19,16 +19,20 @@ use std::io;
 use std::io::Read;
 
 /// A wrapper around a byte slice that provides methods for reading various types of data from it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub struct SketchSlice<'a> {
     slice: &'a [u8],
+    initial_len: usize,
 }
 
-impl SketchSlice<'_> {
+impl<'a> SketchSlice<'a> {
     /// Creates a new `SketchSlice` from the given byte slice.
     #[inline]
-    pub fn new(slice: &[u8]) -> SketchSlice<'_> {
-        SketchSlice { slice }
+    pub fn new(slice: &'a [u8]) -> Self {
+        Self {
+            slice,
+            initial_len: slice.len(),
+        }
     }
 
     /// Advances the position of the slice by `n` bytes.
@@ -46,8 +50,20 @@ impl SketchSlice<'_> {
     /// Useful for handing the remaining bytes to a variable-length decoder that reports how many
     /// bytes it consumed; pair it with [`advance`](Self::advance).
     #[inline]
-    pub fn remaining(&self) -> &[u8] {
+    pub fn remaining(&self) -> &'a [u8] {
         self.slice
+    }
+
+    /// Returns the number of bytes consumed since construction.
+    #[inline]
+    pub fn position(&self) -> usize {
+        self.initial_len - self.slice.len()
+    }
+
+    /// Returns whether all bytes have been consumed.
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.slice.is_empty()
     }
 
     /// Reads exactly `buf.len()` bytes from the slice into `buf`.
@@ -198,5 +214,45 @@ impl SketchSlice<'_> {
         let mut buf = [0u8; 8];
         self.read_exact(&mut buf)?;
         Ok(f64::from_be_bytes(buf))
+    }
+}
+
+impl<'a> From<&'a [u8]> for SketchSlice<'a> {
+    fn from(slice: &'a [u8]) -> Self {
+        Self::new(slice)
+    }
+}
+
+impl Read for SketchSlice<'_> {
+    #[inline]
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.slice.read(buf)
+    }
+
+    #[inline]
+    fn read_exact(&mut self, buf: &mut [u8]) -> io::Result<()> {
+        self.slice.read_exact(buf)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_and_restores_a_saved_position() {
+        let mut cursor = SketchSlice::from(&b"abc"[..]);
+        let mut buf = [0; 2];
+        Read::read_exact(&mut cursor, &mut buf).unwrap();
+        assert_eq!(&buf, b"ab");
+        let saved = cursor;
+        let remaining = cursor.remaining();
+        assert_eq!(cursor.read(&mut buf).unwrap(), 1);
+        assert_eq!(buf[0], b'c');
+        assert!(cursor.is_empty());
+        cursor = saved;
+        assert_eq!(cursor.position(), 2);
+        assert_eq!(cursor.remaining(), remaining);
+        assert_eq!(remaining, b"c");
     }
 }

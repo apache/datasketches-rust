@@ -23,6 +23,7 @@ use crate::error::Error;
 use crate::hll::Coupon;
 use crate::hll::HllType;
 use crate::hll::aux_map::AuxMap;
+use crate::hll::aux_map::lg_aux_arr_ints;
 use crate::hll::estimator::EstimateState;
 use crate::hll::estimator::Estimator;
 use crate::hll::serialization::COUPON_SIZE_BYTES;
@@ -282,7 +283,7 @@ impl Array4 {
     }
 
     pub fn deserialize(
-        mut cursor: SketchSlice,
+        cursor: &mut SketchSlice<'_>,
         cur_min: u8,
         lg_config_k: u8,
         aux_format: AuxFormat,
@@ -311,14 +312,15 @@ impl Array4 {
         let (aux_slots, compact) = match aux_format {
             AuxFormat::Compact => (aux_count as usize, true),
             AuxFormat::Updatable { lg_arr } => {
-                let slots = if aux_count == 0 {
-                    0
+                let min_lg_arr = lg_aux_arr_ints(lg_config_k);
+                let lg_arr = if lg_arr == 0 && aux_count == 0 {
+                    min_lg_arr
+                } else if (min_lg_arr..=lg_config_k + 1).contains(&lg_arr) {
+                    lg_arr
                 } else {
-                    1usize
-                        .checked_shl(u32::from(lg_arr))
-                        .ok_or_else(|| Error::deserial(format!("invalid HLL4 lg_arr: {lg_arr}")))?
+                    return Err(Error::deserial(format!("invalid HLL4 lg_arr: {lg_arr}")));
                 };
-                (slots, false)
+                (1usize << lg_arr, false)
             }
         };
         let required_bytes = aux_slots
@@ -367,6 +369,14 @@ impl Array4 {
                 )));
             }
             aux_map = Some(aux);
+        } else if aux_slots > 0 {
+            let aux_bytes = aux_slots * COUPON_SIZE_BYTES;
+            if cursor.remaining()[..aux_bytes].iter().any(|&b| b != 0) {
+                return Err(Error::deserial(
+                    "HLL4 empty auxiliary table contains a nonzero slot",
+                ));
+            }
+            cursor.advance(aux_bytes);
         }
 
         let estimator = Estimator::from_serialized(hip_accum, kxq0, kxq1, ooo);

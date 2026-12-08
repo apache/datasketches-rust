@@ -127,9 +127,11 @@ fn compact_header(
     bytes
 }
 
-pub fn deserialize_compact(bytes: &[u8], seed: u64) -> Result<CompactArrayOfDoublesSketch, Error> {
+pub fn deserialize_compact(
+    cursor: &mut SketchSlice<'_>,
+    seed: u64,
+) -> Result<CompactArrayOfDoublesSketch, Error> {
     let expected_seed_hash = compute_seed_hash(seed, ErrorKind::InvalidData)?;
-    let mut cursor = SketchSlice::new(bytes);
     let preamble_longs = cursor
         .read_u8()
         .map_err(insufficient_data("preamble_longs"))?;

@@ -21,6 +21,7 @@ use std::num::NonZeroU64;
 
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
+use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -459,7 +460,22 @@ impl TDigestMut {
     /// assert_eq!(decoded.max_value(), Some(2.0));
     /// ```
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        Self::deserialize_impl(bytes, false)
+        let mut cursor = SketchSlice::new(bytes);
+        let sketch = Self::deserialize_from(&mut cursor)?;
+        ensure_consumed(&cursor, "TDigest")?;
+        Ok(sketch)
+    }
+
+    /// Deserializes one t-digest from `input`, advancing past it on success.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `input` unchanged if decoding fails.
+    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
+        let mut cursor = *input;
+        let sketch = Self::deserialize_impl(&mut cursor, false)?;
+        *input = cursor;
+        Ok(sketch)
     }
 
     /// Deserializes a mutable t-digest from the compact single-precision DataSketches format.
@@ -473,7 +489,22 @@ impl TDigestMut {
     /// Returns `InvalidData` if the image is truncated, has an unsupported format, or contains
     /// invalid extrema, centroids, or weights.
     pub fn deserialize_f32(bytes: &[u8]) -> Result<Self, Error> {
-        Self::deserialize_impl(bytes, true)
+        let mut cursor = SketchSlice::new(bytes);
+        let sketch = Self::deserialize_f32_from(&mut cursor)?;
+        ensure_consumed(&cursor, "TDigest")?;
+        Ok(sketch)
+    }
+
+    /// Deserializes one single-precision t-digest from `input`, advancing past it on success.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `input` unchanged if decoding fails.
+    pub fn deserialize_f32_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
+        let mut cursor = *input;
+        let sketch = Self::deserialize_impl(&mut cursor, true)?;
+        *input = cursor;
+        Ok(sketch)
     }
 
     /// Returns an estimate of the sketch's memory usage in bytes.
@@ -720,6 +751,15 @@ impl TDigest {
         Ok(TDigestMut::deserialize(bytes)?.freeze())
     }
 
+    /// Deserializes one t-digest from `input`, advancing past it on success.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `input` unchanged if decoding fails.
+    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
+        TDigestMut::deserialize_from(input).map(TDigestMut::freeze)
+    }
+
     /// Deserializes an immutable t-digest from the compact single-precision DataSketches format.
     ///
     /// Accepts data serialized by `tdigest<float>` in DataSketches C++; see
@@ -730,6 +770,15 @@ impl TDigest {
     /// Returns `InvalidData` under the same conditions as [`TDigestMut::deserialize_f32`].
     pub fn deserialize_f32(bytes: &[u8]) -> Result<Self, Error> {
         Ok(TDigestMut::deserialize_f32(bytes)?.freeze())
+    }
+
+    /// Deserializes one single-precision t-digest from `input`, advancing past it on success.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `input` unchanged if decoding fails.
+    pub fn deserialize_f32_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
+        TDigestMut::deserialize_f32_from(input).map(TDigestMut::freeze)
     }
 
     /// Returns an approximation to the Cumulative Distribution Function (CDF), which is the
@@ -1975,9 +2024,7 @@ fn serialize_compressed(
 }
 
 impl TDigestMut {
-    fn deserialize_impl(bytes: &[u8], is_f32: bool) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
-
+    fn deserialize_impl(cursor: &mut SketchSlice<'_>, is_f32: bool) -> Result<Self, Error> {
         let preamble_longs = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_longs"))?;
@@ -1987,7 +2034,7 @@ impl TDigestMut {
         let family_id = cursor.read_u8().map_err(insufficient_data("family_id"))?;
         if let Err(err) = Family::TDIGEST.validate_id(family_id) {
             return if preamble_longs == 0 && serial_version == 0 && family_id == 0 {
-                Self::deserialize_compat(bytes)
+                Self::deserialize_compat(cursor)
             } else {
                 Err(err)
             };
@@ -2150,6 +2197,7 @@ impl TDigestMut {
                 "malformed data: buffered values must be finite and within extrema",
             ));
         }
+        cursor.advance(required_payload_bytes);
         Ok(TDigestMut::from_parts(
             k,
             reverse_merge,
@@ -2162,14 +2210,13 @@ impl TDigestMut {
 
     // compatibility with the format of the reference implementation
     // default byte order of ByteBuffer is used there, which is big endian
-    fn deserialize_compat(bytes: &[u8]) -> Result<Self, Error> {
+    fn deserialize_compat(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
         fn make_error(tag: &'static str) -> impl FnOnce(std::io::Error) -> Error {
             move |_| Error::insufficient_data_of("compat format", tag)
         }
 
-        let mut cursor = SketchSlice::new(bytes);
-
-        let ty = cursor.read_u32_be().map_err(make_error("type"))?;
+        // The shared header reader consumed the three leading zero bytes of the format tag.
+        let ty = u32::from(cursor.read_u8().map_err(make_error("type"))?);
         match ty {
             COMPAT_DOUBLE => {
                 fn make_error(tag: &'static str) -> impl FnOnce(std::io::Error) -> Error {
@@ -2190,6 +2237,22 @@ impl TDigestMut {
                 if num_centroids == 0 {
                     return Err(Error::deserial(
                         "malformed data: compat double TDigest must contain a centroid",
+                    ));
+                }
+                let required_bytes =
+                    num_centroids
+                        .checked_mul(2 * size_of::<f64>())
+                        .ok_or_else(|| {
+                            Error::insufficient_data_of(
+                                "compat centroids",
+                                "payload length overflows usize",
+                            )
+                        })?;
+                let available_bytes = cursor.remaining().len();
+                if available_bytes < required_bytes {
+                    return Err(Error::insufficient_data_of(
+                        "compat centroids",
+                        format_args!("expected {required_bytes} bytes, got {available_bytes}"),
                     ));
                 }
                 let mut total_weight = 0u64;
@@ -2245,6 +2308,22 @@ impl TDigestMut {
                 if num_centroids == 0 {
                     return Err(Error::deserial(
                         "malformed data: compat float TDigest must contain a centroid",
+                    ));
+                }
+                let required_bytes =
+                    num_centroids
+                        .checked_mul(2 * size_of::<f32>())
+                        .ok_or_else(|| {
+                            Error::insufficient_data_of(
+                                "compat centroids",
+                                "payload length overflows usize",
+                            )
+                        })?;
+                let available_bytes = cursor.remaining().len();
+                if available_bytes < required_bytes {
+                    return Err(Error::insufficient_data_of(
+                        "compat centroids",
+                        format_args!("expected {required_bytes} bytes, got {available_bytes}"),
                     ));
                 }
                 let mut total_weight = 0u64;
