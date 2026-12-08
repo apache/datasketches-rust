@@ -20,10 +20,6 @@ use std::hash::Hash;
 
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
-use crate::codec::assert::ensure_preamble_longs_in;
-use crate::codec::assert::ensure_serial_version_is;
-use crate::codec::assert::insufficient_data;
-use crate::codec::family::Family;
 use crate::common::NumStdDev;
 use crate::common::inv_pow2::inv_pow2;
 use crate::cpc::DEFAULT_LG_K;
@@ -43,12 +39,7 @@ use crate::cpc::estimator::lower_bound;
 use crate::cpc::estimator::upper_bound;
 use crate::cpc::kxp_byte_lookup::KXP_BYTE_TABLE;
 use crate::cpc::pair_table::PairTable;
-use crate::cpc::serialization::FLAG_COMPRESSED;
-use crate::cpc::serialization::FLAG_HAS_HIP;
-use crate::cpc::serialization::FLAG_HAS_TABLE;
-use crate::cpc::serialization::FLAG_HAS_WINDOW;
-use crate::cpc::serialization::SERIAL_VERSION;
-use crate::cpc::serialization::make_preamble_ints;
+use crate::cpc::serialization::CompressedPreamble;
 use crate::cpc::serialization::serialize_compressed;
 use crate::error::Error;
 use crate::error::ErrorKind;
@@ -633,99 +624,27 @@ impl CpcSketch {
     }
 
     fn deserialize_inner(cursor: &mut SketchSlice<'_>, seed: u64) -> Result<Self, Error> {
-        let preamble_ints = cursor
-            .read_u8()
-            .map_err(insufficient_data("preamble_ints"))?;
-        let serial_version = cursor
-            .read_u8()
-            .map_err(insufficient_data("serial_version"))?;
-        let family_id = cursor.read_u8().map_err(insufficient_data("family_id"))?;
-        Family::CPC.validate_id(family_id)?;
-        ensure_serial_version_is(SERIAL_VERSION, serial_version)?;
-
-        let lg_k = cursor.read_u8().map_err(insufficient_data("lg_k"))?;
-        let first_interesting_column = cursor
-            .read_u8()
-            .map_err(insufficient_data("first_interesting_column"))?;
-
-        let flags = cursor.read_u8().map_err(insufficient_data("flags"))?;
-        let seed_hash = cursor
-            .read_u16_le()
-            .map_err(insufficient_data("seed_hash"))?;
-        let is_compressed = flags & (1 << FLAG_COMPRESSED) != 0;
-        if !is_compressed {
-            return Err(Error::deserial("only compressed sketches are supported"));
-        }
-        let has_hip = flags & (1 << FLAG_HAS_HIP) != 0;
-        let has_table = flags & (1 << FLAG_HAS_TABLE) != 0;
-        let has_window = flags & (1 << FLAG_HAS_WINDOW) != 0;
-
-        let mut num_coupons = 0;
-        let mut table_num_entries = 0;
-        let mut table_data_words = 0;
-        let mut window_data_words = 0;
-        let mut kxp = 0.0;
-        let mut hip_est_accum = 0.0;
-
-        if has_table || has_window {
-            num_coupons = cursor
-                .read_u32_le()
-                .map_err(insufficient_data("num_coupons"))?;
-            if has_table && has_window {
-                table_num_entries = cursor
-                    .read_u32_le()
-                    .map_err(insufficient_data("table_num_entries"))?;
-                if has_hip {
-                    kxp = cursor.read_f64_le().map_err(insufficient_data("kxp"))?;
-                    hip_est_accum = cursor
-                        .read_f64_le()
-                        .map_err(insufficient_data("hip_est_accum"))?;
-                }
-            }
-            if has_table {
-                table_data_words = cursor
-                    .read_u32_le()
-                    .map_err(insufficient_data("table_data_words"))?
-                    as usize;
-            }
-            if has_window {
-                window_data_words = cursor
-                    .read_u32_le()
-                    .map_err(insufficient_data("window_data_words"))?
-                    as usize;
-            }
-            if has_hip && !(has_table && has_window) {
-                kxp = cursor.read_f64_le().map_err(insufficient_data("kxp"))?;
-                hip_est_accum = cursor
-                    .read_f64_le()
-                    .map_err(insufficient_data("hip_est_accum"))?;
-            }
-            if !has_window {
-                table_num_entries = num_coupons;
-            }
-        }
-
-        let expected_preamble_ints =
-            make_preamble_ints(num_coupons, has_hip, has_table, has_window);
-        ensure_preamble_longs_in(&[expected_preamble_ints], preamble_ints)?;
+        let preamble = CompressedPreamble::read(cursor)?;
         check_seed_hash(
             compute_seed_hash(seed, ErrorKind::InvalidData)?,
-            seed_hash,
+            preamble.seed_hash,
             "deserialized CpcSketch",
             ErrorKind::InvalidData,
         )?;
-        if !(MIN_LG_K..=MAX_LG_K).contains(&lg_k) {
-            return Err(Error::deserial(format!("lg_k out of range; got {}", lg_k)));
-        }
-        if !has_hip || !(has_table || has_window) {
-            kxp = (1u64 << lg_k) as f64;
-        }
-        if first_interesting_column > 63 {
-            return Err(Error::deserial(format!(
-                "first_interesting_column out of range; got {}",
-                first_interesting_column
-            )));
-        }
+        // Empty unmerged sketches and merged sketches omit HIP values from the wire;
+        // match `CpcSketch::with_seed` by starting `kxp` at 2^lg_k and `hip_est_accum` at 0.0.
+        let (kxp, hip_est_accum) = match preamble.hip {
+            Some(hip) => (hip.kxp, hip.est_accum),
+            None => ((1u64 << preamble.lg_k) as f64, 0.0),
+        };
+        let CompressedPreamble {
+            lg_k,
+            num_coupons,
+            table_num_entries,
+            table_data_words,
+            window_data_words,
+            ..
+        } = preamble;
 
         // The coupon space of a sketch has `k * 64` cells (`k` rows of 64 columns each), so a
         // valid sketch can never report more coupons than that. Rejecting larger values keeps the
@@ -742,18 +661,18 @@ impl CpcSketch {
         // flavor is fully determined by `lg_k` and `num_coupons`, so the flags must agree with it.
         let flavor = determine_flavor(lg_k, num_coupons);
         let window_expected = matches!(flavor, Flavor::Pinned | Flavor::Sliding);
-        if has_window != window_expected {
+        if preamble.has_window != window_expected {
             return Err(Error::deserial(format!(
                 "sliding-window flag ({}) is inconsistent with the {:?} flavor",
-                has_window, flavor
+                preamble.has_window, flavor
             )));
         }
-        if matches!(flavor, Flavor::Empty) && has_table {
+        if matches!(flavor, Flavor::Empty) && preamble.has_table {
             return Err(Error::deserial(
                 "table flag must be unset for the Empty flavor",
             ));
         }
-        if matches!(flavor, Flavor::Sparse | Flavor::Hybrid) && !has_table {
+        if matches!(flavor, Flavor::Sparse | Flavor::Hybrid) && !preamble.has_table {
             return Err(Error::deserial(format!(
                 "table flag is unset but required for the {:?} flavor",
                 flavor
@@ -778,7 +697,7 @@ impl CpcSketch {
             )));
         }
         let k = 1 << lg_k;
-        if has_window && window_data_words.saturating_mul(32) < k {
+        if preamble.has_window && window_data_words.saturating_mul(32) < k {
             return Err(Error::deserial(format!(
                 "window data ({} words) is too short for lg_k = {lg_k}",
                 window_data_words
@@ -802,6 +721,7 @@ impl CpcSketch {
             ));
         }
         let payload = &cursor.remaining()[..payload_bytes];
+        // The payload stores the window before the table, reversing the preamble length order.
         let (window_data, table_data) = payload.split_at(window_data_bytes);
         let (table, window) = match flavor {
             Flavor::Empty => (PairTable::new(2, lg_k + 6), vec![]),
@@ -882,13 +802,14 @@ impl CpcSketch {
         Ok(CpcSketch {
             lg_k,
             seed,
-            seed_hash,
-            first_interesting_column,
+            seed_hash: preamble.seed_hash,
+            first_interesting_column: preamble.first_interesting_column,
             num_coupons,
             surprising_value_table: Some(table),
             window_offset: determine_correct_offset(lg_k, num_coupons),
             sliding_window: window,
-            merge_flag: !has_hip,
+            // Empty unmerged sketches keep the HIP flag even though they omit the HIP values.
+            merge_flag: !preamble.has_hip,
             kxp,
             hip_est_accum,
         })

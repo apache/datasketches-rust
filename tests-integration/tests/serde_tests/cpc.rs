@@ -45,6 +45,7 @@ fn test_empty_sketch_updates_after_deserialize() {
             decoded.update(value);
         }
         assert_eq!(decoded.estimate(), fresh.estimate());
+        assert_eq!(decoded.serialize(), fresh.serialize());
     }
 }
 
