@@ -36,8 +36,16 @@ use crate::default_tuple_sketch_builder;
 
 #[test]
 fn builder_validates_configuration_at_build() {
-    let error = default_tuple_sketch_builder().lg_k(4).build().unwrap_err();
+    let error = default_tuple_sketch_builder().lg_k(3).build().unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+    assert_eq!(
+        default_tuple_sketch_builder()
+            .lg_k(4)
+            .build()
+            .unwrap()
+            .lg_k(),
+        4
+    );
 
     let error = default_tuple_sketch_builder()
         .sampling_probability(f32::INFINITY)
@@ -133,13 +141,13 @@ fn custom_update_policy_accepts_multiple_value_representations() {
 
 #[test]
 fn trim_and_reset_update_public_state() {
-    let mut sketch = default_tuple_sketch_builder().lg_k(5).build().unwrap();
+    let mut sketch = default_tuple_sketch_builder().lg_k(4).build().unwrap();
     for value in 0..1000 {
         sketch.update(value, 1u64);
     }
 
     sketch.trim();
-    assert_eq!(sketch.num_retained(), 32);
+    assert_eq!(sketch.num_retained(), 16);
     assert!(sketch.is_estimation_mode());
 
     sketch.reset();

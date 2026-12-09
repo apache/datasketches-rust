@@ -31,8 +31,12 @@ use tests_integration::ZERO_HASH_SEED;
 
 #[test]
 fn builder_validates_configuration_at_build() {
+    let error = ThetaUnionBuilder::default().lg_k(3).build().unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+
     let error = ThetaUnionBuilder::default().lg_k(27).build().unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+    ThetaUnionBuilder::default().lg_k(4).build().unwrap();
 
     let error = ThetaUnionBuilder::default()
         .sampling_probability(0.0)
@@ -458,6 +462,11 @@ fn test_trim_to_k() {
     let result = union.to_sketch(true);
 
     assert_eq!(result.num_retained(), 1024);
+
+    let mut small = ThetaUnionBuilder::default().lg_k(4).build().unwrap();
+    small.update(&hi_sketch).unwrap();
+    small.update(&lo_sketch).unwrap();
+    assert_eq!(small.to_sketch(true).num_retained(), 16);
 }
 
 #[test]
