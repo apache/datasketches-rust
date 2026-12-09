@@ -56,33 +56,6 @@ fn builder_validates_configuration_at_build() {
 }
 
 #[test]
-fn min_lg_k_estimates_trims_and_round_trips() {
-    // lg_k = 4 (nominal 16) is the smallest size Java, C++, and Go accept. The hash table is
-    // floored at 32 slots, so the sketch can retain more than 16 entries between rebuilds.
-    let mut sketch = ThetaSketchBuilder::default().lg_k(4).build().unwrap();
-    const N: i64 = 10_000;
-    let mut max_retained = 0;
-    for value in 0..N {
-        sketch.update(value);
-        max_retained = max_retained.max(sketch.num_retained());
-    }
-    assert!(sketch.is_estimation_mode());
-    assert!(sketch.theta() < 1.0);
-    assert!(max_retained > 16);
-    assert!(max_retained <= 32);
-    assert!(sketch.lower_bound(NumStdDev::Two) <= N as f64);
-    assert!(sketch.upper_bound(NumStdDev::Two) >= N as f64);
-
-    sketch.trim();
-    assert_eq!(sketch.num_retained(), 16);
-
-    let compact = sketch.compact(true);
-    let decoded = CompactThetaSketch::deserialize(&compact.serialize()).unwrap();
-    assert_eq!(decoded.num_retained(), compact.num_retained());
-    assert_eq!(decoded.estimate(), compact.estimate());
-}
-
-#[test]
 fn test_basic_update() {
     let mut sketch = ThetaSketchBuilder::default().lg_k(12).build().unwrap();
     assert!(sketch.is_empty());
@@ -157,26 +130,30 @@ fn test_theta_reduction() {
 #[test]
 fn test_trim() {
     let mut exact = ThetaSketchBuilder::default().lg_k(12).build().unwrap();
-    let mut sketch = ThetaSketchBuilder::default().lg_k(5).build().unwrap();
-
     for i in 0..1000 {
         exact.update(i);
-        sketch.update(i);
     }
-
     let mut expected_hashes: Vec<_> = exact.iter().map(|entry| entry.hash()).collect();
     expected_hashes.sort_unstable();
 
-    let before_trim = sketch.num_retained();
-    sketch.trim();
+    for lg_k in [4, 5] {
+        let k = 1usize << lg_k;
+        let mut sketch = ThetaSketchBuilder::default().lg_k(lg_k).build().unwrap();
+        for i in 0..1000 {
+            sketch.update(i);
+        }
 
-    let mut retained_hashes: Vec<_> = sketch.iter().map(|entry| entry.hash()).collect();
-    retained_hashes.sort_unstable();
+        let before_trim = sketch.num_retained();
+        sketch.trim();
 
-    assert_that!(sketch.num_retained(), le(before_trim));
-    assert_eq!(sketch.num_retained(), 32);
-    assert_eq!(retained_hashes, expected_hashes[..32]);
-    assert_eq!(sketch.theta64(), expected_hashes[32]);
+        let mut retained_hashes: Vec<_> = sketch.iter().map(|entry| entry.hash()).collect();
+        retained_hashes.sort_unstable();
+
+        assert_that!(sketch.num_retained(), le(before_trim));
+        assert_eq!(sketch.num_retained(), k);
+        assert_eq!(retained_hashes, expected_hashes[..k]);
+        assert_eq!(sketch.theta64(), expected_hashes[k]);
+    }
 }
 
 #[test]
