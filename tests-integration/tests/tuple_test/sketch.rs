@@ -141,13 +141,13 @@ fn custom_update_policy_accepts_multiple_value_representations() {
 
 #[test]
 fn trim_and_reset_update_public_state() {
-    let mut sketch = default_tuple_sketch_builder().lg_k(5).build().unwrap();
+    let mut sketch = default_tuple_sketch_builder().lg_k(4).build().unwrap();
     for value in 0..1000 {
         sketch.update(value, 1u64);
     }
 
     sketch.trim();
-    assert_eq!(sketch.num_retained(), 32);
+    assert_eq!(sketch.num_retained(), 16);
     assert!(sketch.is_estimation_mode());
 
     sketch.reset();

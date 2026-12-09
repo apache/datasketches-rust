@@ -26,11 +26,11 @@ pub const MAX_THETA: u64 = i64::MAX as u64;
 pub const MIN_LG_K: u8 = 4;
 /// Maximum log2 of K.
 pub const MAX_LG_K: u8 = 26;
-/// Minimum log2 of the internal hash table size.
+/// Minimum log2 of the starting hash table size for sketches and unions (32 slots).
 ///
-/// The table needs slots above the nominal size so a sketch can hold transient entries before a
-/// rebuild. Matches `ThetaUtil.MIN_LG_ARR_LONGS`.
+/// Matches `ThetaUtil.MIN_LG_ARR_LONGS` in datasketches-java.
 pub const MIN_LG_ARR: u8 = 5;
+const _: () = assert!(MIN_LG_ARR <= MIN_LG_K + 1);
 /// Default log2 of K.
 pub const DEFAULT_LG_K: u8 = 12;
 

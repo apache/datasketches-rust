@@ -105,7 +105,7 @@ fn invalid_first_update_leaves_the_sketch_empty() {
 #[test]
 fn trim_reset_and_bounds_follow_tuple_semantics() {
     let mut sketch = ArrayOfDoublesSketchBuilder::default()
-        .lg_k(5)
+        .lg_k(4)
         .build()
         .unwrap();
     for key in 0..1_000 {
@@ -116,7 +116,7 @@ fn trim_reset_and_bounds_follow_tuple_semantics() {
     assert!(sketch.lower_bound(NumStdDev::Three) <= sketch.estimate());
     assert!(sketch.upper_bound(NumStdDev::Three) >= sketch.estimate());
     sketch.trim();
-    assert_eq!(sketch.num_retained(), 32);
+    assert_eq!(sketch.num_retained(), 16);
 
     sketch.reset();
     assert!(sketch.is_empty());
