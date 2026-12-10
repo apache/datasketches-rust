@@ -60,7 +60,7 @@ fn round_trips_for_rust_constructed_sketches() {
     let empty_f64 = DensitySketch::<f64>::new(12, 4).unwrap();
     let bytes = empty_f64.serialize();
     assert_eq!(bytes[2], 23);
-    let decoded = DensitySketch::<f64>::deserialize_with(&bytes[..]).unwrap();
+    let decoded = DensitySketch::<f64>::deserialize(&bytes).unwrap();
     assert!(decoded.is_empty());
     assert_eq!(decoded.k(), 12);
     assert_eq!(decoded.dim(), 4);

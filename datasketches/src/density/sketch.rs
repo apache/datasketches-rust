@@ -18,6 +18,8 @@
 use std::fmt;
 
 use crate::codec::Deserializer;
+use crate::codec::WholeSliceInput;
+use crate::codec::deserializer::whole_slice;
 use crate::common::random::random_below;
 use crate::common::random::random_bit;
 use crate::density::MAX_LEVELS;
@@ -123,7 +125,7 @@ impl<T: DensityValue> DensitySketch<T, GaussianKernel> {
     /// # Ok::<(), datasketches::error::Error>(())
     /// ```
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        Self::deserialize_with(bytes)
+        deserialize_sketch(bytes, GaussianKernel)
     }
 }
 
@@ -134,13 +136,12 @@ impl<T: DensityValue, K> DensitySketch<T, K> {
     ///
     /// Built-in deserializers supported by this type:
     ///
-    /// * `&[u8]` (when `K = GaussianKernel`): Decodes a single complete image using
-    ///   [`GaussianKernel`] and rejects trailing bytes.
-    /// * [`KernelDeserializer<K, I>`](KernelDeserializer) (`K: Kernel<T>`, `I: AsRef<[u8]>`):
-    ///   Decodes a single complete image using the caller-supplied kernel and rejects trailing
-    ///   bytes.
+    /// * [`KernelDeserializer<K, I>`](KernelDeserializer) (`K: Kernel<T>`, `I:`
+    ///   [`WholeSliceInput`]): Decodes a single complete image using the caller-supplied kernel and
+    ///   rejects trailing bytes.
     ///
-    /// Cursor decoding with [`SketchSlice`](crate::codec::SketchSlice) is unsupported because the
+    /// [`FrameDeserializer`](crate::codec::FrameDeserializer) cannot decode Density frames from a
+    /// [`SketchSlice`](crate::codec::SketchSlice) because the
     /// Density wire format cannot delimit a frame when legacy DataSketches C++ writers include
     /// trailing empty top levels.
     ///
@@ -313,17 +314,11 @@ impl<K, I> KernelDeserializer<K, I> {
     }
 }
 
-impl<T: DensityValue> Deserializer<DensitySketch<T, GaussianKernel>> for &[u8] {
-    fn deserialize(self) -> Result<DensitySketch<T, GaussianKernel>, Error> {
-        deserialize_sketch(self, GaussianKernel)
-    }
-}
-
-impl<T: DensityValue, K: Kernel<T>, I: AsRef<[u8]>> Deserializer<DensitySketch<T, K>>
+impl<T: DensityValue, K: Kernel<T>, I: WholeSliceInput> Deserializer<DensitySketch<T, K>>
     for KernelDeserializer<K, I>
 {
     fn deserialize(self) -> Result<DensitySketch<T, K>, Error> {
-        deserialize_sketch(self.input.as_ref(), self.kernel)
+        deserialize_sketch(whole_slice(&self.input), self.kernel)
     }
 }
 

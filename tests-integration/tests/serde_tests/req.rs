@@ -18,6 +18,7 @@
 use std::fs;
 use std::path::PathBuf;
 
+use datasketches::codec::FrameDeserializer;
 use datasketches::common::SearchCriteria;
 use datasketches::req::RankAccuracy;
 use datasketches::req::ReqFloat;
@@ -741,8 +742,8 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
     let (decoded_first, decoded_second) = assert_deserialize_with_frames(
         &empty,
         &populated,
-        |cursor| ReqSketch::<i64>::deserialize_with(cursor),
-        |cursor| ReqSketch::<i64>::deserialize_with(cursor),
+        |cursor| ReqSketch::<i64>::deserialize_with(FrameDeserializer::new(cursor)),
+        |cursor| ReqSketch::<i64>::deserialize_with(FrameDeserializer::new(cursor)),
     );
     assert!(decoded_first.is_empty());
     assert_eq!(decoded_second.total_weight(), 1);

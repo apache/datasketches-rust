@@ -20,6 +20,7 @@ use std::path::PathBuf;
 
 use datasketches::bloom::BloomFilter;
 use datasketches::bloom::BloomFilterBuilder;
+use datasketches::codec::FrameDeserializer;
 use datasketches::codec::SketchSlice;
 use datasketches::error::ErrorKind;
 use datasketches::hash::value::canonical_float;
@@ -364,14 +365,14 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
     let (decoded_first, decoded_second) = assert_deserialize_with_frames(
         &first,
         &second,
-        |cursor| BloomFilter::deserialize_with(cursor),
-        |cursor| BloomFilter::deserialize_with(cursor),
+        |cursor| BloomFilter::deserialize_with(FrameDeserializer::new(cursor)),
+        |cursor| BloomFilter::deserialize_with(FrameDeserializer::new(cursor)),
     );
     assert!(decoded_first.is_empty());
     assert!(decoded_second.contains(7));
 
     second[3] |= 1 << 2;
     let mut cursor = SketchSlice::new(&second);
-    let err = BloomFilter::deserialize_with(&mut cursor).unwrap_err();
+    let err = BloomFilter::deserialize_with(FrameDeserializer::new(&mut cursor)).unwrap_err();
     assert_eq!((err.kind(), cursor.position()), (ErrorKind::InvalidData, 0));
 }

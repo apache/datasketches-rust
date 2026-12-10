@@ -18,6 +18,7 @@
 use std::fmt;
 
 use crate::codec::Deserializer;
+use crate::codec::FrameDeserializer;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
 use crate::error::Error;
@@ -426,8 +427,8 @@ impl UddSketch {
 
     /// Deserializes a sketch from the DataSketches UDDSketch binary format.
     ///
-    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] for cursor
-    /// decoding.
+    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] with a
+    /// [`FrameDeserializer`] for cursor decoding.
     ///
     /// See the [module documentation](crate::uddsketch#serialization) for format
     /// compatibility notes.
@@ -438,7 +439,7 @@ impl UddSketch {
     /// an unsupported header, or violates bucket ordering, count, budget, or extrema invariants.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_with(&mut cursor)?;
+        let sketch = deserialize_sketch(&mut cursor)?;
         ensure_consumed(&cursor, "UDDSketch")?;
         Ok(sketch)
     }
@@ -447,10 +448,7 @@ impl UddSketch {
     ///
     /// # Deserializers
     ///
-    /// Built-in deserializers supported by this type:
-    ///
-    /// * `&[u8]`: Decodes a single complete image and rejects trailing bytes.
-    /// * `&mut SketchSlice<'_>`: Decodes one frame from a [`SketchSlice`], advancing the cursor on
+    /// * [`FrameDeserializer`] decodes one frame from a [`SketchSlice`], advancing the cursor on
     ///   success and leaving it unchanged on error.
     ///
     /// # Errors
@@ -531,18 +529,9 @@ impl UddSketch {
     }
 }
 
-impl Deserializer<UddSketch> for &[u8] {
+impl Deserializer<UddSketch> for FrameDeserializer<'_, '_> {
     fn deserialize(self) -> Result<UddSketch, Error> {
-        UddSketch::deserialize(self)
-    }
-}
-
-impl Deserializer<UddSketch> for &mut SketchSlice<'_> {
-    fn deserialize(self) -> Result<UddSketch, Error> {
-        let mut cursor = *self;
-        let sketch = deserialize_sketch(&mut cursor)?;
-        *self = cursor;
-        Ok(sketch)
+        self.decode(deserialize_sketch)
     }
 }
 

@@ -18,10 +18,13 @@
 use std::fmt;
 use std::hash::Hash;
 
+use crate::codec::DecodeInput;
 use crate::codec::Deserializer;
+use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
+use crate::codec::deserializer::decode_input;
 use crate::common::NumStdDev;
 use crate::common::inv_pow2::inv_pow2;
 use crate::cpc::DEFAULT_LG_K;
@@ -583,7 +586,10 @@ impl CpcSketch {
     /// Returns `InvalidData` if the image is malformed or its seed hash does not match the default
     /// seed.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        Self::deserialize_with(bytes)
+        let mut cursor = SketchSlice::new(bytes);
+        let sketch = Self::deserialize_inner(&mut cursor, DEFAULT_UPDATE_SEED)?;
+        ensure_consumed(&cursor, "CPC")?;
+        Ok(sketch)
     }
 
     /// Deserializes a sketch using the supplied [`Deserializer`].
@@ -592,14 +598,12 @@ impl CpcSketch {
     ///
     /// Built-in deserializers supported by this type:
     ///
-    /// * `&[u8]`: Decodes a single complete image using the default hash seed
-    ///   (`DEFAULT_UPDATE_SEED`) and rejects trailing bytes.
-    /// * `&mut SketchSlice<'_>`: Decodes one frame from a [`SketchSlice`] using the default seed,
-    ///   advancing the cursor on success and leaving it unchanged on error.
-    /// * [`SeededDeserializer<I>`](SeededDeserializer) (`I: AsRef<[u8]>`): Decodes a single
-    ///   complete image using a custom hash seed and rejects trailing bytes.
-    /// * [`SeededDeserializer<&mut SketchSlice<'_>>`](SeededDeserializer): Decodes one frame from a
-    ///   [`SketchSlice`] using a custom hash seed, advancing the cursor on success and leaving it
+    /// * [`FrameDeserializer`]: Decodes one frame from a [`SketchSlice`] with the default seed
+    ///   (`DEFAULT_UPDATE_SEED`), advancing the cursor on success and leaving it unchanged on
+    ///   error.
+    /// * [`SeededDeserializer<I>`](SeededDeserializer) (`I:` [`DecodeInput`]): Decodes with a
+    ///   custom hash seed. Whole-slice inputs (`&[u8]`, `&Vec<u8>`, `&[u8; N]`) reject trailing
+    ///   bytes. A cursor (`&mut SketchSlice<'_>`) advances by one frame on success and stays
     ///   unchanged on error.
     ///
     /// # Errors
@@ -804,34 +808,17 @@ impl CpcSketch {
     }
 }
 
-impl Deserializer<CpcSketch> for &[u8] {
+impl Deserializer<CpcSketch> for FrameDeserializer<'_, '_> {
     fn deserialize(self) -> Result<CpcSketch, Error> {
-        SeededDeserializer::new(DEFAULT_UPDATE_SEED, self).deserialize()
+        self.decode(|cursor| CpcSketch::deserialize_inner(cursor, DEFAULT_UPDATE_SEED))
     }
 }
 
-impl Deserializer<CpcSketch> for &mut SketchSlice<'_> {
-    fn deserialize(self) -> Result<CpcSketch, Error> {
-        SeededDeserializer::new(DEFAULT_UPDATE_SEED, self).deserialize()
-    }
-}
-
-impl<I: AsRef<[u8]>> Deserializer<CpcSketch> for SeededDeserializer<I> {
+impl<I: DecodeInput> Deserializer<CpcSketch> for SeededDeserializer<I> {
     fn deserialize(self) -> Result<CpcSketch, Error> {
         let (input, seed) = self.into_parts();
-        let mut cursor = SketchSlice::new(input.as_ref());
-        let sketch = CpcSketch::deserialize_inner(&mut cursor, seed)?;
-        ensure_consumed(&cursor, "CPC")?;
-        Ok(sketch)
-    }
-}
-
-impl Deserializer<CpcSketch> for SeededDeserializer<&mut SketchSlice<'_>> {
-    fn deserialize(self) -> Result<CpcSketch, Error> {
-        let (input, seed) = self.into_parts();
-        let mut cursor = *input;
-        let sketch = CpcSketch::deserialize_inner(&mut cursor, seed)?;
-        *input = cursor;
-        Ok(sketch)
+        decode_input(input, "CPC", |cursor| {
+            CpcSketch::deserialize_inner(cursor, seed)
+        })
     }
 }

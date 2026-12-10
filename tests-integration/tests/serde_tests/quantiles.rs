@@ -19,6 +19,7 @@ use std::cmp::Ordering;
 use std::fmt::Debug;
 use std::fs;
 
+use datasketches::codec::FrameDeserializer;
 use datasketches::codec::SketchBytes;
 use datasketches::codec::SketchSlice;
 use datasketches::common::SearchCriteria;
@@ -353,8 +354,12 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
     let (decoded_first, decoded_second) = assert_deserialize_with_frames(
         &empty,
         &populated,
-        |cursor| QuantilesSketch::<QuantilesFloat<f64>>::deserialize_with(cursor),
-        |cursor| QuantilesSketch::<QuantilesFloat<f64>>::deserialize_with(cursor),
+        |cursor| {
+            QuantilesSketch::<QuantilesFloat<f64>>::deserialize_with(FrameDeserializer::new(cursor))
+        },
+        |cursor| {
+            QuantilesSketch::<QuantilesFloat<f64>>::deserialize_with(FrameDeserializer::new(cursor))
+        },
     );
     assert!(decoded_first.is_empty());
     assert_eq!(decoded_second.total_weight(), 1);

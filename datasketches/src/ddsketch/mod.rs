@@ -36,15 +36,15 @@
 //!
 //! # Serialization
 //!
-//! [`DdSketch::serialize`] and [`DdSketch::deserialize`] use this crate's native `DDSKETCH` binary
+//! [`DdSketch::serialize`] and [`DdSketch::deserialize`] use the DataSketches DdSketch binary
 //! format (`Family::DDSKETCH`, ID `25`), preserving [`MappingKind`], [`StoreKind`], collapse state,
 //! exact summary statistics, and bucket weights (`u64` by default, or `f64` for fractional weights
-//! via [`DdSketchWeight`]). This native format is currently experimental and may change in future
+//! via [`DdSketchWeight`]). This format is currently experimental and may change in future
 //! releases while cross-language DataSketches standardization is underway.
 //!
 //! # Compatibility with reference implementations
 //!
-//! For wire interchange with the compact flag-block binary format of the [Java][java-ref] and
+//! For wire interchange with the reference compatibility format of the [Java][java-ref] and
 //! [Go][go-ref] reference implementations across [`MappingKind::Cubic`], [`MappingKind::Linear`],
 //! and [`MappingKind::Logarithmic`], use [`DdSketch::serialize_compat`] and
 //! [`DdSketch::deserialize_with`] with [`DdSketchDeserializer::compat`] (distinct from the Protobuf

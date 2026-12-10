@@ -18,6 +18,7 @@
 use std::fs;
 use std::path::PathBuf;
 
+use datasketches::codec::FrameDeserializer;
 use datasketches::codec::SeededDeserializer;
 use datasketches::codec::SketchBytes;
 use datasketches::codec::SketchSlice;
@@ -641,7 +642,7 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
     let (decoded_first, decoded_second) = assert_deserialize_with_frames(
         &first,
         &second,
-        |cursor| CompactThetaSketch::deserialize_with(cursor),
+        |cursor| CompactThetaSketch::deserialize_with(FrameDeserializer::new(cursor)),
         |cursor| CompactThetaSketch::deserialize_with(SeededDeserializer::new(123, cursor)),
     );
     assert_eq!(decoded_first.num_retained(), 32);
@@ -654,7 +655,8 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
     invalid_empty[5] |= 1 << 2;
     for bytes in [invalid_preamble, invalid_empty] {
         let mut cursor = SketchSlice::new(&bytes);
-        let err = CompactThetaSketch::deserialize_with(&mut cursor).unwrap_err();
+        let err =
+            CompactThetaSketch::deserialize_with(FrameDeserializer::new(&mut cursor)).unwrap_err();
         assert_eq!((err.kind(), cursor.position()), (ErrorKind::InvalidData, 0));
     }
 }

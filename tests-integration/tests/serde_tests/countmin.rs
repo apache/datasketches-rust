@@ -18,6 +18,7 @@
 use std::fs;
 use std::hash::Hash;
 
+use datasketches::codec::FrameDeserializer;
 use datasketches::codec::SeededDeserializer;
 use datasketches::countmin::CountMinSketch;
 use datasketches::countmin::CountMinValue;
@@ -526,7 +527,7 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
     let (decoded_first, decoded_second) = assert_deserialize_with_frames(
         &first,
         &second,
-        |cursor| CountMinSketch::<u64>::deserialize_with(cursor),
+        |cursor| CountMinSketch::<u64>::deserialize_with(FrameDeserializer::new(cursor)),
         |cursor| CountMinSketch::<u64>::deserialize_with(SeededDeserializer::new(123, cursor)),
     );
     assert_eq!(decoded_first.total_weight(), 0);

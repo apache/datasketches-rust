@@ -22,6 +22,7 @@ use std::fmt;
 use std::hash::Hash;
 
 use crate::codec::Deserializer;
+use crate::codec::FrameDeserializer;
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
@@ -812,8 +813,8 @@ impl<T: FrequentItemValue> FrequentItemsSketch<T> {
 
     /// Deserializes a sketch from bytes.
     ///
-    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] for cursor
-    /// decoding.
+    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] with a
+    /// [`FrameDeserializer`] for cursor decoding.
     ///
     /// Also accepts data serialized by other DataSketches implementations when both
     /// sides use the same [`FrequentItemValue`] item encoding.
@@ -851,7 +852,7 @@ impl<T: FrequentItemValue> FrequentItemsSketch<T> {
     /// ```
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_with(&mut cursor)?;
+        let sketch = FrequentItemsSketch::deserialize_inner(&mut cursor)?;
         ensure_consumed(&cursor, "FrequentItems")?;
         Ok(sketch)
     }
@@ -862,10 +863,7 @@ impl<T> FrequentItemsSketch<T> {
     ///
     /// # Deserializers
     ///
-    /// Built-in deserializers supported by this type:
-    ///
-    /// * `&[u8]`: Decodes a single complete image and rejects trailing bytes.
-    /// * `&mut SketchSlice<'_>`: Decodes one frame from a [`SketchSlice`], advancing the cursor on
+    /// * [`FrameDeserializer`] decodes one frame from a [`SketchSlice`], advancing the cursor on
     ///   success and leaving it unchanged on error.
     ///
     /// # Errors
@@ -876,17 +874,8 @@ impl<T> FrequentItemsSketch<T> {
     }
 }
 
-impl<T: FrequentItemValue> Deserializer<FrequentItemsSketch<T>> for &[u8] {
+impl<T: FrequentItemValue> Deserializer<FrequentItemsSketch<T>> for FrameDeserializer<'_, '_> {
     fn deserialize(self) -> Result<FrequentItemsSketch<T>, Error> {
-        FrequentItemsSketch::deserialize(self)
-    }
-}
-
-impl<T: FrequentItemValue> Deserializer<FrequentItemsSketch<T>> for &mut SketchSlice<'_> {
-    fn deserialize(self) -> Result<FrequentItemsSketch<T>, Error> {
-        let mut cursor = *self;
-        let sketch = FrequentItemsSketch::deserialize_inner(&mut cursor)?;
-        *self = cursor;
-        Ok(sketch)
+        self.decode(FrequentItemsSketch::deserialize_inner)
     }
 }

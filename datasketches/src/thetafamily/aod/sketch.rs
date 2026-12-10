@@ -23,10 +23,13 @@ use crate::aod::hash_table::AodIter;
 use crate::aod::policy::check_num_values;
 use crate::aod::serialization::deserialize_compact;
 use crate::aod::serialization::serialize_compact;
+use crate::codec::DecodeInput;
 use crate::codec::Deserializer;
+use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
+use crate::codec::deserializer::decode_input;
 use crate::common::NumStdDev;
 use crate::common::ResizeFactor;
 use crate::error::Error;
@@ -572,7 +575,10 @@ impl CompactArrayOfDoublesSketch {
     /// Returns `InvalidData` if the image is malformed or a non-empty image's seed hash does not
     /// match the default seed.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        Self::deserialize_with(bytes)
+        let mut cursor = SketchSlice::new(bytes);
+        let sketch = deserialize_compact(&mut cursor, DEFAULT_UPDATE_SEED)?;
+        ensure_consumed(&cursor, "ArrayOfDoubles")?;
+        Ok(sketch)
     }
 
     /// Deserializes a sketch using the supplied [`Deserializer`].
@@ -581,14 +587,12 @@ impl CompactArrayOfDoublesSketch {
     ///
     /// Built-in deserializers supported by this type:
     ///
-    /// * `&[u8]`: Decodes a single complete image using the default hash seed
-    ///   (`DEFAULT_UPDATE_SEED`) and rejects trailing bytes.
-    /// * `&mut SketchSlice<'_>`: Decodes one frame from a [`SketchSlice`] using the default seed,
-    ///   advancing the cursor on success and leaving it unchanged on error.
-    /// * [`SeededDeserializer<I>`](SeededDeserializer) (`I: AsRef<[u8]>`): Decodes a single
-    ///   complete image using a custom hash seed and rejects trailing bytes.
-    /// * [`SeededDeserializer<&mut SketchSlice<'_>>`](SeededDeserializer): Decodes one frame from a
-    ///   [`SketchSlice`] using a custom hash seed, advancing the cursor on success and leaving it
+    /// * [`FrameDeserializer`]: Decodes one frame from a [`SketchSlice`] with the default seed
+    ///   (`DEFAULT_UPDATE_SEED`), advancing the cursor on success and leaving it unchanged on
+    ///   error.
+    /// * [`SeededDeserializer<I>`](SeededDeserializer) (`I:` [`DecodeInput`]): Decodes with a
+    ///   custom hash seed. Whole-slice inputs (`&[u8]`, `&Vec<u8>`, `&[u8; N]`) reject trailing
+    ///   bytes. A cursor (`&mut SketchSlice<'_>`) advances by one frame on success and stays
     ///   unchanged on error.
     ///
     /// Empty sketches use the supplied seed hash regardless of the stored hash.
@@ -603,35 +607,18 @@ impl CompactArrayOfDoublesSketch {
     }
 }
 
-impl Deserializer<CompactArrayOfDoublesSketch> for &[u8] {
+impl Deserializer<CompactArrayOfDoublesSketch> for FrameDeserializer<'_, '_> {
     fn deserialize(self) -> Result<CompactArrayOfDoublesSketch, Error> {
-        SeededDeserializer::new(DEFAULT_UPDATE_SEED, self).deserialize()
+        self.decode(|cursor| deserialize_compact(cursor, DEFAULT_UPDATE_SEED))
     }
 }
 
-impl Deserializer<CompactArrayOfDoublesSketch> for &mut SketchSlice<'_> {
-    fn deserialize(self) -> Result<CompactArrayOfDoublesSketch, Error> {
-        SeededDeserializer::new(DEFAULT_UPDATE_SEED, self).deserialize()
-    }
-}
-
-impl<I: AsRef<[u8]>> Deserializer<CompactArrayOfDoublesSketch> for SeededDeserializer<I> {
+impl<I: DecodeInput> Deserializer<CompactArrayOfDoublesSketch> for SeededDeserializer<I> {
     fn deserialize(self) -> Result<CompactArrayOfDoublesSketch, Error> {
         let (input, seed) = self.into_parts();
-        let mut cursor = SketchSlice::new(input.as_ref());
-        let sketch = deserialize_compact(&mut cursor, seed)?;
-        ensure_consumed(&cursor, "ArrayOfDoubles")?;
-        Ok(sketch)
-    }
-}
-
-impl Deserializer<CompactArrayOfDoublesSketch> for SeededDeserializer<&mut SketchSlice<'_>> {
-    fn deserialize(self) -> Result<CompactArrayOfDoublesSketch, Error> {
-        let (input, seed) = self.into_parts();
-        let mut cursor = *input;
-        let sketch = deserialize_compact(&mut cursor, seed)?;
-        *input = cursor;
-        Ok(sketch)
+        decode_input(input, "ArrayOfDoubles", |cursor| {
+            deserialize_compact(cursor, seed)
+        })
     }
 }
 

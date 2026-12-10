@@ -18,6 +18,7 @@
 use std::fs;
 use std::path::Path;
 
+use datasketches::codec::FrameDeserializer;
 use datasketches::codec::SeededDeserializer;
 use datasketches::codec::SketchSlice;
 use datasketches::cpc::CpcSketch;
@@ -351,7 +352,7 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
     let (decoded_first, decoded_second) = assert_deserialize_with_frames(
         &first,
         &second,
-        |cursor| CpcSketch::deserialize_with(cursor),
+        |cursor| CpcSketch::deserialize_with(FrameDeserializer::new(cursor)),
         |cursor| CpcSketch::deserialize_with(SeededDeserializer::new(123, cursor)),
     );
     assert!(decoded_first.is_empty());
@@ -360,6 +361,6 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
     first[5] |= 1 << 3;
     first.extend_from_slice(&[0; 24]);
     let mut cursor = SketchSlice::new(&first);
-    let err = CpcSketch::deserialize_with(&mut cursor).unwrap_err();
+    let err = CpcSketch::deserialize_with(FrameDeserializer::new(&mut cursor)).unwrap_err();
     assert_eq!((err.kind(), cursor.position()), (ErrorKind::InvalidData, 0));
 }

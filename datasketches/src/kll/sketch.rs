@@ -39,6 +39,7 @@ use super::sorted_view::SortedView;
 use super::sorted_view::build_sorted_view;
 use super::value::KllValue;
 use crate::codec::Deserializer;
+use crate::codec::FrameDeserializer;
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
@@ -728,8 +729,8 @@ impl<T: KllValue + Ord> KllSketch<T> {
 
     /// Deserializes a sketch from bytes in compact form.
     ///
-    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] for cursor
-    /// decoding.
+    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] with a
+    /// [`FrameDeserializer`] for cursor decoding.
     ///
     /// Also accepts data serialized by other DataSketches implementations when both
     /// sides use the same [`KllValue`] item encoding.
@@ -740,7 +741,7 @@ impl<T: KllValue + Ord> KllSketch<T> {
     /// totally ordered.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_with(&mut cursor)?;
+        let sketch = deserialize_with_serde(&mut cursor)?;
         ensure_consumed(&cursor, "KLL")?;
         Ok(sketch)
     }
@@ -751,10 +752,7 @@ impl<T> KllSketch<T> {
     ///
     /// # Deserializers
     ///
-    /// Built-in deserializers supported by this type:
-    ///
-    /// * `&[u8]`: Decodes a single complete image and rejects trailing bytes.
-    /// * `&mut SketchSlice<'_>`: Decodes one frame from a [`SketchSlice`], advancing the cursor on
+    /// * [`FrameDeserializer`] decodes one frame from a [`SketchSlice`], advancing the cursor on
     ///   success and leaving it unchanged on error.
     ///
     /// # Errors
@@ -765,18 +763,9 @@ impl<T> KllSketch<T> {
     }
 }
 
-impl<T: KllValue + Ord> Deserializer<KllSketch<T>> for &[u8] {
+impl<T: KllValue + Ord> Deserializer<KllSketch<T>> for FrameDeserializer<'_, '_> {
     fn deserialize(self) -> Result<KllSketch<T>, Error> {
-        KllSketch::deserialize(self)
-    }
-}
-
-impl<T: KllValue + Ord> Deserializer<KllSketch<T>> for &mut SketchSlice<'_> {
-    fn deserialize(self) -> Result<KllSketch<T>, Error> {
-        let mut cursor = *self;
-        let sketch = deserialize_with_serde(&mut cursor)?;
-        *self = cursor;
-        Ok(sketch)
+        self.decode(deserialize_with_serde)
     }
 }
 

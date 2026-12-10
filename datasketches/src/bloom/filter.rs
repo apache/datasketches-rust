@@ -20,6 +20,7 @@ use std::hash::Hash;
 use std::hash::Hasher;
 
 use crate::codec::Deserializer;
+use crate::codec::FrameDeserializer;
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
@@ -347,8 +348,8 @@ impl BloomFilter {
 
     /// Deserializes a filter from DataSketches binary bytes.
     ///
-    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] for cursor
-    /// decoding.
+    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] with a
+    /// [`FrameDeserializer`] for cursor decoding.
     ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
@@ -367,10 +368,7 @@ impl BloomFilter {
     ///
     /// # Deserializers
     ///
-    /// Built-in deserializers supported by this type:
-    ///
-    /// * `&[u8]`: Decodes a single complete image and rejects trailing bytes.
-    /// * `&mut SketchSlice<'_>`: Decodes one frame from a [`SketchSlice`], advancing the cursor on
+    /// * [`FrameDeserializer`] decodes one frame from a [`SketchSlice`], advancing the cursor on
     ///   success and leaving it unchanged on error.
     ///
     /// # Errors
@@ -459,18 +457,9 @@ impl BloomFilter {
     }
 }
 
-impl Deserializer<BloomFilter> for &[u8] {
+impl Deserializer<BloomFilter> for FrameDeserializer<'_, '_> {
     fn deserialize(self) -> Result<BloomFilter, Error> {
-        BloomFilter::deserialize(self)
-    }
-}
-
-impl Deserializer<BloomFilter> for &mut SketchSlice<'_> {
-    fn deserialize(self) -> Result<BloomFilter, Error> {
-        let mut cursor = *self;
-        let sketch = BloomFilter::deserialize_inner(&mut cursor, false)?;
-        *self = cursor;
-        Ok(sketch)
+        self.decode(|cursor| BloomFilter::deserialize_inner(cursor, false))
     }
 }
 

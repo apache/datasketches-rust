@@ -17,6 +17,7 @@
 
 use std::fs;
 
+use datasketches::codec::FrameDeserializer;
 use datasketches::error::ErrorKind;
 use datasketches::xor::XorFilter;
 use datasketches::xor::XorFilterBuilder;
@@ -264,8 +265,8 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
     let (decoded_first, decoded_second) = assert_deserialize_with_frames(
         &first,
         &second,
-        |cursor| XorFilter::deserialize_with(cursor),
-        |cursor| XorFilter::deserialize_with(cursor),
+        |cursor| XorFilter::deserialize_with(FrameDeserializer::new(cursor)),
+        |cursor| XorFilter::deserialize_with(FrameDeserializer::new(cursor)),
     );
     assert_eq!(decoded_first.filter_type(), XorFilterType::Xor8);
     assert_eq!(decoded_second.filter_type(), XorFilterType::Xor32);

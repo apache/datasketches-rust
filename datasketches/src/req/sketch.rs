@@ -20,6 +20,7 @@
 use std::fmt;
 
 use crate::codec::Deserializer;
+use crate::codec::FrameDeserializer;
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
@@ -628,8 +629,8 @@ where
 
     /// Deserializes a sketch from bytes in the REQ wire format.
     ///
-    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] for cursor
-    /// decoding.
+    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] with a
+    /// [`FrameDeserializer`] for cursor decoding.
     ///
     /// Also accepts data serialized by other DataSketches implementations when both
     /// sides use the same [`ReqValue`] item encoding.
@@ -643,7 +644,7 @@ where
         T: ReqValue,
     {
         let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_with(&mut cursor)?;
+        let sketch = ReqSketch::decode(&mut cursor)?;
         ensure_consumed(&cursor, "REQ")?;
         Ok(sketch)
     }
@@ -652,10 +653,7 @@ where
     ///
     /// # Deserializers
     ///
-    /// Built-in deserializers supported by this type:
-    ///
-    /// * `&[u8]`: Decodes a single complete image and rejects trailing bytes.
-    /// * `&mut SketchSlice<'_>`: Decodes one frame from a [`SketchSlice`], advancing the cursor on
+    /// * [`FrameDeserializer`] decodes one frame from a [`SketchSlice`], advancing the cursor on
     ///   success and leaving it unchanged on error.
     ///
     /// # Errors
@@ -917,18 +915,9 @@ where
     }
 }
 
-impl<T: ReqValue + Clone + Ord> Deserializer<ReqSketch<T>> for &[u8] {
+impl<T: ReqValue + Clone + Ord> Deserializer<ReqSketch<T>> for FrameDeserializer<'_, '_> {
     fn deserialize(self) -> Result<ReqSketch<T>, Error> {
-        ReqSketch::deserialize(self)
-    }
-}
-
-impl<T: ReqValue + Clone + Ord> Deserializer<ReqSketch<T>> for &mut SketchSlice<'_> {
-    fn deserialize(self) -> Result<ReqSketch<T>, Error> {
-        let mut cursor = *self;
-        let sketch = ReqSketch::decode(&mut cursor)?;
-        *self = cursor;
-        Ok(sketch)
+        self.decode(ReqSketch::decode)
     }
 }
 

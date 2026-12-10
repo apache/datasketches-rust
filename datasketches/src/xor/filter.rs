@@ -20,6 +20,7 @@ use std::hash::Hash;
 use std::hash::Hasher;
 
 use crate::codec::Deserializer;
+use crate::codec::FrameDeserializer;
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
@@ -495,8 +496,8 @@ impl XorFilter {
 
     /// Deserializes an owned filter from bytes.
     ///
-    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] for cursor
-    /// decoding.
+    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] with a
+    /// [`FrameDeserializer`] for cursor decoding.
     ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
@@ -507,7 +508,7 @@ impl XorFilter {
     /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the image contains trailing bytes.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_with(&mut cursor)?;
+        let sketch = XorFilter::deserialize_inner(&mut cursor)?;
         ensure_consumed(&cursor, "XorFilter")?;
         Ok(sketch)
     }
@@ -516,10 +517,7 @@ impl XorFilter {
     ///
     /// # Deserializers
     ///
-    /// Built-in deserializers supported by this type:
-    ///
-    /// * `&[u8]`: Decodes a single complete image and rejects trailing bytes.
-    /// * `&mut SketchSlice<'_>`: Decodes one frame from a [`SketchSlice`], advancing the cursor on
+    /// * [`FrameDeserializer`] decodes one frame from a [`SketchSlice`], advancing the cursor on
     ///   success and leaving it unchanged on error.
     ///
     /// # Errors
@@ -601,18 +599,9 @@ impl XorFilter {
     }
 }
 
-impl Deserializer<XorFilter> for &[u8] {
+impl Deserializer<XorFilter> for FrameDeserializer<'_, '_> {
     fn deserialize(self) -> Result<XorFilter, Error> {
-        XorFilter::deserialize(self)
-    }
-}
-
-impl Deserializer<XorFilter> for &mut SketchSlice<'_> {
-    fn deserialize(self) -> Result<XorFilter, Error> {
-        let mut cursor = *self;
-        let sketch = XorFilter::deserialize_inner(&mut cursor)?;
-        *self = cursor;
-        Ok(sketch)
+        self.decode(XorFilter::deserialize_inner)
     }
 }
 

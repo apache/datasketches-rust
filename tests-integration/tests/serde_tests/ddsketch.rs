@@ -17,6 +17,7 @@
 
 use std::fs;
 
+use datasketches::codec::FrameDeserializer;
 use datasketches::ddsketch::DdSketch;
 use datasketches::ddsketch::DdSketchBuilder;
 use datasketches::ddsketch::DdSketchDeserializer;
@@ -1653,8 +1654,8 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
     let (decoded_first, decoded_second) = assert_deserialize_with_frames(
         &empty,
         &populated,
-        |cursor| DdSketch::<u64>::deserialize_with(cursor),
-        |cursor| DdSketch::<u64>::deserialize_with(cursor),
+        |cursor| DdSketch::<u64>::deserialize_with(FrameDeserializer::new(cursor)),
+        |cursor| DdSketch::<u64>::deserialize_with(FrameDeserializer::new(cursor)),
     );
     assert!(decoded_first.is_empty());
     assert_eq!(decoded_second.total_weight(), 1);

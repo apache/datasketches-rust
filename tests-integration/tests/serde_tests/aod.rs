@@ -22,6 +22,7 @@ use std::path::PathBuf;
 
 use datasketches::aod::ArrayOfDoublesSketchBuilder;
 use datasketches::aod::CompactArrayOfDoublesSketch;
+use datasketches::codec::FrameDeserializer;
 use datasketches::codec::SeededDeserializer;
 use datasketches::error::ErrorKind;
 use tests_integration::MAX_THETA;
@@ -543,7 +544,7 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
     let (decoded_first, decoded_second) = assert_deserialize_with_frames(
         &first,
         &second,
-        |cursor| CompactArrayOfDoublesSketch::deserialize_with(cursor),
+        |cursor| CompactArrayOfDoublesSketch::deserialize_with(FrameDeserializer::new(cursor)),
         |cursor| {
             CompactArrayOfDoublesSketch::deserialize_with(SeededDeserializer::new(123, cursor))
         },

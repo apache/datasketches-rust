@@ -29,12 +29,18 @@ use super::store::Store;
 use super::store::StoreKind;
 use super::store::validate_store_kind;
 use super::weight::DdSketchWeight;
+use crate::codec::DecodeInput;
 use crate::codec::Deserializer;
+use crate::codec::FrameDeserializer;
 use crate::codec::SketchSlice;
+use crate::codec::WholeSliceInput;
 use crate::codec::assert::ensure_consumed;
+use crate::codec::deserializer::decode_input;
+use crate::codec::deserializer::try_whole_slice;
 use crate::error::Error;
 
-/// A deserializer for native and reference DDSketch images.
+/// A deserializer for the DataSketches DdSketch binary format and the reference compatibility
+/// format.
 #[derive(Debug, Clone, Copy)]
 pub struct DdSketchDeserializer<I> {
     input: I,
@@ -42,10 +48,9 @@ pub struct DdSketchDeserializer<I> {
 }
 
 impl<I> DdSketchDeserializer<I> {
-    /// Creates a deserializer for the native `DDSKETCH` format.
+    /// Creates a deserializer for the DataSketches DdSketch binary format.
     ///
-    /// Pass a byte slice (or any `AsRef<[u8]>`) for strict whole-slice decoding that rejects
-    /// trailing bytes, or `&mut SketchSlice<'_>` for transactional single-frame decoding.
+    /// See [`DecodeInput`] for strict whole-slice and transactional single-frame inputs.
     pub fn new(input: I) -> Self {
         Self {
             input,
@@ -54,9 +59,9 @@ impl<I> DdSketchDeserializer<I> {
     }
 }
 
-impl<I: AsRef<[u8]>> DdSketchDeserializer<I> {
-    /// Configures the deserializer to read the compact flag-block format of the [Java][java-ref]
-    /// and [Go][go-ref] reference DDSketch implementations into `store`.
+impl<I: WholeSliceInput> DdSketchDeserializer<I> {
+    /// Configures the deserializer to read the reference compatibility format of the
+    /// [Java][java-ref] and [Go][go-ref] reference DDSketch implementations into `store`.
     ///
     /// Use `DdSketch::<f64>::deserialize_with` when images may contain fractional weights, or
     /// `DdSketch::<u64>::deserialize_with` to enforce exact integer counts.
@@ -64,8 +69,8 @@ impl<I: AsRef<[u8]>> DdSketchDeserializer<I> {
     /// [java-ref]: https://github.com/DataDog/sketches-java
     /// [go-ref]: https://github.com/DataDog/sketches-go
     ///
-    /// The Datadog reference format has no end-of-sketch delimiter and merges repeated compatible
-    /// blocks. Callers must supply an externally framed slice containing one sketch.
+    /// The reference compatibility format has no end-of-sketch delimiter and merges repeated
+    /// compatible blocks. Callers must supply an externally framed slice containing one sketch.
     ///
     /// # Errors
     ///
@@ -84,8 +89,8 @@ impl<I: AsRef<[u8]>> DdSketchDeserializer<I> {
     /// blocks decode with [`min_value`](DdSketch::min_value), [`max_value`](DdSketch::max_value), and
     /// [`sum`](DdSketch::sum) set to `None` and re-encode without summary blocks. Exact summary extrema
     /// and finite sums must be sign-consistent with occupied buckets. Custom `minIndexedValue`
-    /// thresholds are not stored in the reference format, so non-empty zero buckets accept any
-    /// sign-consistent summary bounds while subsequent updates use the mapping-derived
+    /// thresholds are not stored in the reference compatibility format, so non-empty zero buckets
+    /// accept any sign-consistent summary bounds while subsequent updates use the mapping-derived
     /// [`zero_threshold`](DdSketch::zero_threshold). Extreme bucket index bounds allow `0.25` bins of
     /// slack before flooring to accept `sketches-go` `1 / math.Log2(gamma)` rounding near domain
     /// limits.
@@ -814,11 +819,11 @@ impl<W: DdSketchWeight> DdSketch<W> {
         )
     }
 
-    /// Serializes this sketch in this crate's native `DDSKETCH` binary format, preserving
+    /// Serializes this sketch in the DataSketches DdSketch binary format, preserving
     /// [`MappingKind`], [`StoreKind`], collapse state, exact summary statistics, and bucket
     /// weights.
     ///
-    /// Note: the native `Family::DDSKETCH` (`id = 25`) wire format is experimental and may change
+    /// This format (family ID `25`) is experimental and may change
     /// in future releases while cross-language DataSketches standardization is underway.
     ///
     /// # Examples
@@ -837,15 +842,15 @@ impl<W: DdSketchWeight> DdSketch<W> {
         serialize_sketch(self)
     }
 
-    /// Deserializes a sketch from this crate's native `DDSKETCH` binary format, restoring its
+    /// Deserializes a sketch from the DataSketches DdSketch binary format, restoring its
     /// encoded [`StoreKind`] and exact summary statistics (when present).
     ///
     /// The slice must contain exactly one image.
     ///
-    /// Note: the native `Family::DDSKETCH` (`id = 25`) wire format is experimental and may change
+    /// This format (family ID `25`) is experimental and may change
     /// in future releases while cross-language DataSketches standardization is underway. Use
-    /// [`Self::deserialize_with`] with [`DdSketchDeserializer::compat`] to decode compact
-    /// flag-block images produced by the Java and Go reference DDSketch implementations.
+    /// [`Self::deserialize_with`] with [`DdSketchDeserializer::compat`] to decode the reference
+    /// compatibility format.
     ///
     /// # Errors
     ///
@@ -853,7 +858,10 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// truncated, has an unsupported family, version, flag, or weight type mismatch, or violates
     /// index, store, or weight bounds.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        Self::deserialize_with(bytes)
+        let mut cursor = SketchSlice::new(bytes);
+        let sketch = deserialize_native(&mut cursor)?;
+        ensure_consumed(&cursor, "DDSketch")?;
+        Ok(sketch)
     }
 
     /// Deserializes a sketch using the supplied [`Deserializer`].
@@ -862,19 +870,13 @@ impl<W: DdSketchWeight> DdSketch<W> {
     ///
     /// Built-in deserializers supported by this type:
     ///
-    /// * `&[u8]`: Decodes a single complete native `DDSKETCH` image and rejects trailing bytes.
-    /// * `&mut SketchSlice<'_>`: Decodes one native `DDSKETCH` frame from a [`SketchSlice`],
-    ///   advancing the cursor on success and leaving it unchanged on error.
-    /// * [`DdSketchDeserializer<I>`](DdSketchDeserializer) (`I: AsRef<[u8]>`): Decodes a single
-    ///   complete image and rejects trailing bytes. The native format is the default.
-    ///   [`DdSketchDeserializer::compat`] decodes the compact reference format into the selected
-    ///   store.
-    /// * [`DdSketchDeserializer<&mut SketchSlice<'_>>`](DdSketchDeserializer): Decodes one native
-    ///   `DDSKETCH` frame from a [`SketchSlice`], advancing the cursor on success and leaving it
-    ///   unchanged on error.
-    ///
-    /// Compatibility mode requires a whole-slice input (`I: AsRef<[u8]>`). Cursor decoding is
-    /// unavailable because the compact reference format has no end-of-sketch delimiter.
+    /// * [`FrameDeserializer`]: Decodes one frame in the DataSketches DdSketch binary format from a
+    ///   [`SketchSlice`], advancing the cursor on success and leaving it unchanged on error.
+    /// * [`DdSketchDeserializer<I>`](DdSketchDeserializer) (`I:` [`DecodeInput`]): Reads the
+    ///   DataSketches DdSketch binary format with strict whole-slice or transactional single-frame
+    ///   decoding. [`DdSketchDeserializer::compat`] reads the reference compatibility format into
+    ///   the selected store and requires [`WholeSliceInput`] because that format has no frame
+    ///   delimiter.
     ///
     /// # Errors
     ///
@@ -883,7 +885,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
         deserializer.deserialize()
     }
 
-    /// Serializes this sketch in the compact flag-block binary format of the [Java][java-ref] and
+    /// Serializes this sketch in the reference compatibility format of the [Java][java-ref] and
     /// [Go][go-ref] reference DDSketch implementations (distinct from the Protobuf format used by
     /// Python and JavaScript).
     ///
@@ -914,8 +916,8 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// statistics are unknown write no summary blocks; read non-empty summary-less images with bare
     /// `DDSketch` / `DecodeDDSketch`, as the exact-summary decoders reject them.
     ///
-    /// [`StoreKind`] and collapse state are in-memory properties in the reference format and are
-    /// not recorded in the output bytes; decode with
+    /// [`StoreKind`] and collapse state are in-memory properties in the reference compatibility
+    /// format and are not recorded in the output bytes; decode with
     /// [`Self::deserialize_with`] with [`DdSketchDeserializer::compat`]. For
     /// downstream Java or Go readers, keep integer [`total_weight`](Self::total_weight) at or below
     /// `2^53 - 1` (Java computes `total_weight - 1` in `f64`), per-sign bucket index spans at or
@@ -1115,39 +1117,23 @@ impl<W: DdSketchWeight> DdSketch<W> {
     }
 }
 
-impl<W: DdSketchWeight> Deserializer<DdSketch<W>> for &[u8] {
+impl<W: DdSketchWeight> Deserializer<DdSketch<W>> for FrameDeserializer<'_, '_> {
     fn deserialize(self) -> Result<DdSketch<W>, Error> {
-        let mut cursor = SketchSlice::new(self);
-        let sketch = deserialize_native(&mut cursor)?;
-        ensure_consumed(&cursor, "DDSketch")?;
-        Ok(sketch)
+        self.decode(deserialize_native)
     }
 }
 
-impl<W: DdSketchWeight> Deserializer<DdSketch<W>> for &mut SketchSlice<'_> {
-    fn deserialize(self) -> Result<DdSketch<W>, Error> {
-        let mut cursor = *self;
-        let sketch = deserialize_native(&mut cursor)?;
-        *self = cursor;
-        Ok(sketch)
-    }
-}
-
-impl<W: DdSketchWeight, I: AsRef<[u8]>> Deserializer<DdSketch<W>> for DdSketchDeserializer<I> {
+impl<W: DdSketchWeight, I: DecodeInput> Deserializer<DdSketch<W>> for DdSketchDeserializer<I> {
     fn deserialize(self) -> Result<DdSketch<W>, Error> {
         if let Some(store) = self.compat_store {
             validate_store_kind(store)?;
-            deserialize_compat_sketch(self.input.as_ref(), store)
+            deserialize_compat_sketch(
+                try_whole_slice(&self.input).expect("compat requires WholeSliceInput"),
+                store,
+            )
         } else {
-            DdSketch::deserialize(self.input.as_ref())
+            decode_input(self.input, "DDSketch", deserialize_native)
         }
-    }
-}
-
-impl<W: DdSketchWeight> Deserializer<DdSketch<W>> for DdSketchDeserializer<&mut SketchSlice<'_>> {
-    fn deserialize(self) -> Result<DdSketch<W>, Error> {
-        debug_assert!(self.compat_store.is_none());
-        self.input.deserialize()
     }
 }
 

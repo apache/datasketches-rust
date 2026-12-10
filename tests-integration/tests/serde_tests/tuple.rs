@@ -21,6 +21,7 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 
+use datasketches::codec::FrameDeserializer;
 use datasketches::codec::SeededDeserializer;
 use datasketches::codec::SketchBytes;
 use datasketches::codec::SketchSlice;
@@ -471,7 +472,7 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
     let (decoded_first, decoded_second) = assert_deserialize_with_frames(
         &first,
         &second,
-        |cursor| CompactTupleSketch::<Tags>::deserialize_with(cursor),
+        |cursor| CompactTupleSketch::<Tags>::deserialize_with(FrameDeserializer::new(cursor)),
         |cursor| CompactTupleSketch::<Tags>::deserialize_with(SeededDeserializer::new(123, cursor)),
     );
     assert!(decoded_first.is_empty());
