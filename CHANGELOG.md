@@ -13,7 +13,7 @@ All significant changes to this project will be documented in this file.
 ### New features
 
 * Add Classic Quantiles (`QuantilesSketch`, `quantiles` feature) for ordered items, with exact extrema, merging across precisions, compact interchange with DataSketches Java and C++, and support for reading Java's default doubles format.
-* Add `codec::Deserializer<T>`, `codec::FrameDeserializer`, `codec::SeededDeserializer`, `codec::DecodeInput`, `codec::WholeSliceInput`, `ddsketch::DdSketchDeserializer`, `density::KernelDeserializer`, and `tdigest::TDigestDeserializer`, extend `codec::SketchSlice` with `Copy`, `From<&[u8]>`, `std::io::Read`, `position()`, `is_empty()`, and `'a`-lifetime `remaining()`, and add `deserialize_with` across all 16 sketch families (supporting transactional `FrameDeserializer` decoding across the 15 self-delimiting families, plus format- and option-specific deserializers).
+* Add `codec::Deserializer<T>`, `codec::FrameDeserializer`, `codec::SeededDeserializer`, `ddsketch::DdSketchDeserializer`, `density::KernelDeserializer`, and `tdigest::TDigestDeserializer`, extend `codec::SketchSlice` with `Copy`, `From<&[u8]>`, `std::io::Read`, `position()`, `is_empty()`, and `'a`-lifetime `remaining()`, and add `deserialize_with` across all 16 sketch families (supporting transactional `FrameDeserializer` decoding across the 15 self-delimiting families, plus format- and option-specific deserializers).
 
 ### Performance improvements
 

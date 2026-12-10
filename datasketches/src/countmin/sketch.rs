@@ -19,7 +19,6 @@ use std::fmt;
 use std::hash::Hash;
 use std::hash::Hasher;
 
-use crate::codec::DecodeInput;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
@@ -28,7 +27,6 @@ use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::insufficient_data;
-use crate::codec::deserializer::decode_input_with_eof;
 use crate::codec::family::Family;
 use crate::countmin::CountMinValue;
 use crate::countmin::UnsignedCountMinValue;
@@ -567,10 +565,9 @@ impl<T: CountMinValue> CountMinSketch<T> {
     /// * [`FrameDeserializer`]: Decodes one frame from a [`SketchSlice`] with the default seed
     ///   (`DEFAULT_UPDATE_SEED`), advancing the cursor on success and leaving it unchanged on
     ///   error.
-    /// * [`SeededDeserializer<I>`](SeededDeserializer) (`I:` [`DecodeInput`]): Decodes with a
-    ///   custom hash seed. Whole-slice inputs (`&[u8]`, `&Vec<u8>`, `&[u8; N]`) reject trailing
-    ///   bytes. A cursor (`&mut SketchSlice<'_>`) advances by one frame on success and stays
-    ///   unchanged on error.
+    /// * [`SeededDeserializer::new`] decodes a complete `&[u8]` with a custom hash seed and rejects
+    ///   trailing bytes. [`SeededDeserializer::frame`] uses the supplied seed to decode one frame
+    ///   from a `&mut SketchSlice<'_>`, advancing the cursor only on success.
     ///
     /// # Errors
     ///
@@ -736,10 +733,10 @@ impl<T: CountMinValue> Deserializer<CountMinSketch<T>> for FrameDeserializer<'_,
     }
 }
 
-impl<T: CountMinValue, I: DecodeInput> Deserializer<CountMinSketch<T>> for SeededDeserializer<I> {
+impl<T: CountMinValue> Deserializer<CountMinSketch<T>> for SeededDeserializer<'_, '_> {
     fn deserialize(self) -> Result<CountMinSketch<T>, Error> {
         let (input, seed) = self.into_parts();
-        decode_input_with_eof(input, "CountMin", |cursor, require_eof| {
+        input.decode_with_eof("CountMin", |cursor, require_eof| {
             CountMinSketch::deserialize_inner(cursor, seed, require_eof)
         })
     }

@@ -473,7 +473,9 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
         &first,
         &second,
         |cursor| CompactTupleSketch::<Tags>::deserialize_with(FrameDeserializer::new(cursor)),
-        |cursor| CompactTupleSketch::<Tags>::deserialize_with(SeededDeserializer::new(123, cursor)),
+        |cursor| {
+            CompactTupleSketch::<Tags>::deserialize_with(SeededDeserializer::frame(123, cursor))
+        },
     );
     assert!(decoded_first.is_empty());
     assert_eq!(decoded_second.serialize(), second);
@@ -481,7 +483,7 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
     second[5] |= 1 << 2;
     let mut cursor = SketchSlice::new(&second);
     let err =
-        CompactTupleSketch::<Tags>::deserialize_with(SeededDeserializer::new(123, &mut cursor))
+        CompactTupleSketch::<Tags>::deserialize_with(SeededDeserializer::frame(123, &mut cursor))
             .unwrap_err();
     assert_eq!((err.kind(), cursor.position()), (ErrorKind::InvalidData, 0));
 }

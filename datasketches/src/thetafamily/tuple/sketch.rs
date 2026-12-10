@@ -27,7 +27,6 @@ use std::hash::Hash;
 use std::iter::FusedIterator;
 use std::slice;
 
-use crate::codec::DecodeInput;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
@@ -35,7 +34,6 @@ use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in_range;
 use crate::codec::assert::insufficient_data;
-use crate::codec::deserializer::decode_input;
 use crate::codec::family::Family;
 use crate::common::NumStdDev;
 use crate::common::ResizeFactor;
@@ -668,10 +666,9 @@ impl<S> CompactTupleSketch<S> {
     /// * [`FrameDeserializer`]: Decodes one frame from a [`SketchSlice`] with the default seed
     ///   (`DEFAULT_UPDATE_SEED`), advancing the cursor on success and leaving it unchanged on
     ///   error.
-    /// * [`SeededDeserializer<I>`](SeededDeserializer) (`I:` [`DecodeInput`]): Decodes with a
-    ///   custom hash seed. Whole-slice inputs (`&[u8]`, `&Vec<u8>`, `&[u8; N]`) reject trailing
-    ///   bytes. A cursor (`&mut SketchSlice<'_>`) advances by one frame on success and stays
-    ///   unchanged on error.
+    /// * [`SeededDeserializer::new`] decodes a complete `&[u8]` with a custom hash seed and rejects
+    ///   trailing bytes. [`SeededDeserializer::frame`] uses the supplied seed to decode one frame
+    ///   from a `&mut SketchSlice<'_>`, advancing the cursor only on success.
     ///
     /// Empty sketches use the supplied seed hash regardless of the stored hash.
     ///
@@ -803,12 +800,10 @@ impl<S: TupleSummaryValue> Deserializer<CompactTupleSketch<S>> for FrameDeserial
     }
 }
 
-impl<S: TupleSummaryValue, I: DecodeInput> Deserializer<CompactTupleSketch<S>>
-    for SeededDeserializer<I>
-{
+impl<S: TupleSummaryValue> Deserializer<CompactTupleSketch<S>> for SeededDeserializer<'_, '_> {
     fn deserialize(self) -> Result<CompactTupleSketch<S>, Error> {
         let (input, seed) = self.into_parts();
-        decode_input(input, "Tuple", |cursor| {
+        input.decode("Tuple", |cursor| {
             CompactTupleSketch::deserialize_inner(cursor, seed)
         })
     }

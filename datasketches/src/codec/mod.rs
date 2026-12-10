@@ -21,11 +21,9 @@ mod decode;
 pub(crate) mod deserializer;
 mod encode;
 pub use self::decode::SketchSlice;
-pub use self::deserializer::DecodeInput;
 pub use self::deserializer::Deserializer;
 pub use self::deserializer::FrameDeserializer;
 pub use self::deserializer::SeededDeserializer;
-pub use self::deserializer::WholeSliceInput;
 pub use self::encode::SketchBytes;
 
 #[cfg(any(

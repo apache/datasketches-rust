@@ -546,7 +546,7 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
         &second,
         |cursor| CompactArrayOfDoublesSketch::deserialize_with(FrameDeserializer::new(cursor)),
         |cursor| {
-            CompactArrayOfDoublesSketch::deserialize_with(SeededDeserializer::new(123, cursor))
+            CompactArrayOfDoublesSketch::deserialize_with(SeededDeserializer::frame(123, cursor))
         },
     );
     assert!(decoded_first.is_empty());

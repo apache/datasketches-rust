@@ -528,7 +528,7 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
         &first,
         &second,
         |cursor| CountMinSketch::<u64>::deserialize_with(FrameDeserializer::new(cursor)),
-        |cursor| CountMinSketch::<u64>::deserialize_with(SeededDeserializer::new(123, cursor)),
+        |cursor| CountMinSketch::<u64>::deserialize_with(SeededDeserializer::frame(123, cursor)),
     );
     assert_eq!(decoded_first.total_weight(), 0);
     assert_eq!(decoded_second.total_weight(), 1);

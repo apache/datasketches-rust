@@ -18,8 +18,6 @@
 use std::fmt;
 
 use crate::codec::Deserializer;
-use crate::codec::WholeSliceInput;
-use crate::codec::deserializer::whole_slice;
 use crate::common::random::random_below;
 use crate::common::random::random_bit;
 use crate::density::MAX_LEVELS;
@@ -136,8 +134,7 @@ impl<T: DensityValue, K> DensitySketch<T, K> {
     ///
     /// Built-in deserializers supported by this type:
     ///
-    /// * [`KernelDeserializer<K, I>`](KernelDeserializer) (`K: Kernel<T>`, `I:`
-    ///   [`WholeSliceInput`]): Decodes a single complete image using the caller-supplied kernel and
+    /// * [`KernelDeserializer`] decodes a complete image using the caller-supplied kernel and
     ///   rejects trailing bytes.
     ///
     /// [`FrameDeserializer`](crate::codec::FrameDeserializer) cannot decode Density frames from a
@@ -302,23 +299,23 @@ impl<T: DensityValue, K> DensitySketch<T, K> {
 
 /// A deserializer for a whole density sketch with a caller-supplied kernel.
 #[derive(Debug, Clone, Copy)]
-pub struct KernelDeserializer<K, I> {
+pub struct KernelDeserializer<'a, K> {
     kernel: K,
-    input: I,
+    bytes: &'a [u8],
 }
 
-impl<K, I> KernelDeserializer<K, I> {
-    /// Creates a deserializer using `kernel` to decode `input`.
-    pub fn new(kernel: K, input: I) -> Self {
-        Self { kernel, input }
+impl<'a, K> KernelDeserializer<'a, K> {
+    /// Creates a deserializer using `kernel` to decode `bytes`.
+    pub fn new(kernel: K, bytes: &'a [u8]) -> Self {
+        Self { kernel, bytes }
     }
 }
 
-impl<T: DensityValue, K: Kernel<T>, I: WholeSliceInput> Deserializer<DensitySketch<T, K>>
-    for KernelDeserializer<K, I>
+impl<T: DensityValue, K: Kernel<T>> Deserializer<DensitySketch<T, K>>
+    for KernelDeserializer<'_, K>
 {
     fn deserialize(self) -> Result<DensitySketch<T, K>, Error> {
-        deserialize_sketch(whole_slice(&self.input), self.kernel)
+        deserialize_sketch(self.bytes, self.kernel)
     }
 }
 

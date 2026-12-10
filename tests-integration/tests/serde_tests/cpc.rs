@@ -353,7 +353,7 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
         &first,
         &second,
         |cursor| CpcSketch::deserialize_with(FrameDeserializer::new(cursor)),
-        |cursor| CpcSketch::deserialize_with(SeededDeserializer::new(123, cursor)),
+        |cursor| CpcSketch::deserialize_with(SeededDeserializer::frame(123, cursor)),
     );
     assert!(decoded_first.is_empty());
     assert_eq!(decoded_second.estimate(), sketch.estimate());

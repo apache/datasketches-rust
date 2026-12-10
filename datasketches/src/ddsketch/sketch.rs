@@ -29,37 +29,30 @@ use super::store::Store;
 use super::store::StoreKind;
 use super::store::validate_store_kind;
 use super::weight::DdSketchWeight;
-use crate::codec::DecodeInput;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::SketchSlice;
-use crate::codec::WholeSliceInput;
 use crate::codec::assert::ensure_consumed;
-use crate::codec::deserializer::decode_input;
-use crate::codec::deserializer::try_whole_slice;
 use crate::error::Error;
 
 /// A deserializer for the DataSketches DdSketch binary format and the reference compatibility
 /// format.
 #[derive(Debug, Clone, Copy)]
-pub struct DdSketchDeserializer<I> {
-    input: I,
+pub struct DdSketchDeserializer<'a> {
+    bytes: &'a [u8],
     compat_store: Option<StoreKind>,
 }
 
-impl<I> DdSketchDeserializer<I> {
+impl<'a> DdSketchDeserializer<'a> {
     /// Creates a deserializer for the DataSketches DdSketch binary format.
-    ///
-    /// See [`DecodeInput`] for strict whole-slice and transactional single-frame inputs.
-    pub fn new(input: I) -> Self {
+    /// The slice must contain exactly one image.
+    pub fn new(bytes: &'a [u8]) -> Self {
         Self {
-            input,
+            bytes,
             compat_store: None,
         }
     }
-}
 
-impl<I: WholeSliceInput> DdSketchDeserializer<I> {
     /// Configures the deserializer to read the reference compatibility format of the
     /// [Java][java-ref] and [Go][go-ref] reference DDSketch implementations into `store`.
     ///
@@ -872,11 +865,10 @@ impl<W: DdSketchWeight> DdSketch<W> {
     ///
     /// * [`FrameDeserializer`]: Decodes one frame in the DataSketches DdSketch binary format from a
     ///   [`SketchSlice`], advancing the cursor on success and leaving it unchanged on error.
-    /// * [`DdSketchDeserializer<I>`](DdSketchDeserializer) (`I:` [`DecodeInput`]): Reads the
-    ///   DataSketches DdSketch binary format with strict whole-slice or transactional single-frame
-    ///   decoding. [`DdSketchDeserializer::compat`] reads the reference compatibility format into
-    ///   the selected store and requires [`WholeSliceInput`] because that format has no frame
-    ///   delimiter.
+    /// * [`DdSketchDeserializer`] decodes a complete slice in the DataSketches DdSketch binary
+    ///   format and rejects trailing bytes. [`DdSketchDeserializer::compat`] reads the reference
+    ///   compatibility format into the selected store. That format requires a whole slice because
+    ///   it has no frame delimiter.
     ///
     /// # Errors
     ///
@@ -1123,16 +1115,13 @@ impl<W: DdSketchWeight> Deserializer<DdSketch<W>> for FrameDeserializer<'_, '_> 
     }
 }
 
-impl<W: DdSketchWeight, I: DecodeInput> Deserializer<DdSketch<W>> for DdSketchDeserializer<I> {
+impl<W: DdSketchWeight> Deserializer<DdSketch<W>> for DdSketchDeserializer<'_> {
     fn deserialize(self) -> Result<DdSketch<W>, Error> {
         if let Some(store) = self.compat_store {
             validate_store_kind(store)?;
-            deserialize_compat_sketch(
-                try_whole_slice(&self.input).expect("compat requires WholeSliceInput"),
-                store,
-            )
+            deserialize_compat_sketch(self.bytes, store)
         } else {
-            decode_input(self.input, "DDSketch", deserialize_native)
+            DdSketch::deserialize(self.bytes)
         }
     }
 }

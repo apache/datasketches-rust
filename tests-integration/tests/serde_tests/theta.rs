@@ -643,7 +643,7 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
         &first,
         &second,
         |cursor| CompactThetaSketch::deserialize_with(FrameDeserializer::new(cursor)),
-        |cursor| CompactThetaSketch::deserialize_with(SeededDeserializer::new(123, cursor)),
+        |cursor| CompactThetaSketch::deserialize_with(SeededDeserializer::frame(123, cursor)),
     );
     assert_eq!(decoded_first.num_retained(), 32);
     assert_eq!(decoded_second.num_retained(), 1);

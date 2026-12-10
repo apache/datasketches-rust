@@ -23,13 +23,11 @@ use crate::aod::hash_table::AodIter;
 use crate::aod::policy::check_num_values;
 use crate::aod::serialization::deserialize_compact;
 use crate::aod::serialization::serialize_compact;
-use crate::codec::DecodeInput;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
-use crate::codec::deserializer::decode_input;
 use crate::common::NumStdDev;
 use crate::common::ResizeFactor;
 use crate::error::Error;
@@ -590,10 +588,9 @@ impl CompactArrayOfDoublesSketch {
     /// * [`FrameDeserializer`]: Decodes one frame from a [`SketchSlice`] with the default seed
     ///   (`DEFAULT_UPDATE_SEED`), advancing the cursor on success and leaving it unchanged on
     ///   error.
-    /// * [`SeededDeserializer<I>`](SeededDeserializer) (`I:` [`DecodeInput`]): Decodes with a
-    ///   custom hash seed. Whole-slice inputs (`&[u8]`, `&Vec<u8>`, `&[u8; N]`) reject trailing
-    ///   bytes. A cursor (`&mut SketchSlice<'_>`) advances by one frame on success and stays
-    ///   unchanged on error.
+    /// * [`SeededDeserializer::new`] decodes a complete `&[u8]` with a custom hash seed and rejects
+    ///   trailing bytes. [`SeededDeserializer::frame`] uses the supplied seed to decode one frame
+    ///   from a `&mut SketchSlice<'_>`, advancing the cursor only on success.
     ///
     /// Empty sketches use the supplied seed hash regardless of the stored hash.
     ///
@@ -613,12 +610,10 @@ impl Deserializer<CompactArrayOfDoublesSketch> for FrameDeserializer<'_, '_> {
     }
 }
 
-impl<I: DecodeInput> Deserializer<CompactArrayOfDoublesSketch> for SeededDeserializer<I> {
+impl Deserializer<CompactArrayOfDoublesSketch> for SeededDeserializer<'_, '_> {
     fn deserialize(self) -> Result<CompactArrayOfDoublesSketch, Error> {
         let (input, seed) = self.into_parts();
-        decode_input(input, "ArrayOfDoubles", |cursor| {
-            deserialize_compact(cursor, seed)
-        })
+        input.decode("ArrayOfDoubles", |cursor| deserialize_compact(cursor, seed))
     }
 }
 

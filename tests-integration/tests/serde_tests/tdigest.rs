@@ -553,14 +553,14 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
     let decoders: [(Decoder, Decoder); 2] = [
         (
             |cursor| TDigest::deserialize_with(FrameDeserializer::new(cursor)),
-            |input| TDigest::deserialize_with(TDigestDeserializer::new(input).f32()),
+            |input| TDigest::deserialize_with(TDigestDeserializer::frame(input).f32()),
         ),
         (
             |input| {
                 TDigestMut::deserialize_with(FrameDeserializer::new(input)).map(TDigestMut::freeze)
             },
             |input| {
-                TDigestMut::deserialize_with(TDigestDeserializer::new(input).f32())
+                TDigestMut::deserialize_with(TDigestDeserializer::frame(input).f32())
                     .map(TDigestMut::freeze)
             },
         ),
