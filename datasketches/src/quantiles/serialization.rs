@@ -111,6 +111,9 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
 
     /// Deserializes a version `3` Classic Quantiles sketch.
     ///
+    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] for cursor
+    /// decoding.
+    ///
     /// For noncompact images, [`QuantilesValue::MIN_SERIALIZED_SIZE`] must equal `8`.
     /// The decoder must consume exactly eight bytes per item.
     ///
@@ -273,14 +276,19 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
 }
 
 impl<T> QuantilesSketch<T> {
-    /// Deserializes one sketch using the supplied deserializer.
+    /// Deserializes a sketch using the supplied [`Deserializer`].
     ///
-    /// A `&[u8]` must contain exactly one sketch. A `&mut SketchSlice<'_>` advances
-    /// past one sketch on success and retains its position on error.
+    /// # Deserializers
+    ///
+    /// Built-in deserializers supported by this type:
+    ///
+    /// * `&[u8]`: Decodes a single complete image and rejects trailing bytes.
+    /// * `&mut SketchSlice<'_>`: Decodes one frame from a [`SketchSlice`], advancing the cursor on
+    ///   success and leaving it unchanged on error.
     ///
     /// # Errors
     ///
-    /// Returns any error reported by the deserializer.
+    /// Returns any error produced by `deserializer`.
     pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
         deserializer.deserialize()
     }

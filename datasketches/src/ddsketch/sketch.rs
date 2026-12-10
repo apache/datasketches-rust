@@ -840,6 +840,8 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// Deserializes a sketch from this crate's native `DDSKETCH` binary format, restoring its
     /// encoded [`StoreKind`] and exact summary statistics (when present).
     ///
+    /// The slice must contain exactly one image.
+    ///
     /// Note: the native `Family::DDSKETCH` (`id = 25`) wire format is experimental and may change
     /// in future releases while cross-language DataSketches standardization is underway. Use
     /// [`Self::deserialize_with`] with [`DdSketchDeserializer::compat`] to decode compact
@@ -854,15 +856,29 @@ impl<W: DdSketchWeight> DdSketch<W> {
         Self::deserialize_with(bytes)
     }
 
-    /// Deserializes a sketch using the supplied deserializer.
+    /// Deserializes a sketch using the supplied [`Deserializer`].
     ///
-    /// A `&[u8]` must contain exactly one sketch. A `&mut SketchSlice<'_>` advances
-    /// by one sketch on success and remains unchanged on error. These inputs use the native format.
-    /// Use [`DdSketchDeserializer::compat`] for the Datadog flag-block format.
+    /// # Deserializers
+    ///
+    /// Built-in deserializers supported by this type:
+    ///
+    /// * `&[u8]`: Decodes a single complete native `DDSKETCH` image and rejects trailing bytes.
+    /// * `&mut SketchSlice<'_>`: Decodes one native `DDSKETCH` frame from a [`SketchSlice`],
+    ///   advancing the cursor on success and leaving it unchanged on error.
+    /// * [`DdSketchDeserializer<I>`](DdSketchDeserializer) (`I: AsRef<[u8]>`): Decodes a single
+    ///   complete image and rejects trailing bytes. The native format is the default.
+    ///   [`DdSketchDeserializer::compat`] decodes the compact reference format into the selected
+    ///   store.
+    /// * [`DdSketchDeserializer<&mut SketchSlice<'_>>`](DdSketchDeserializer): Decodes one native
+    ///   `DDSKETCH` frame from a [`SketchSlice`], advancing the cursor on success and leaving it
+    ///   unchanged on error.
+    ///
+    /// Compatibility mode requires a whole-slice input (`I: AsRef<[u8]>`). Cursor decoding is
+    /// unavailable because the compact reference format has no end-of-sketch delimiter.
     ///
     /// # Errors
     ///
-    /// Propagates errors from the supplied deserializer.
+    /// Returns any error produced by `deserializer`.
     pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
         deserializer.deserialize()
     }

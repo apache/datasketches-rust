@@ -91,10 +91,19 @@ cargo run --release --package datagen -- --output-dir target/snapshots --sketch 
 
 - Describe types with noun phrases and API behavior with third-person present-tense verbs such as `Creates`, `Updates`, and `Returns`.
 - End summary sentences with punctuation, and format Rust identifiers, literals, and numeric ranges as inline code.
-- Put contract and compatibility sections before examples. When applicable, order sections as `# Errors`, `# Panics`, `# Cross-language compatibility`, and `# Examples`, including only sections that apply.
+- Put contract and compatibility sections before examples. When applicable, order sections as `# Deserializers`, `# Errors`, `# Panics`, `# Cross-language compatibility`, and `# Examples`, including only sections that apply.
 - Document return values and error conditions on the relevant methods rather than repeating them in crate or module overviews.
 - Describe this crate's own capabilities and contracts in language-neutral terms first. Name another implementation (`DataSketches Java`, `DataSketches C++`, `DataSketches Go`, or `DataSketches Python`) only when documenting interoperability requirements, format variants, or behavior differences; retain repository references such as `datasketches-java` in internal code comments.
 - Keep imports visible in doctests. A trailing hidden `Ok(...)` may be used to support `?`.
+
+#### Deserialization
+
+Document built-in [`codec::Deserializer`] support consistently on every sketch's `deserialize_with` method:
+
+- Add a dedicated `# Deserializers` section using a bulleted list with one entry per built-in deserializer type (or input form) supported by that sketch.
+- For each bullet, name the exact type (with an intra-doc link where applicable) and state both its framing contract (strict whole-slice decoding that rejects trailing bytes for `&[u8]` / `AsRef<[u8]>`, or transactional single-frame decoding that advances on success and leaves the cursor unchanged on error for `&mut SketchSlice<'_>`) and any format or configuration contract (default vs custom hash seed, scalar precision, compatibility format and target store, or caller-supplied kernel).
+- When cursor-based `SketchSlice` decoding or a format combination is intentionally unsupported for a sketch (such as `DensitySketch` or `DdSketch` compatibility mode), state that omission and its reason explicitly under `# Deserializers`.
+- Keep `deserialize` focused on the default strict whole-slice contract and point callers to `deserialize_with` for cursor framing, custom options, or alternate formats.
 
 #### Cross-language compatibility
 

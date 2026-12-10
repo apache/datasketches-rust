@@ -728,6 +728,9 @@ impl<T: KllValue + Ord> KllSketch<T> {
 
     /// Deserializes a sketch from bytes in compact form.
     ///
+    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] for cursor
+    /// decoding.
+    ///
     /// Also accepts data serialized by other DataSketches implementations when both
     /// sides use the same [`KllValue`] item encoding.
     ///
@@ -744,14 +747,19 @@ impl<T: KllValue + Ord> KllSketch<T> {
 }
 
 impl<T> KllSketch<T> {
-    /// Deserializes one sketch using the supplied deserializer.
+    /// Deserializes a sketch using the supplied [`Deserializer`].
     ///
-    /// A `&[u8]` must contain exactly one sketch. A `&mut SketchSlice<'_>` advances
-    /// past one sketch on success and retains its position on error.
+    /// # Deserializers
+    ///
+    /// Built-in deserializers supported by this type:
+    ///
+    /// * `&[u8]`: Decodes a single complete image and rejects trailing bytes.
+    /// * `&mut SketchSlice<'_>`: Decodes one frame from a [`SketchSlice`], advancing the cursor on
+    ///   success and leaving it unchanged on error.
     ///
     /// # Errors
     ///
-    /// Returns any error reported by the deserializer.
+    /// Returns any error produced by `deserializer`.
     pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
         deserializer.deserialize()
     }

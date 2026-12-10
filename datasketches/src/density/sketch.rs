@@ -98,6 +98,8 @@ impl<T: DensityValue> DensitySketch<T, GaussianKernel> {
 
     /// Deserializes a sketch from bytes using [`GaussianKernel`].
     ///
+    /// The slice must contain exactly one image.
+    ///
     /// Also accepts data serialized by other DataSketches implementations when both sides use the
     /// same coordinate type and [`GaussianKernel`]. Use [`Self::deserialize_with`] with
     /// [`KernelDeserializer`] for sketches built with a custom [`Kernel`]. See the
@@ -126,19 +128,32 @@ impl<T: DensityValue> DensitySketch<T, GaussianKernel> {
 }
 
 impl<T: DensityValue, K> DensitySketch<T, K> {
-    /// Deserializes a sketch using the supplied deserializer.
+    /// Deserializes a sketch using the supplied [`Deserializer`].
     ///
-    /// A `&[u8]` decodes a whole sketch using [`GaussianKernel`]. Use [`KernelDeserializer`]
-    /// to supply the kernel for a whole sketch.
+    /// # Deserializers
+    ///
+    /// Built-in deserializers supported by this type:
+    ///
+    /// * `&[u8]` (when `K = GaussianKernel`): Decodes a single complete image using
+    ///   [`GaussianKernel`] and rejects trailing bytes.
+    /// * [`KernelDeserializer<K, I>`](KernelDeserializer) (`K: Kernel<T>`, `I: AsRef<[u8]>`):
+    ///   Decodes a single complete image using the caller-supplied kernel and rejects trailing
+    ///   bytes.
+    ///
+    /// Cursor decoding with [`SketchSlice`](crate::codec::SketchSlice) is unsupported because the
+    /// Density wire format cannot delimit a frame when legacy DataSketches C++ writers include
+    /// trailing empty top levels.
+    ///
+    /// # Errors
+    ///
+    /// Returns any error produced by `deserializer`. The built-in deserializers return
+    /// `InvalidData` if the image is truncated, malformed, or contains non-finite coordinates.
+    ///
+    /// # Cross-language compatibility
     ///
     /// Also accepts data serialized by other DataSketches implementations when both sides use the
     /// same coordinate type and an equivalent kernel. See the
     /// [module documentation](crate::density#cross-language-compatibility) for compatibility notes.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
-    /// malformed, or contains non-finite coordinates.
     ///
     /// # Examples
     ///

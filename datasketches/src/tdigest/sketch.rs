@@ -437,6 +437,8 @@ impl TDigestMut {
 
     /// Deserializes a mutable t-digest from the standard double-precision format.
     ///
+    /// The slice must contain exactly one image.
+    ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
     /// The format of the [reference implementation](https://github.com/tdunning/t-digest) is
@@ -464,15 +466,29 @@ impl TDigestMut {
         Self::deserialize_with(bytes)
     }
 
-    /// Deserializes a sketch using the supplied deserializer.
+    /// Deserializes a t-digest using the supplied [`Deserializer`].
     ///
-    /// A `&[u8]` must contain exactly one sketch. A `&mut SketchSlice<'_>` advances
-    /// by one sketch on success and remains unchanged on error. Use
-    /// [`TDigestDeserializer::f32`] with either input for single-precision images.
+    /// # Deserializers
+    ///
+    /// Built-in deserializers supported by this type:
+    ///
+    /// * `&[u8]`: Decodes a single complete double-precision (`f64`) or auto-detected reference
+    ///   implementation image and rejects trailing bytes.
+    /// * `&mut SketchSlice<'_>`: Decodes one double-precision (`f64`) or reference implementation
+    ///   frame from a [`SketchSlice`], advancing the cursor on success and leaving it unchanged on
+    ///   error.
+    /// * [`TDigestDeserializer<I>`](TDigestDeserializer) (`I: AsRef<[u8]>`): Decodes a single
+    ///   complete image and rejects trailing bytes. [`TDigestDeserializer::f64`] selects double
+    ///   precision (the default). [`TDigestDeserializer::f32`] selects the compact DataSketches C++
+    ///   `tdigest<float>` format.
+    /// * [`TDigestDeserializer<&mut SketchSlice<'_>>`](TDigestDeserializer): Decodes one frame from
+    ///   a [`SketchSlice`] in the configured precision ([`f64`](TDigestDeserializer::f64) or
+    ///   [`f32`](TDigestDeserializer::f32)), advancing the cursor on success and leaving it
+    ///   unchanged on error.
     ///
     /// # Errors
     ///
-    /// Propagates errors from the supplied deserializer.
+    /// Returns any error produced by `deserializer`.
     pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
         deserializer.deserialize()
     }
@@ -708,6 +724,8 @@ impl TDigest {
 
     /// Deserializes an immutable t-digest from the standard double-precision format.
     ///
+    /// The slice must contain exactly one image.
+    ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
     /// The format of the [reference implementation](https://github.com/tdunning/t-digest) is
@@ -721,15 +739,31 @@ impl TDigest {
         Self::deserialize_with(bytes)
     }
 
-    /// Deserializes a sketch using the supplied deserializer.
+    /// Deserializes a t-digest using the supplied [`Deserializer`].
     ///
-    /// A `&[u8]` must contain exactly one sketch. A `&mut SketchSlice<'_>` advances
-    /// by one sketch on success and remains unchanged on error. Use
-    /// [`TDigestDeserializer::f32`] with either input for single-precision images.
+    /// The built-in deserializers freeze the decoded image into an immutable [`TDigest`].
+    ///
+    /// # Deserializers
+    ///
+    /// Built-in deserializers supported by this type:
+    ///
+    /// * `&[u8]`: Decodes a single complete double-precision (`f64`) or auto-detected reference
+    ///   implementation image and rejects trailing bytes.
+    /// * `&mut SketchSlice<'_>`: Decodes one double-precision (`f64`) or reference implementation
+    ///   frame from a [`SketchSlice`], advancing the cursor on success and leaving it unchanged on
+    ///   error.
+    /// * [`TDigestDeserializer<I>`](TDigestDeserializer) (`I: AsRef<[u8]>`): Decodes a single
+    ///   complete image and rejects trailing bytes. [`TDigestDeserializer::f64`] selects double
+    ///   precision (the default). [`TDigestDeserializer::f32`] selects the compact DataSketches C++
+    ///   `tdigest<float>` format.
+    /// * [`TDigestDeserializer<&mut SketchSlice<'_>>`](TDigestDeserializer): Decodes one frame from
+    ///   a [`SketchSlice`] in the configured precision ([`f64`](TDigestDeserializer::f64) or
+    ///   [`f32`](TDigestDeserializer::f32)), advancing the cursor on success and leaving it
+    ///   unchanged on error.
     ///
     /// # Errors
     ///
-    /// Propagates errors from the supplied deserializer.
+    /// Returns any error produced by `deserializer`.
     pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
         deserializer.deserialize()
     }

@@ -558,6 +558,9 @@ impl CompactArrayOfDoublesSketch {
 
     /// Deserializes a compact ArrayOfDoubles sketch using the default seed.
     ///
+    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] for cursor decoding
+    /// or a custom hash seed.
+    ///
     /// Also accepts data serialized by other DataSketches implementations when encoded in the
     /// compact ArrayOfDoubles format (`sketch_type = 3`). DataSketches Java's updatable
     /// (`sketch_type = 2`) and union (`sketch_type = 4`) images must be compacted via
@@ -572,18 +575,29 @@ impl CompactArrayOfDoublesSketch {
         Self::deserialize_with(bytes)
     }
 
-    /// Deserializes a sketch using the supplied deserializer.
+    /// Deserializes a sketch using the supplied [`Deserializer`].
     ///
-    /// A `&[u8]` must contain exactly one sketch. A `&mut SketchSlice<'_>` advances
-    /// by one sketch on success and remains unchanged on error. Both use the default seed.
-    /// Use `SeededDeserializer::new(seed, &bytes)` or `SeededDeserializer::new(seed, &mut cursor)`
-    /// to supply a custom seed.
+    /// # Deserializers
+    ///
+    /// Built-in deserializers supported by this type:
+    ///
+    /// * `&[u8]`: Decodes a single complete image using the default hash seed
+    ///   (`DEFAULT_UPDATE_SEED`) and rejects trailing bytes.
+    /// * `&mut SketchSlice<'_>`: Decodes one frame from a [`SketchSlice`] using the default seed,
+    ///   advancing the cursor on success and leaving it unchanged on error.
+    /// * [`SeededDeserializer<I>`](SeededDeserializer) (`I: AsRef<[u8]>`): Decodes a single
+    ///   complete image using a custom hash seed and rejects trailing bytes.
+    /// * [`SeededDeserializer<&mut SketchSlice<'_>>`](SeededDeserializer): Decodes one frame from a
+    ///   [`SketchSlice`] using a custom hash seed, advancing the cursor on success and leaving it
+    ///   unchanged on error.
     ///
     /// Empty sketches use the supplied seed hash regardless of the stored hash.
     ///
     /// # Errors
     ///
-    /// Propagates errors from the supplied deserializer.
+    /// Returns any error produced by `deserializer`. The built-in deserializers return
+    /// `InvalidData` if a custom seed's 16-bit hash is the reserved value `0` or fails to match a
+    /// seed hash validated by the image format.
     pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
         deserializer.deserialize()
     }

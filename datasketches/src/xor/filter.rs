@@ -495,6 +495,9 @@ impl XorFilter {
 
     /// Deserializes an owned filter from bytes.
     ///
+    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] for cursor
+    /// decoding.
+    ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
     /// # Errors
@@ -509,14 +512,19 @@ impl XorFilter {
         Ok(sketch)
     }
 
-    /// Deserializes one filter using the supplied deserializer.
+    /// Deserializes a filter using the supplied [`Deserializer`].
     ///
-    /// A `&[u8]` must contain exactly one filter. A `&mut SketchSlice<'_>` advances
-    /// past one filter on success and retains its position on error.
+    /// # Deserializers
+    ///
+    /// Built-in deserializers supported by this type:
+    ///
+    /// * `&[u8]`: Decodes a single complete image and rejects trailing bytes.
+    /// * `&mut SketchSlice<'_>`: Decodes one frame from a [`SketchSlice`], advancing the cursor on
+    ///   success and leaving it unchanged on error.
     ///
     /// # Errors
     ///
-    /// Returns any error reported by the deserializer.
+    /// Returns any error produced by `deserializer`.
     pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
         deserializer.deserialize()
     }
