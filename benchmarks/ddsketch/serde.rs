@@ -19,8 +19,8 @@ use std::hint::black_box;
 
 use benchmarks::Bencher;
 use benchmarks::Runner;
-use datasketches::ddsketch::CompatDeserializer;
 use datasketches::ddsketch::DdSketch;
+use datasketches::ddsketch::DdSketchDeserializer;
 use datasketches::ddsketch::StoreKind;
 
 use super::support::partial_f64_sketches;
@@ -100,10 +100,9 @@ fn compat_deserialize_full_u64(bencher: Bencher) {
     let bytes = prepared_sketch().serialize_compat().unwrap();
 
     bencher.bench_local(|| {
-        DdSketch::<u64>::deserialize_with(CompatDeserializer::new(
-            black_box(&bytes),
-            StoreKind::default(),
-        ))
+        DdSketch::<u64>::deserialize_with(
+            DdSketchDeserializer::new(black_box(&bytes)).compat(StoreKind::default()),
+        )
         .unwrap()
     });
 }
@@ -112,10 +111,9 @@ fn compat_deserialize_full_f64(bencher: Bencher) {
     let bytes = prepared_f64_sketch().serialize_compat().unwrap();
 
     bencher.bench_local(|| {
-        DdSketch::<f64>::deserialize_with(CompatDeserializer::new(
-            black_box(&bytes),
-            StoreKind::default(),
-        ))
+        DdSketch::<f64>::deserialize_with(
+            DdSketchDeserializer::new(black_box(&bytes)).compat(StoreKind::default()),
+        )
         .unwrap()
     });
 }

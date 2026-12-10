@@ -221,7 +221,7 @@ fn rust_v1_custom_seed_image() -> Vec<u8> {
 fn legacy_rust_v1_image_preserves_queries_updates_and_merges() {
     let image = rust_v1_custom_seed_image();
     let mut sketch =
-        CountMinSketch::<u64>::deserialize_with(SeededDeserializer::new(&image, 123)).unwrap();
+        CountMinSketch::<u64>::deserialize_with(SeededDeserializer::new(123, &image)).unwrap();
     assert_eq!(sketch.total_weight(), 10);
     assert_eq!(sketch.estimate(1u64), 10);
     assert_eq!(sketch.serialize(), image);
@@ -232,7 +232,7 @@ fn legacy_rust_v1_image_preserves_queries_updates_and_merges() {
     assert_eq!(sketch.serialize()[1], 1);
 
     let mut merged =
-        CountMinSketch::<u64>::deserialize_with(SeededDeserializer::new(&image, 123)).unwrap();
+        CountMinSketch::<u64>::deserialize_with(SeededDeserializer::new(123, &image)).unwrap();
     merged.merge(&sketch).unwrap();
     assert_eq!(merged.total_weight(), 25);
     assert_eq!(merged.estimate(1u64), 25);
@@ -241,8 +241,8 @@ fn legacy_rust_v1_image_preserves_queries_updates_and_merges() {
 #[test]
 fn rejects_merge_across_serial_versions() {
     let legacy = CountMinSketch::<u64>::deserialize_with(SeededDeserializer::new(
-        &rust_v1_custom_seed_image(),
         123,
+        &rust_v1_custom_seed_image(),
     ))
     .unwrap();
     let mut current = CountMinSketch::<u64>::with_seed(1, 5, 123).unwrap();
@@ -297,7 +297,7 @@ fn assert_v1_snapshot(
     let mut bytes = fs::read(&path).unwrap();
 
     let sketch =
-        CountMinSketch::<u64>::deserialize_with(SeededDeserializer::new(&bytes, seed)).unwrap();
+        CountMinSketch::<u64>::deserialize_with(SeededDeserializer::new(seed, &bytes)).unwrap();
 
     assert_eq!(sketch.num_hashes(), expected_num_hashes);
     assert_eq!(sketch.num_buckets(), expected_num_buckets);
@@ -309,7 +309,7 @@ fn assert_v1_snapshot(
     assert_eq!(roundtrip, bytes, "round-trip bytes differ for {filename}");
     bytes.push(0);
     assert_eq!(
-        CountMinSketch::<u64>::deserialize_with(SeededDeserializer::new(&bytes, seed))
+        CountMinSketch::<u64>::deserialize_with(SeededDeserializer::new(seed, &bytes))
             .unwrap_err()
             .kind(),
         ErrorKind::InvalidData,
@@ -363,7 +363,7 @@ fn test_deserialize_cpp_snapshot_with_wrong_seed() {
     let bytes = fs::read(&path).unwrap();
 
     let err =
-        CountMinSketch::<u64>::deserialize_with(SeededDeserializer::new(&bytes, 9000)).unwrap_err();
+        CountMinSketch::<u64>::deserialize_with(SeededDeserializer::new(9000, &bytes)).unwrap_err();
     assert_that!(err.message(), contains_substring("incompatible seed hash"));
 }
 
@@ -375,7 +375,7 @@ fn zero_seed_hash_uses_the_callers_error_kind() {
     let path = serialization_test_data("cpp_generated_files", "count_min_empty_cpp.sk");
     let bytes = fs::read(&path).unwrap();
     let deserialization_error =
-        CountMinSketch::<u64>::deserialize_with(SeededDeserializer::new(&bytes, ZERO_HASH_SEED))
+        CountMinSketch::<u64>::deserialize_with(SeededDeserializer::new(ZERO_HASH_SEED, &bytes))
             .unwrap_err();
     assert_eq!(deserialization_error.kind(), ErrorKind::InvalidData);
 }
@@ -396,7 +396,7 @@ fn assert_v2_snapshot(dir: &str, filename: &str, seed: u64, n: u64) {
                 .kind(),
             ErrorKind::InvalidData
         );
-        CountMinSketch::<i64>::deserialize_with(SeededDeserializer::new(&bytes, seed)).unwrap()
+        CountMinSketch::<i64>::deserialize_with(SeededDeserializer::new(seed, &bytes)).unwrap()
     };
 
     let expected_total_weight = (n * (n + 3) / 2) as i64;
@@ -502,7 +502,7 @@ fn test_serialize_deserialize_non_empty_u64() {
     }
     let bytes = sketch.serialize();
     let decoded =
-        CountMinSketch::<u64>::deserialize_with(SeededDeserializer::new(&bytes, 123)).unwrap();
+        CountMinSketch::<u64>::deserialize_with(SeededDeserializer::new(123, &bytes)).unwrap();
     assert_eq!(decoded.total_weight(), sketch.total_weight());
     assert_eq!(decoded.estimate(42u64), sketch.estimate(42u64));
 }
@@ -527,9 +527,7 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
         &first,
         &second,
         |cursor| CountMinSketch::<u64>::deserialize_with(cursor),
-        |cursor| {
-            CountMinSketch::<u64>::deserialize_with(SeededDeserializer::from_slice(cursor, 123))
-        },
+        |cursor| CountMinSketch::<u64>::deserialize_with(SeededDeserializer::new(123, cursor)),
     );
     assert_eq!(decoded_first.total_weight(), 0);
     assert_eq!(decoded_second.total_weight(), 1);

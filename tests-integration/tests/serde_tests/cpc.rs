@@ -105,7 +105,7 @@ fn test_union_serialize_all_flavors_and_subsequent_merges() {
                 ErrorKind::InvalidData
             );
             let decoded =
-                CpcSketch::deserialize_with(SeededDeserializer::new(&bytes, SEED)).unwrap();
+                CpcSketch::deserialize_with(SeededDeserializer::new(SEED, &bytes)).unwrap();
             assert_eq!(decoded.lg_k(), expected_sketch.lg_k());
             assert_eq!(decoded.is_empty(), expected_sketch.is_empty());
             assert_eq!(decoded.estimate(), expected_sketch.estimate());
@@ -352,7 +352,7 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
         &first,
         &second,
         |cursor| CpcSketch::deserialize_with(cursor),
-        |cursor| CpcSketch::deserialize_with(SeededDeserializer::from_slice(cursor, 123)),
+        |cursor| CpcSketch::deserialize_with(SeededDeserializer::new(123, cursor)),
     );
     assert!(decoded_first.is_empty());
     assert_eq!(decoded_second.estimate(), sketch.estimate());

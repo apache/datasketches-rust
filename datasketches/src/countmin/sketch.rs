@@ -553,7 +553,8 @@ impl<T: CountMinValue> CountMinSketch<T> {
     ///
     /// A `&[u8]` must contain exactly one sketch. A `&mut SketchSlice<'_>` advances
     /// by one sketch on success and remains unchanged on error. Both use the default seed.
-    /// Wrap either input in a [`SeededDeserializer`] to supply a custom seed.
+    /// Use `SeededDeserializer::new(seed, &bytes)` or `SeededDeserializer::new(seed, &mut cursor)`
+    /// to supply a custom seed.
     ///
     /// # Errors
     ///
@@ -569,7 +570,7 @@ impl<T: CountMinValue> CountMinSketch<T> {
     /// sketch.update(1i64);
     /// let bytes = sketch.serialize();
     /// let decoded =
-    ///     CountMinSketch::<i64>::deserialize_with(SeededDeserializer::new(&bytes, 7)).unwrap();
+    ///     CountMinSketch::<i64>::deserialize_with(SeededDeserializer::new(7, &bytes)).unwrap();
     /// assert!(decoded.estimate(1i64) >= 1);
     /// ```
     pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
@@ -713,20 +714,20 @@ impl<T: CountMinValue> CountMinSketch<T> {
 
 impl<T: CountMinValue> Deserializer<CountMinSketch<T>> for &[u8] {
     fn deserialize(self) -> Result<CountMinSketch<T>, Error> {
-        SeededDeserializer::new(self, DEFAULT_UPDATE_SEED).deserialize()
+        SeededDeserializer::new(DEFAULT_UPDATE_SEED, self).deserialize()
     }
 }
 
 impl<T: CountMinValue> Deserializer<CountMinSketch<T>> for &mut SketchSlice<'_> {
     fn deserialize(self) -> Result<CountMinSketch<T>, Error> {
-        SeededDeserializer::from_slice(self, DEFAULT_UPDATE_SEED).deserialize()
+        SeededDeserializer::new(DEFAULT_UPDATE_SEED, self).deserialize()
     }
 }
 
-impl<T: CountMinValue> Deserializer<CountMinSketch<T>> for SeededDeserializer<&[u8]> {
+impl<T: CountMinValue, I: AsRef<[u8]>> Deserializer<CountMinSketch<T>> for SeededDeserializer<I> {
     fn deserialize(self) -> Result<CountMinSketch<T>, Error> {
-        let (bytes, seed) = self.into_parts();
-        let mut cursor = SketchSlice::new(bytes);
+        let (input, seed) = self.into_parts();
+        let mut cursor = SketchSlice::new(input.as_ref());
         let sketch = CountMinSketch::deserialize_inner(&mut cursor, seed, true)?;
         ensure_consumed(&cursor, "CountMin")?;
         Ok(sketch)

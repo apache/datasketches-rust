@@ -440,8 +440,8 @@ impl TDigestMut {
     /// Also accepts data serialized by other DataSketches implementations.
     ///
     /// The format of the [reference implementation](https://github.com/tdunning/t-digest) is
-    /// auto-detected. Use [`F32Deserializer`] with [`Self::deserialize_with`] for the compact
-    /// DataSketches C++ `tdigest<float>` format.
+    /// auto-detected. Use [`TDigestDeserializer::f32`] with [`Self::deserialize_with`] for the
+    /// compact DataSketches C++ `tdigest<float>` format.
     ///
     /// # Errors
     ///
@@ -467,8 +467,8 @@ impl TDigestMut {
     /// Deserializes a sketch using the supplied deserializer.
     ///
     /// A `&[u8]` must contain exactly one sketch. A `&mut SketchSlice<'_>` advances
-    /// by one sketch on success and remains unchanged on error. Wrap either input in an
-    /// [`F32Deserializer`] for single-precision images.
+    /// by one sketch on success and remains unchanged on error. Use
+    /// [`TDigestDeserializer::f32`] with either input for single-precision images.
     ///
     /// # Errors
     ///
@@ -711,8 +711,8 @@ impl TDigest {
     /// Also accepts data serialized by other DataSketches implementations.
     ///
     /// The format of the [reference implementation](https://github.com/tdunning/t-digest) is
-    /// auto-detected. Use [`F32Deserializer`] with [`Self::deserialize_with`] for the compact
-    /// DataSketches C++ `tdigest<float>` format.
+    /// auto-detected. Use [`TDigestDeserializer::f32`] with [`Self::deserialize_with`] for the
+    /// compact DataSketches C++ `tdigest<float>` format.
     ///
     /// # Errors
     ///
@@ -724,8 +724,8 @@ impl TDigest {
     /// Deserializes a sketch using the supplied deserializer.
     ///
     /// A `&[u8]` must contain exactly one sketch. A `&mut SketchSlice<'_>` advances
-    /// by one sketch on success and remains unchanged on error. Wrap either input in an
-    /// [`F32Deserializer`] for single-precision images.
+    /// by one sketch on success and remains unchanged on error. Use
+    /// [`TDigestDeserializer::f32`] with either input for single-precision images.
     ///
     /// # Errors
     ///
@@ -2314,60 +2314,65 @@ impl TDigestMut {
     }
 }
 
-/// A deserializer for compact single-precision DataSketches C++ `tdigest<float>` images.
-///
-/// Centroid means and weights are encoded as `(f32, u32)`. The header does not identify
-/// the scalar width, so callers must select this format explicitly.
+/// A deserializer for DataSketches and reference implementation t-digest images.
 #[derive(Debug, Clone, Copy)]
-pub struct F32Deserializer<I> {
+pub struct TDigestDeserializer<I> {
     input: I,
+    is_f32: bool,
 }
 
-impl<'a> F32Deserializer<&'a [u8]> {
-    /// Creates a deserializer for a whole byte slice that rejects trailing bytes.
-    pub fn new(bytes: &'a [u8]) -> Self {
-        Self { input: bytes }
+impl<I> TDigestDeserializer<I> {
+    /// Creates a deserializer for the standard double-precision or reference t-digest format.
+    ///
+    /// Pass a byte slice (or any `AsRef<[u8]>`) for strict whole-slice decoding that rejects
+    /// trailing bytes, or `&mut SketchSlice<'_>` for transactional single-frame decoding.
+    pub fn new(input: I) -> Self {
+        Self {
+            input,
+            is_f32: false,
+        }
     }
-}
 
-impl<'a, 'b> F32Deserializer<&'a mut SketchSlice<'b>> {
-    /// Creates a deserializer that advances the cursor by one frame only on success.
-    pub fn from_slice(slice: &'a mut SketchSlice<'b>) -> Self {
-        Self { input: slice }
+    /// Configures the deserializer to read the compact single-precision (`tdigest<float>`)
+    /// DataSketches format, which encodes centroid means and weights as `(f32, u32)`.
+    pub fn f32(mut self) -> Self {
+        self.is_f32 = true;
+        self
+    }
+
+    /// Configures the deserializer to read the standard double-precision (`f64`) or
+    /// auto-detected reference implementation format.
+    pub fn f64(mut self) -> Self {
+        self.is_f32 = false;
+        self
     }
 }
 
 impl Deserializer<TDigestMut> for &[u8] {
     fn deserialize(self) -> Result<TDigestMut, Error> {
-        let mut cursor = SketchSlice::new(self);
-        let sketch = TDigestMut::deserialize_impl(&mut cursor, false)?;
-        ensure_consumed(&cursor, "TDigest")?;
-        Ok(sketch)
+        TDigestDeserializer::new(self).deserialize()
     }
 }
 
 impl Deserializer<TDigestMut> for &mut SketchSlice<'_> {
     fn deserialize(self) -> Result<TDigestMut, Error> {
-        let mut cursor = *self;
-        let sketch = TDigestMut::deserialize_impl(&mut cursor, false)?;
-        *self = cursor;
-        Ok(sketch)
+        TDigestDeserializer::new(self).deserialize()
     }
 }
 
-impl Deserializer<TDigestMut> for F32Deserializer<&[u8]> {
+impl<I: AsRef<[u8]>> Deserializer<TDigestMut> for TDigestDeserializer<I> {
     fn deserialize(self) -> Result<TDigestMut, Error> {
-        let mut cursor = SketchSlice::new(self.input);
-        let sketch = TDigestMut::deserialize_impl(&mut cursor, true)?;
+        let mut cursor = SketchSlice::new(self.input.as_ref());
+        let sketch = TDigestMut::deserialize_impl(&mut cursor, self.is_f32)?;
         ensure_consumed(&cursor, "TDigest")?;
         Ok(sketch)
     }
 }
 
-impl Deserializer<TDigestMut> for F32Deserializer<&mut SketchSlice<'_>> {
+impl Deserializer<TDigestMut> for TDigestDeserializer<&mut SketchSlice<'_>> {
     fn deserialize(self) -> Result<TDigestMut, Error> {
         let mut cursor = *self.input;
-        let sketch = TDigestMut::deserialize_impl(&mut cursor, true)?;
+        let sketch = TDigestMut::deserialize_impl(&mut cursor, self.is_f32)?;
         *self.input = cursor;
         Ok(sketch)
     }
@@ -2385,13 +2390,13 @@ impl Deserializer<TDigest> for &mut SketchSlice<'_> {
     }
 }
 
-impl Deserializer<TDigest> for F32Deserializer<&[u8]> {
+impl<I: AsRef<[u8]>> Deserializer<TDigest> for TDigestDeserializer<I> {
     fn deserialize(self) -> Result<TDigest, Error> {
         TDigestMut::deserialize_with(self).map(TDigestMut::freeze)
     }
 }
 
-impl Deserializer<TDigest> for F32Deserializer<&mut SketchSlice<'_>> {
+impl Deserializer<TDigest> for TDigestDeserializer<&mut SketchSlice<'_>> {
     fn deserialize(self) -> Result<TDigest, Error> {
         TDigestMut::deserialize_with(self).map(TDigestMut::freeze)
     }

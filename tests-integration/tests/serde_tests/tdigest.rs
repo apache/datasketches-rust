@@ -19,8 +19,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use datasketches::codec::SketchSlice;
-use datasketches::tdigest::F32Deserializer;
 use datasketches::tdigest::TDigest;
+use datasketches::tdigest::TDigestDeserializer;
 use datasketches::tdigest::TDigestMut;
 use googletest::assert_that;
 use googletest::prelude::all;
@@ -45,7 +45,7 @@ fn patterned_digest(k: u16, len: usize, salt: usize) -> TDigestMut {
 fn test_sketch_file(path: PathBuf, n: u64, with_buffer: bool, is_f32: bool) {
     let bytes = fs::read(&path).unwrap();
     let td = if is_f32 {
-        TDigestMut::deserialize_with(F32Deserializer::new(&bytes))
+        TDigestMut::deserialize_with(TDigestDeserializer::new(&bytes).f32())
     } else {
         TDigestMut::deserialize(&bytes)
     }
@@ -375,7 +375,7 @@ fn test_deserialize_single_sample_requires_equal_extrema() {
                     }
                 }
                 let result = if is_f32 {
-                    TDigestMut::deserialize_with(F32Deserializer::new(&bytes))
+                    TDigestMut::deserialize_with(TDigestDeserializer::new(&bytes).f32())
                 } else {
                     TDigestMut::deserialize(&bytes)
                 };
@@ -542,7 +542,7 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
     .unwrap();
     let bytes = [single.as_slice(), reference.as_slice()].concat();
     assert_eq!(
-        TDigest::deserialize_with(F32Deserializer::new(&bytes))
+        TDigest::deserialize_with(TDigestDeserializer::new(&bytes).f32())
             .unwrap_err()
             .kind(),
         ErrorKind::InvalidData
@@ -552,12 +552,12 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
     let decoders: [(Decoder, Decoder); 2] = [
         (
             |cursor| TDigest::deserialize_with(cursor),
-            |input| TDigest::deserialize_with(F32Deserializer::from_slice(input)),
+            |input| TDigest::deserialize_with(TDigestDeserializer::new(input).f32()),
         ),
         (
             |input| TDigestMut::deserialize_with(input).map(TDigestMut::freeze),
             |input| {
-                TDigestMut::deserialize_with(F32Deserializer::from_slice(input))
+                TDigestMut::deserialize_with(TDigestDeserializer::new(input).f32())
                     .map(TDigestMut::freeze)
             },
         ),

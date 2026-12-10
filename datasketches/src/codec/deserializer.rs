@@ -15,13 +15,12 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use super::SketchSlice;
 use crate::error::Error;
 
 /// A deserializer for a value of type `T`.
 ///
 /// Stateless or single-shot deserializers implement this trait by value.
-/// Stateful deserializers such as [`SketchSlice`] implement it for `&mut Self`
+/// Stateful deserializers such as [`SketchSlice`](super::SketchSlice) implement it for `&mut Self`
 /// so callers retain ownership of the cursor state across calls.
 /// When reusing a `cursor: &mut SketchSlice<'_>` across calls, pass `&mut *cursor`
 /// to reborrow it explicitly instead of moving the mutable reference.
@@ -45,21 +44,15 @@ pub struct SeededDeserializer<I> {
     seed: u64,
 }
 
-impl<'a> SeededDeserializer<&'a [u8]> {
-    /// Creates a deserializer for a whole byte slice and rejects trailing bytes during decoding.
-    pub fn new(bytes: &'a [u8], seed: u64) -> Self {
-        Self { input: bytes, seed }
-    }
-}
-
-impl<'a, 'b> SeededDeserializer<&'a mut SketchSlice<'b>> {
-    /// Creates a deserializer that advances the cursor by one frame only on success.
-    pub fn from_slice(slice: &'a mut SketchSlice<'b>, seed: u64) -> Self {
-        Self { input: slice, seed }
-    }
-}
-
 impl<I> SeededDeserializer<I> {
+    /// Creates a deserializer using `seed` to decode `input`.
+    ///
+    /// Pass a byte slice (or any `AsRef<[u8]>`) for strict whole-slice decoding that rejects
+    /// trailing bytes, or `&mut SketchSlice<'_>` for transactional single-frame decoding.
+    pub fn new(seed: u64, input: I) -> Self {
+        Self { input, seed }
+    }
+
     /// Returns the hash seed used for decoding.
     pub fn seed(&self) -> u64 {
         self.seed

@@ -151,7 +151,7 @@ impl<T: DensityValue, K> DensitySketch<T, K> {
     /// sketch.update(&[0.0, 1.0])?;
     /// let bytes = sketch.serialize();
     /// let decoded =
-    ///     DensitySketch::<f64, _>::deserialize_with(KernelDeserializer::new(&bytes, GaussianKernel))?;
+    ///     DensitySketch::<f64, _>::deserialize_with(KernelDeserializer::new(GaussianKernel, &bytes))?;
     /// assert_eq!(decoded.total_weight(), 1);
     /// # Ok::<(), datasketches::error::Error>(())
     /// ```
@@ -286,15 +286,15 @@ impl<T: DensityValue, K> DensitySketch<T, K> {
 
 /// A deserializer for a whole density sketch with a caller-supplied kernel.
 #[derive(Debug, Clone, Copy)]
-pub struct KernelDeserializer<'a, K> {
-    bytes: &'a [u8],
+pub struct KernelDeserializer<K, I> {
     kernel: K,
+    input: I,
 }
 
-impl<'a, K> KernelDeserializer<'a, K> {
-    /// Creates a deserializer using the kernel associated with the serialized sketch.
-    pub fn new(bytes: &'a [u8], kernel: K) -> Self {
-        Self { bytes, kernel }
+impl<K, I> KernelDeserializer<K, I> {
+    /// Creates a deserializer using `kernel` to decode `input`.
+    pub fn new(kernel: K, input: I) -> Self {
+        Self { kernel, input }
     }
 }
 
@@ -304,11 +304,11 @@ impl<T: DensityValue> Deserializer<DensitySketch<T, GaussianKernel>> for &[u8] {
     }
 }
 
-impl<T: DensityValue, K: Kernel<T>> Deserializer<DensitySketch<T, K>>
-    for KernelDeserializer<'_, K>
+impl<T: DensityValue, K: Kernel<T>, I: AsRef<[u8]>> Deserializer<DensitySketch<T, K>>
+    for KernelDeserializer<K, I>
 {
     fn deserialize(self) -> Result<DensitySketch<T, K>, Error> {
-        deserialize_sketch(self.bytes, self.kernel)
+        deserialize_sketch(self.input.as_ref(), self.kernel)
     }
 }
 

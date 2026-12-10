@@ -55,6 +55,6 @@ fn zero_seed_hash_uses_the_callers_error_kind() {
 
     let bytes = valid_bytes(10, 0);
     let deserialization_error =
-        CpcSketch::deserialize_with(SeededDeserializer::new(&bytes, ZERO_HASH_SEED)).unwrap_err();
+        CpcSketch::deserialize_with(SeededDeserializer::new(ZERO_HASH_SEED, &bytes)).unwrap_err();
     assert_eq!(deserialization_error.kind(), ErrorKind::InvalidData);
 }

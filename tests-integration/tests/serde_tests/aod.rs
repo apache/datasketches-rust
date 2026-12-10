@@ -221,7 +221,7 @@ fn non_empty_images_without_entries_preserve_state_and_require_seed() {
             serialized
         );
         let error =
-            CompactArrayOfDoublesSketch::deserialize_with(SeededDeserializer::new(&bytes, 8))
+            CompactArrayOfDoublesSketch::deserialize_with(SeededDeserializer::new(8, &bytes))
                 .unwrap_err();
         assert_eq!(error.kind(), ErrorKind::InvalidData, "{filename}");
     }
@@ -266,7 +266,7 @@ fn empty_deserialization_uses_the_supplied_seed() {
     .unwrap();
     assert_ne!(u16::from_le_bytes(go_bytes[6..8].try_into().unwrap()), 0);
     let go_restored =
-        CompactArrayOfDoublesSketch::deserialize_with(SeededDeserializer::new(&go_bytes, 123))
+        CompactArrayOfDoublesSketch::deserialize_with(SeededDeserializer::new(123, &go_bytes))
             .unwrap();
     assert!(go_restored.is_empty());
     assert_eq!(go_restored.seed_hash(), expected_seed_hash);
@@ -275,15 +275,15 @@ fn empty_deserialization_uses_the_supplied_seed() {
         let mut bytes = expected.clone();
         bytes[6..8].copy_from_slice(&stored_seed_hash.to_le_bytes());
         let restored =
-            CompactArrayOfDoublesSketch::deserialize_with(SeededDeserializer::new(&bytes, 123))
+            CompactArrayOfDoublesSketch::deserialize_with(SeededDeserializer::new(123, &bytes))
                 .unwrap();
         assert!(restored.is_empty());
         assert_eq!(restored.seed_hash(), expected_seed_hash);
     }
 
     let error = CompactArrayOfDoublesSketch::deserialize_with(SeededDeserializer::new(
-        &expected,
         ZERO_HASH_SEED,
+        &expected,
     ))
     .unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidData);
@@ -335,7 +335,7 @@ fn invalid_header_fields_are_rejected() {
     assert_eq!(zero_hash_sketch.theta64(), MAX_THETA);
     let zero_hash_bytes = zero_hash_sketch.compact(true).serialize();
     let zero_hash_restored =
-        CompactArrayOfDoublesSketch::deserialize_with(SeededDeserializer::new(&zero_hash_bytes, 0))
+        CompactArrayOfDoublesSketch::deserialize_with(SeededDeserializer::new(0, &zero_hash_bytes))
             .unwrap();
     assert!(!zero_hash_restored.is_empty());
     assert_eq!(zero_hash_restored.num_retained(), 0);
@@ -349,7 +349,7 @@ fn invalid_header_fields_are_rejected() {
     excessive_num_values[5] = 4;
     assert_invalid_data(&excessive_num_values);
 
-    let error = CompactArrayOfDoublesSketch::deserialize_with(SeededDeserializer::new(&bytes, 8))
+    let error = CompactArrayOfDoublesSketch::deserialize_with(SeededDeserializer::new(8, &bytes))
         .unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidData);
 }
@@ -471,11 +471,11 @@ fn direct_union_serialization_matches_compact_sketch_path() {
                 assert_eq!(direct, via_sketch);
             }
             let decoded_direct = CompactArrayOfDoublesSketch::deserialize_with(
-                SeededDeserializer::new(&direct, seed),
+                SeededDeserializer::new(seed, &direct),
             )
             .unwrap();
             let decoded_sketch = CompactArrayOfDoublesSketch::deserialize_with(
-                SeededDeserializer::new(&via_sketch, seed),
+                SeededDeserializer::new(seed, &via_sketch),
             )
             .unwrap();
             assert_eq!(decoded_direct.is_empty(), decoded_sketch.is_empty());
@@ -545,9 +545,7 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
         &second,
         |cursor| CompactArrayOfDoublesSketch::deserialize_with(cursor),
         |cursor| {
-            CompactArrayOfDoublesSketch::deserialize_with(SeededDeserializer::from_slice(
-                cursor, 123,
-            ))
+            CompactArrayOfDoublesSketch::deserialize_with(SeededDeserializer::new(123, cursor))
         },
     );
     assert!(decoded_first.is_empty());

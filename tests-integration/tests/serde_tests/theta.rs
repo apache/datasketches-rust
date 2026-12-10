@@ -254,7 +254,7 @@ fn empty_sketch_serialization() {
         for stored_seed_hash in [0, other_seed_hash] {
             bytes[6..8].copy_from_slice(&stored_seed_hash.to_le_bytes());
             let restored =
-                CompactThetaSketch::deserialize_with(SeededDeserializer::new(&bytes, 123)).unwrap();
+                CompactThetaSketch::deserialize_with(SeededDeserializer::new(123, &bytes)).unwrap();
             assert!(restored.is_empty());
             assert_eq!(restored.seed_hash(), sketch.seed_hash());
         }
@@ -314,7 +314,7 @@ fn non_empty_images_without_entries_preserve_seed_hash() {
         let mut bytes = compact.serialize();
         bytes[1] = version;
         let restored =
-            CompactThetaSketch::deserialize_with(SeededDeserializer::new(&bytes, 123)).unwrap();
+            CompactThetaSketch::deserialize_with(SeededDeserializer::new(123, &bytes)).unwrap();
         assert!(!restored.is_empty());
         assert_eq!(restored.theta64(), compact.theta64());
         let err = CompactThetaSketch::deserialize(&bytes).unwrap_err();
@@ -322,7 +322,7 @@ fn non_empty_images_without_entries_preserve_seed_hash() {
 
         bytes[6..8].fill(0);
         let err =
-            CompactThetaSketch::deserialize_with(SeededDeserializer::new(&bytes, 123)).unwrap_err();
+            CompactThetaSketch::deserialize_with(SeededDeserializer::new(123, &bytes)).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::InvalidData);
     }
 }
@@ -339,10 +339,10 @@ fn malformed_input_is_rejected() {
     let err = CompactThetaSketch::deserialize(truncated).unwrap_err();
     assert_eq!(err.kind(), ErrorKind::InvalidData);
 
-    let err = CompactThetaSketch::deserialize_with(SeededDeserializer::new(&bytes, 8)).unwrap_err();
+    let err = CompactThetaSketch::deserialize_with(SeededDeserializer::new(8, &bytes)).unwrap_err();
     assert_eq!(err.kind(), ErrorKind::InvalidData);
 
-    let err = CompactThetaSketch::deserialize_with(SeededDeserializer::new(&bytes, ZERO_HASH_SEED))
+    let err = CompactThetaSketch::deserialize_with(SeededDeserializer::new(ZERO_HASH_SEED, &bytes))
         .unwrap_err();
     assert_eq!(err.kind(), ErrorKind::InvalidData);
 
@@ -457,7 +457,7 @@ fn test_v2_java_empty_layouts() {
         for stored_seed_hash in [0, other_seed_hash] {
             bytes[6..8].copy_from_slice(&stored_seed_hash.to_le_bytes());
             let sketch =
-                CompactThetaSketch::deserialize_with(SeededDeserializer::new(&bytes, 123)).unwrap();
+                CompactThetaSketch::deserialize_with(SeededDeserializer::new(123, &bytes)).unwrap();
             assert!(sketch.is_empty());
             assert_eq!(sketch.seed_hash(), expected_seed_hash);
         }
@@ -517,7 +517,7 @@ fn union_serialization_matches_compact_result() {
                 "rows={rows}, probability={probability}, mixed={mixed_precision}, ordered={ordered}",
             );
             let restored =
-                CompactThetaSketch::deserialize_with(SeededDeserializer::new(&bytes, seed))
+                CompactThetaSketch::deserialize_with(SeededDeserializer::new(seed, &bytes))
                     .unwrap();
             assert_eq!(restored.serialize(), bytes);
         }
@@ -598,7 +598,7 @@ fn union_compressed_serialization_matches_compact_result() {
         }
 
         let restored =
-            CompactThetaSketch::deserialize_with(SeededDeserializer::new(&compressed, seed))
+            CompactThetaSketch::deserialize_with(SeededDeserializer::new(seed, &compressed))
                 .unwrap();
         assert_eq!(restored.is_empty(), expected_sketch.is_empty());
         assert_eq!(
@@ -642,7 +642,7 @@ fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
         &first,
         &second,
         |cursor| CompactThetaSketch::deserialize_with(cursor),
-        |cursor| CompactThetaSketch::deserialize_with(SeededDeserializer::from_slice(cursor, 123)),
+        |cursor| CompactThetaSketch::deserialize_with(SeededDeserializer::new(123, cursor)),
     );
     assert_eq!(decoded_first.num_retained(), 32);
     assert_eq!(decoded_second.num_retained(), 1);

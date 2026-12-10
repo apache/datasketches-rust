@@ -18,9 +18,9 @@
 use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
 
-use datasketches::ddsketch::CompatDeserializer;
 use datasketches::ddsketch::DdSketch;
 use datasketches::ddsketch::DdSketchBuilder;
+use datasketches::ddsketch::DdSketchDeserializer;
 use datasketches::ddsketch::MappingKind;
 use datasketches::ddsketch::StoreKind;
 use datasketches::error::ErrorKind;
@@ -344,10 +344,9 @@ fn fractional_weights_validate_inputs_and_preserve_state_on_panic() {
         assert!(collapsing.iter().all(|(_, w)| w.is_finite() && w > 0.0));
         let native_rt = DdSketch::<f64>::deserialize(&collapsing.serialize()).unwrap();
         assert_eq!(native_rt.total_weight(), collapsing.total_weight());
-        let compat_rt = DdSketch::<f64>::deserialize_with(CompatDeserializer::new(
-            &collapsing.serialize_compat().unwrap(),
-            store,
-        ))
+        let compat_rt = DdSketch::<f64>::deserialize_with(
+            DdSketchDeserializer::new(&collapsing.serialize_compat().unwrap()).compat(store),
+        )
         .unwrap();
         assert!(compat_rt.total_weight().is_finite());
     }
