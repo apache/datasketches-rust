@@ -38,13 +38,12 @@ use super::serialization::SERIAL_VERSION_2;
 use super::sorted_view::SortedView;
 use super::sorted_view::build_sorted_view;
 use super::value::KllValue;
-use crate::codec::Deserializer;
-use crate::codec::FrameDeserializer;
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
+use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::common::SearchCriteria;
 use crate::common::random::random_bit;
@@ -729,8 +728,8 @@ impl<T: KllValue + Ord> KllSketch<T> {
 
     /// Deserializes a sketch from bytes in compact form.
     ///
-    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] with a
-    /// [`FrameDeserializer`] for cursor decoding.
+    /// The slice must contain exactly one image. Use [`Self::deserialize_frame`] to read the first
+    /// frame from a multi-frame or padded buffer.
     ///
     /// Also accepts data serialized by other DataSketches implementations when both
     /// sides use the same [`KllValue`] item encoding.
@@ -745,27 +744,16 @@ impl<T: KllValue + Ord> KllSketch<T> {
         ensure_consumed(&cursor, "KLL")?;
         Ok(sketch)
     }
-}
 
-impl<T> KllSketch<T> {
-    /// Deserializes a sketch using the supplied [`Deserializer`].
-    ///
-    /// # Deserializers
-    ///
-    /// * [`FrameDeserializer`] decodes one frame from a [`SketchSlice`], advancing the cursor on
-    ///   success and leaving it unchanged on error.
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the
+    /// decoded sketch and the remaining unread bytes.
     ///
     /// # Errors
     ///
-    /// Returns any error produced by `deserializer`.
-    pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
-        deserializer.deserialize()
-    }
-}
-
-impl<T: KllValue + Ord> Deserializer<KllSketch<T>> for FrameDeserializer<'_, '_> {
-    fn deserialize(self) -> Result<KllSketch<T>, Error> {
-        self.decode(deserialize_with_serde)
+    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
+    /// truncated, malformed, or violates the sketch's invariants.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        decode_frame(bytes, deserialize_with_serde)
     }
 }
 

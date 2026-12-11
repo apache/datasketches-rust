@@ -98,12 +98,12 @@ cargo run --release --package datagen -- --output-dir target/snapshots --sketch 
 
 #### Deserialization
 
-Document built-in [`codec::Deserializer`] support consistently on every sketch's `deserialize_with` method:
+Document built-in [`codec::Deserializer`] and [`codec::FrameDeserializer`] support consistently on every sketch's `deserialize_with` and `deserialize_frame_with` methods:
 
-- Add a dedicated `# Deserializers` section using a bulleted list with one entry per built-in deserializer type (or input form) supported by that sketch.
-- For each bullet, name the exact deserializer type (with an intra-doc link where applicable) and state both its framing contract (strict whole-slice decoding that rejects trailing bytes for whole-slice inputs, or transactional single-frame decoding that advances on success and leaves the cursor unchanged on error for `FrameDeserializer` / `&mut SketchSlice<'_>`) and any format or configuration contract (default vs custom hash seed, scalar precision, compatibility format and target store, or caller-supplied kernel).
-- When cursor-based `SketchSlice` decoding or a format combination is intentionally unsupported for a sketch (such as `DensitySketch` or `DdSketch` compatibility mode), state that omission and its reason explicitly under `# Deserializers`.
-- Keep `deserialize` focused on the default strict whole-slice contract and point callers to `deserialize_with` for cursor framing, custom options, or alternate formats.
+- Add a dedicated `# Deserializers` section using a bulleted list with one entry per built-in deserializer type supported by that method.
+- For each bullet, name the exact deserializer type (with an intra-doc link) and state its framing contract (strict whole-slice decoding that rejects trailing bytes for `deserialize_with`, or single-frame decoding returning `(Self, remaining)` for `deserialize_frame_with`) and any format or configuration contract (custom hash seed, scalar precision, reference compatibility format and target store, or caller-supplied kernel).
+- When frame decoding (`deserialize_frame` / `deserialize_frame_with`) is intentionally unsupported for a sketch or compatibility format (such as `DensitySketch` or `DdSketch` compatibility mode), state that omission and its reason explicitly in the relevant doc comment.
+- Keep `deserialize` focused on the default strict whole-slice contract and point callers to `deserialize_frame` for multi-frame slicing and to `deserialize_with` / `deserialize_frame_with` for custom options or alternate formats.
 
 #### Cross-language compatibility
 

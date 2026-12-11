@@ -21,14 +21,13 @@ use std::borrow::Borrow;
 use std::fmt;
 use std::hash::Hash;
 
-use crate::codec::Deserializer;
-use crate::codec::FrameDeserializer;
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
+use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::error::Error;
 use crate::frequencies::FrequentItemValue;
@@ -813,8 +812,8 @@ impl<T: FrequentItemValue> FrequentItemsSketch<T> {
 
     /// Deserializes a sketch from bytes.
     ///
-    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] with a
-    /// [`FrameDeserializer`] for cursor decoding.
+    /// The slice must contain exactly one image. Use [`Self::deserialize_frame`] to read the first
+    /// frame from a multi-frame or padded buffer.
     ///
     /// Also accepts data serialized by other DataSketches implementations when both
     /// sides use the same [`FrequentItemValue`] item encoding.
@@ -856,26 +855,15 @@ impl<T: FrequentItemValue> FrequentItemsSketch<T> {
         ensure_consumed(&cursor, "FrequentItems")?;
         Ok(sketch)
     }
-}
 
-impl<T> FrequentItemsSketch<T> {
-    /// Deserializes a sketch using the supplied [`Deserializer`].
-    ///
-    /// # Deserializers
-    ///
-    /// * [`FrameDeserializer`] decodes one frame from a [`SketchSlice`], advancing the cursor on
-    ///   success and leaving it unchanged on error.
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the
+    /// decoded sketch and the remaining unread bytes.
     ///
     /// # Errors
     ///
-    /// Returns any error produced by `deserializer`.
-    pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
-        deserializer.deserialize()
-    }
-}
-
-impl<T: FrequentItemValue> Deserializer<FrequentItemsSketch<T>> for FrameDeserializer<'_, '_> {
-    fn deserialize(self) -> Result<FrequentItemsSketch<T>, Error> {
-        self.decode(FrequentItemsSketch::deserialize_inner)
+    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
+    /// truncated, malformed, or violates the sketch's invariants.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        decode_frame(bytes, Self::deserialize_inner)
     }
 }

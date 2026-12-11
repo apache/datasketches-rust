@@ -28,6 +28,7 @@ use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
+use crate::codec::deserializer::decode_frame;
 use crate::common::NumStdDev;
 use crate::common::ResizeFactor;
 use crate::error::Error;
@@ -559,8 +560,9 @@ impl CompactArrayOfDoublesSketch {
 
     /// Deserializes a compact ArrayOfDoubles sketch using the default seed.
     ///
-    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] for cursor decoding
-    /// or a custom hash seed.
+    /// The slice must contain exactly one image. Use [`Self::deserialize_frame`] for concatenated
+    /// images and [`Self::deserialize_with`] or [`Self::deserialize_frame_with`] for a custom hash
+    /// seed.
     ///
     /// Also accepts data serialized by other DataSketches implementations when encoded in the
     /// compact ArrayOfDoubles format (`sketch_type = 3`). DataSketches Java's updatable
@@ -573,24 +575,15 @@ impl CompactArrayOfDoublesSketch {
     /// Returns `InvalidData` if the image is malformed or a non-empty image's seed hash does not
     /// match the default seed.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
-        let sketch = deserialize_compact(&mut cursor, DEFAULT_UPDATE_SEED)?;
-        ensure_consumed(&cursor, "ArrayOfDoubles")?;
-        Ok(sketch)
+        Self::deserialize_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
     }
 
     /// Deserializes a sketch using the supplied [`Deserializer`].
     ///
     /// # Deserializers
     ///
-    /// Built-in deserializers supported by this type:
-    ///
-    /// * [`FrameDeserializer`]: Decodes one frame from a [`SketchSlice`] with the default seed
-    ///   (`DEFAULT_UPDATE_SEED`), advancing the cursor on success and leaving it unchanged on
-    ///   error.
-    /// * [`SeededDeserializer::new`] decodes a complete `&[u8]` with a custom hash seed and rejects
-    ///   trailing bytes. [`SeededDeserializer::frame`] uses the supplied seed to decode one frame
-    ///   from a `&mut SketchSlice<'_>`, advancing the cursor only on success.
+    /// * [`SeededDeserializer`] decodes the complete slice with the supplied hash seed and rejects
+    ///   trailing bytes.
     ///
     /// Empty sketches use the supplied seed hash regardless of the stored hash.
     ///
@@ -599,21 +592,63 @@ impl CompactArrayOfDoublesSketch {
     /// Returns any error produced by `deserializer`. The built-in deserializers return
     /// `InvalidData` if a custom seed's 16-bit hash is the reserved value `0` or fails to match a
     /// seed hash validated by the image format.
-    pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
-        deserializer.deserialize()
+    pub fn deserialize_with<D: Deserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
+    ) -> Result<Self, Error> {
+        deserializer.deserialize(bytes)
+    }
+
+    /// Decodes one frame with the default hash seed and returns the sketch and the remaining bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the leading frame is malformed or fails seed validation.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        Self::deserialize_frame_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
+    }
+
+    /// Decodes one frame using the supplied [`FrameDeserializer`].
+    ///
+    /// # Deserializers
+    ///
+    /// * [`SeededDeserializer`] decodes one frame with the supplied hash seed and returns `(sketch,
+    ///   remaining)`.
+    ///
+    /// Empty sketches use the supplied seed hash regardless of the stored hash.
+    ///
+    /// # Errors
+    ///
+    /// Propagates decoding errors, including malformed frames and invalid seed hashes.
+    pub fn deserialize_frame_with<D: FrameDeserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
+    ) -> Result<(Self, &[u8]), Error> {
+        deserializer.deserialize_frame(bytes)
+    }
+
+    fn deserialize_inner(cursor: &mut SketchSlice<'_>, seed: u64) -> Result<Self, Error> {
+        deserialize_compact(cursor, seed)
     }
 }
 
-impl Deserializer<CompactArrayOfDoublesSketch> for FrameDeserializer<'_, '_> {
-    fn deserialize(self) -> Result<CompactArrayOfDoublesSketch, Error> {
-        self.decode(|cursor| deserialize_compact(cursor, DEFAULT_UPDATE_SEED))
+impl Deserializer<CompactArrayOfDoublesSketch> for SeededDeserializer {
+    fn deserialize(self, bytes: &[u8]) -> Result<CompactArrayOfDoublesSketch, Error> {
+        let mut cursor = SketchSlice::new(bytes);
+        let sketch = CompactArrayOfDoublesSketch::deserialize_inner(&mut cursor, self.seed())?;
+        ensure_consumed(&cursor, "ArrayOfDoubles")?;
+        Ok(sketch)
     }
 }
 
-impl Deserializer<CompactArrayOfDoublesSketch> for SeededDeserializer<'_, '_> {
-    fn deserialize(self) -> Result<CompactArrayOfDoublesSketch, Error> {
-        let (input, seed) = self.into_parts();
-        input.decode("ArrayOfDoubles", |cursor| deserialize_compact(cursor, seed))
+impl FrameDeserializer<CompactArrayOfDoublesSketch> for SeededDeserializer {
+    fn deserialize_frame(
+        self,
+        bytes: &[u8],
+    ) -> Result<(CompactArrayOfDoublesSketch, &[u8]), Error> {
+        decode_frame(bytes, |cursor| {
+            CompactArrayOfDoublesSketch::deserialize_inner(cursor, self.seed())
+        })
     }
 }
 

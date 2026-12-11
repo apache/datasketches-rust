@@ -17,7 +17,6 @@
 
 use std::fs;
 
-use datasketches::codec::FrameDeserializer;
 use datasketches::codec::SketchBytes;
 use datasketches::codec::SketchSlice;
 use datasketches::error::Error;
@@ -29,7 +28,7 @@ use googletest::assert_that;
 use googletest::prelude::contains_substring;
 use googletest::prelude::gt;
 
-use crate::assert_deserialize_with_frames;
+use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
 #[derive(Debug, PartialEq, Eq, Hash)]
@@ -698,16 +697,16 @@ fn test_deserialize_rejects_num_active_exceeding_payload() {
 }
 
 #[test]
-fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
+fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
     let mut sketch = FrequentItemsSketch::<String>::new(64).unwrap();
     let mut first = sketch.serialize();
     sketch.update("variable length".into());
     let second = sketch.serialize();
-    let (decoded_first, decoded_second) = assert_deserialize_with_frames(
+    let (decoded_first, decoded_second) = assert_deserialize_frames(
         &first,
         &second,
-        |cursor| FrequentItemsSketch::<String>::deserialize_with(FrameDeserializer::new(cursor)),
-        |cursor| FrequentItemsSketch::<String>::deserialize_with(FrameDeserializer::new(cursor)),
+        FrequentItemsSketch::<String>::deserialize_frame,
+        FrequentItemsSketch::<String>::deserialize_frame,
     );
     assert!(decoded_first.is_empty());
     assert_eq!(decoded_second.total_weight(), 1);

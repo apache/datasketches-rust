@@ -19,7 +19,6 @@ use std::cmp::Ordering;
 use std::fmt::Debug;
 use std::fs;
 
-use datasketches::codec::FrameDeserializer;
 use datasketches::codec::SketchBytes;
 use datasketches::codec::SketchSlice;
 use datasketches::common::SearchCriteria;
@@ -29,7 +28,7 @@ use datasketches::quantiles::QuantilesFloat;
 use datasketches::quantiles::QuantilesSketch;
 use datasketches::quantiles::QuantilesValue;
 
-use crate::assert_deserialize_with_frames;
+use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
 #[derive(Debug, Clone)]
@@ -348,18 +347,14 @@ fn rejects_noncompact_doubles_with_weight_above_i64_max() {
 }
 
 #[test]
-fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
+fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
     let empty = QuantilesSketch::<QuantilesFloat<f64>>::default().serialize();
     let populated = java_doubles_image(0, 2, 1, &[1.0, 1.0, 1.0, 0.0, 0.0, 0.0]);
-    let (decoded_first, decoded_second) = assert_deserialize_with_frames(
+    let (decoded_first, decoded_second) = assert_deserialize_frames(
         &empty,
         &populated,
-        |cursor| {
-            QuantilesSketch::<QuantilesFloat<f64>>::deserialize_with(FrameDeserializer::new(cursor))
-        },
-        |cursor| {
-            QuantilesSketch::<QuantilesFloat<f64>>::deserialize_with(FrameDeserializer::new(cursor))
-        },
+        QuantilesSketch::<QuantilesFloat<f64>>::deserialize_frame,
+        QuantilesSketch::<QuantilesFloat<f64>>::deserialize_frame,
     );
     assert!(decoded_first.is_empty());
     assert_eq!(decoded_second.total_weight(), 1);

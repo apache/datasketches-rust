@@ -18,7 +18,6 @@
 use std::fs;
 use std::path::PathBuf;
 
-use datasketches::codec::FrameDeserializer;
 use datasketches::common::SearchCriteria;
 use datasketches::req::RankAccuracy;
 use datasketches::req::ReqFloat;
@@ -29,7 +28,7 @@ use googletest::prelude::anything;
 use googletest::prelude::err;
 use googletest::prelude::ok;
 
-use crate::assert_deserialize_with_frames;
+use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
 type ReqF32 = ReqFloat<f32>;
@@ -734,16 +733,16 @@ fn rust_compatibility() {
 }
 
 #[test]
-fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
+fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
     let mut sketch = ReqSketch::<i64>::default();
     let empty = sketch.serialize();
     sketch.update(42);
     let populated = sketch.serialize();
-    let (decoded_first, decoded_second) = assert_deserialize_with_frames(
+    let (decoded_first, decoded_second) = assert_deserialize_frames(
         &empty,
         &populated,
-        |cursor| ReqSketch::<i64>::deserialize_with(FrameDeserializer::new(cursor)),
-        |cursor| ReqSketch::<i64>::deserialize_with(FrameDeserializer::new(cursor)),
+        ReqSketch::<i64>::deserialize_frame,
+        ReqSketch::<i64>::deserialize_frame,
     );
     assert!(decoded_first.is_empty());
     assert_eq!(decoded_second.total_weight(), 1);

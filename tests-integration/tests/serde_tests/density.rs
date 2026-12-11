@@ -17,11 +17,11 @@
 
 use std::fs;
 
+use datasketches::density::DensityDeserializer;
 use datasketches::density::DensitySketch;
 use datasketches::density::DensityValue;
 use datasketches::density::GaussianKernel;
 use datasketches::density::Kernel;
-use datasketches::density::KernelDeserializer;
 use datasketches::error::ErrorKind;
 
 use crate::serialization_test_data;
@@ -138,10 +138,10 @@ fn round_trips_for_rust_constructed_sketches() {
         custom.update(&[i as f64 * 0.1, -(i as f64 * 0.1)]).unwrap();
     }
     let custom_bytes = custom.serialize();
-    let custom_restored = DensitySketch::<f64, _>::deserialize_with(KernelDeserializer::new(
-        kernel.clone(),
+    let custom_restored = DensitySketch::<f64, _>::deserialize_with(
         &custom_bytes,
-    ))
+        DensityDeserializer::with_kernel(kernel.clone()),
+    )
     .unwrap();
     assert_eq!(custom_restored.kernel(), &kernel);
     assert_eq!(custom_restored.serialize(), custom_bytes);

@@ -19,12 +19,11 @@
 
 use std::fmt;
 
-use crate::codec::Deserializer;
-use crate::codec::FrameDeserializer;
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::insufficient_data;
+use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::common::NumStdDev;
 use crate::common::SearchCriteria;
@@ -629,8 +628,8 @@ where
 
     /// Deserializes a sketch from bytes in the REQ wire format.
     ///
-    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] with a
-    /// [`FrameDeserializer`] for cursor decoding.
+    /// The slice must contain exactly one image. Use [`Self::deserialize_frame`] to read the first
+    /// frame from a multi-frame or padded buffer.
     ///
     /// Also accepts data serialized by other DataSketches implementations when both
     /// sides use the same [`ReqValue`] item encoding.
@@ -649,18 +648,18 @@ where
         Ok(sketch)
     }
 
-    /// Deserializes a sketch using the supplied [`Deserializer`].
-    ///
-    /// # Deserializers
-    ///
-    /// * [`FrameDeserializer`] decodes one frame from a [`SketchSlice`], advancing the cursor on
-    ///   success and leaving it unchanged on error.
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the
+    /// decoded sketch and the remaining unread bytes.
     ///
     /// # Errors
     ///
-    /// Returns any error produced by `deserializer`.
-    pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
-        deserializer.deserialize()
+    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
+    /// truncated, malformed, or violates the sketch's invariants.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error>
+    where
+        T: ReqValue,
+    {
+        decode_frame(bytes, Self::decode)
     }
 
     fn decode(cursor: &mut SketchSlice<'_>) -> Result<Self, Error>
@@ -912,12 +911,6 @@ where
 
     fn update_num_retained(&mut self) {
         self.num_retained = self.compactors.iter().map(|c| c.num_items()).sum();
-    }
-}
-
-impl<T: ReqValue + Clone + Ord> Deserializer<ReqSketch<T>> for FrameDeserializer<'_, '_> {
-    fn deserialize(self) -> Result<ReqSketch<T>, Error> {
-        self.decode(ReqSketch::decode)
     }
 }
 

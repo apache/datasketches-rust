@@ -18,12 +18,11 @@
 use std::fmt;
 use std::hash::Hash;
 
-use crate::codec::Deserializer;
-use crate::codec::FrameDeserializer;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
+use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::common::NumStdDev;
 use crate::error::Error;
@@ -347,8 +346,8 @@ impl HllSketch {
 
     /// Deserializes an HLL sketch from bytes.
     ///
-    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] with a
-    /// [`FrameDeserializer`] for cursor decoding.
+    /// The slice must contain exactly one image. Use [`Self::deserialize_frame`] to read the first
+    /// frame from a multi-frame or padded buffer.
     ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
@@ -377,18 +376,15 @@ impl HllSketch {
         Ok(sketch)
     }
 
-    /// Deserializes a sketch using the supplied [`Deserializer`].
-    ///
-    /// # Deserializers
-    ///
-    /// * [`FrameDeserializer`] decodes one frame from a [`SketchSlice`], advancing the cursor on
-    ///   success and leaving it unchanged on error.
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the
+    /// decoded sketch and the remaining unread bytes.
     ///
     /// # Errors
     ///
-    /// Returns any error produced by `deserializer`.
-    pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
-        deserializer.deserialize()
+    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
+    /// truncated, malformed, or violates the sketch's invariants.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        decode_frame(bytes, Self::deserialize_inner)
     }
 
     fn deserialize_inner(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
@@ -531,12 +527,6 @@ impl HllSketch {
             Mode::Array6(arr) => arr.estimated_size(),
             Mode::Array8(arr) => arr.estimated_size(),
         }
-    }
-}
-
-impl Deserializer<HllSketch> for FrameDeserializer<'_, '_> {
-    fn deserialize(self) -> Result<HllSketch, Error> {
-        self.decode(HllSketch::deserialize_inner)
     }
 }
 

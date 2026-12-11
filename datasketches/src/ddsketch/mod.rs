@@ -40,7 +40,8 @@
 //! format (`Family::DDSKETCH`, ID `25`), preserving [`MappingKind`], [`StoreKind`], collapse state,
 //! exact summary statistics, and bucket weights (`u64` by default, or `f64` for fractional weights
 //! via [`DdSketchWeight`]). This format is currently experimental and may change in future
-//! releases while cross-language DataSketches standardization is underway.
+//! releases while cross-language DataSketches standardization is underway. Use
+//! [`DdSketch::deserialize_frame`] to read one image from a concatenated slice.
 //!
 //! # Compatibility with reference implementations
 //!

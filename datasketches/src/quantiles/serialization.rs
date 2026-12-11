@@ -19,14 +19,13 @@ use std::iter;
 
 use super::QuantilesSketch;
 use super::QuantilesValue;
-use crate::codec::Deserializer;
-use crate::codec::FrameDeserializer;
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
+use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::error::Error;
 
@@ -112,8 +111,8 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
 
     /// Deserializes a version `3` Classic Quantiles sketch.
     ///
-    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] with a
-    /// [`FrameDeserializer`] for cursor decoding.
+    /// The slice must contain exactly one image. Use [`Self::deserialize_frame`] to read the first
+    /// frame from a multi-frame or padded buffer.
     ///
     /// For noncompact images, [`QuantilesValue::MIN_SERIALIZED_SIZE`] must equal `8`.
     /// The decoder must consume exactly eight bytes per item.
@@ -134,6 +133,17 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
         let sketch = QuantilesSketch::decode(&mut cursor)?;
         ensure_consumed(&cursor, "Classic Quantiles")?;
         Ok(sketch)
+    }
+
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the
+    /// decoded sketch and the remaining unread bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
+    /// truncated, malformed, or violates the sketch's invariants.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        decode_frame(bytes, Self::decode)
     }
 
     fn decode(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
@@ -273,27 +283,5 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
             sketch.levels = levels;
         }
         Ok(sketch)
-    }
-}
-
-impl<T> QuantilesSketch<T> {
-    /// Deserializes a sketch using the supplied [`Deserializer`].
-    ///
-    /// # Deserializers
-    ///
-    /// * [`FrameDeserializer`] decodes one frame from a [`SketchSlice`], advancing the cursor on
-    ///   success and leaving it unchanged on error.
-    ///
-    /// # Errors
-    ///
-    /// Returns any error produced by `deserializer`.
-    pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
-        deserializer.deserialize()
-    }
-}
-
-impl<T: QuantilesValue + Ord> Deserializer<QuantilesSketch<T>> for FrameDeserializer<'_, '_> {
-    fn deserialize(self) -> Result<QuantilesSketch<T>, Error> {
-        self.decode(QuantilesSketch::decode)
     }
 }

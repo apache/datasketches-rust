@@ -18,9 +18,7 @@
 use std::fs;
 use std::path::Path;
 
-use datasketches::codec::FrameDeserializer;
 use datasketches::codec::SeededDeserializer;
-use datasketches::codec::SketchSlice;
 use datasketches::cpc::CpcSketch;
 use datasketches::cpc::CpcUnion;
 use datasketches::cpc::CpcWrapper;
@@ -29,7 +27,7 @@ use datasketches::hash::value::sign_extend;
 use googletest::assert_that;
 use googletest::prelude::near;
 
-use crate::assert_deserialize_with_frames;
+use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
 #[test]
@@ -106,7 +104,7 @@ fn test_union_serialize_all_flavors_and_subsequent_merges() {
                 ErrorKind::InvalidData
             );
             let decoded =
-                CpcSketch::deserialize_with(SeededDeserializer::new(SEED, &bytes)).unwrap();
+                CpcSketch::deserialize_with(&bytes, SeededDeserializer::new(SEED)).unwrap();
             assert_eq!(decoded.lg_k(), expected_sketch.lg_k());
             assert_eq!(decoded.is_empty(), expected_sketch.is_empty());
             assert_eq!(decoded.estimate(), expected_sketch.estimate());
@@ -342,25 +340,23 @@ fn test_rust_compatibility() {
 }
 
 #[test]
-fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
+fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
     let mut first = CpcSketch::new(8).unwrap().serialize();
     let mut sketch = CpcSketch::with_seed(8, 123).unwrap();
     for i in 0..500 {
         sketch.update(i);
     }
     let second = sketch.serialize();
-    let (decoded_first, decoded_second) = assert_deserialize_with_frames(
-        &first,
-        &second,
-        |cursor| CpcSketch::deserialize_with(FrameDeserializer::new(cursor)),
-        |cursor| CpcSketch::deserialize_with(SeededDeserializer::frame(123, cursor)),
-    );
+    let (decoded_first, decoded_second) =
+        assert_deserialize_frames(&first, &second, CpcSketch::deserialize_frame, |bytes| {
+            CpcSketch::deserialize_frame_with(bytes, SeededDeserializer::new(123))
+        });
     assert!(decoded_first.is_empty());
     assert_eq!(decoded_second.estimate(), sketch.estimate());
 
     first[5] |= 1 << 3;
     first.extend_from_slice(&[0; 24]);
-    let mut cursor = SketchSlice::new(&first);
-    let err = CpcSketch::deserialize_with(FrameDeserializer::new(&mut cursor)).unwrap_err();
-    assert_eq!((err.kind(), cursor.position()), (ErrorKind::InvalidData, 0));
+
+    let err = CpcSketch::deserialize_frame(&first).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
 }

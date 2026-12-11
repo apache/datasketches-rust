@@ -19,7 +19,6 @@ use std::cmp::Ordering;
 use std::fs;
 use std::path::PathBuf;
 
-use datasketches::codec::FrameDeserializer;
 use datasketches::codec::SketchBytes;
 use datasketches::codec::SketchSlice;
 use datasketches::error::Error;
@@ -28,7 +27,7 @@ use datasketches::kll::KllFloat;
 use datasketches::kll::KllSketch;
 use datasketches::kll::KllValue;
 
-use crate::assert_deserialize_with_frames;
+use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
 const DEFAULT_K: u16 = 200;
@@ -607,16 +606,16 @@ fn test_rejects_retained_items_outside_min_max_bounds() {
 }
 
 #[test]
-fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
+fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
     let mut sketch = KllSketch::<String>::default();
     let empty = sketch.serialize();
     sketch.update(String::from("variable length"));
     let populated = sketch.serialize();
-    let (decoded_first, decoded_second) = assert_deserialize_with_frames(
+    let (decoded_first, decoded_second) = assert_deserialize_frames(
         &empty,
         &populated,
-        |cursor| KllSketch::<String>::deserialize_with(FrameDeserializer::new(cursor)),
-        |cursor| KllSketch::<String>::deserialize_with(FrameDeserializer::new(cursor)),
+        KllSketch::<String>::deserialize_frame,
+        KllSketch::<String>::deserialize_frame,
     );
     assert!(decoded_first.is_empty());
     assert_eq!(decoded_second.total_weight(), 1);

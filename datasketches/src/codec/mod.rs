@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Codec utilities for datasketches crate.
+//! Sketch byte buffers, read cursors, and deserializers.
 
 mod decode;
 pub(crate) mod deserializer;

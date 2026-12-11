@@ -30,37 +30,22 @@ use super::store::StoreKind;
 use super::store::validate_store_kind;
 use super::weight::DdSketchWeight;
 use crate::codec::Deserializer;
-use crate::codec::FrameDeserializer;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
+use crate::codec::deserializer::decode_frame;
 use crate::error::Error;
 
-/// A deserializer for the DataSketches DdSketch binary format and the reference compatibility
-/// format.
-#[derive(Debug, Clone, Copy)]
-pub struct DdSketchDeserializer<'a> {
-    bytes: &'a [u8],
-    compat_store: Option<StoreKind>,
+/// A deserializer for the reference compatibility format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DdSketchDeserializer {
+    store: StoreKind,
 }
 
-impl<'a> DdSketchDeserializer<'a> {
-    /// Creates a deserializer for the DataSketches DdSketch binary format.
-    /// The slice must contain exactly one image.
-    pub fn new(bytes: &'a [u8]) -> Self {
-        Self {
-            bytes,
-            compat_store: None,
-        }
-    }
-
-    /// Configures the deserializer to read the reference compatibility format of the
-    /// [Java][java-ref] and [Go][go-ref] reference DDSketch implementations into `store`.
+impl DdSketchDeserializer {
+    /// Creates a deserializer for the reference compatibility format using `store`.
     ///
     /// Use `DdSketch::<f64>::deserialize_with` when images may contain fractional weights, or
     /// `DdSketch::<u64>::deserialize_with` to enforce exact integer counts.
-    ///
-    /// [java-ref]: https://github.com/DataDog/sketches-java
-    /// [go-ref]: https://github.com/DataDog/sketches-go
     ///
     /// The reference compatibility format has no end-of-sketch delimiter and merges repeated
     /// compatible blocks. Callers must supply an externally framed slice containing one sketch.
@@ -92,9 +77,8 @@ impl<'a> DdSketchDeserializer<'a> {
     /// deltas, a small compatibility payload can span up to `67_108_864` bins (`512 MiB` of
     /// counters) when decoded into [`StoreKind::UnboundedDense`]; decode untrusted inputs into a
     /// bounded collapsing store (`StoreKind::default()`) or [`StoreKind::Sparse`].
-    pub fn compat(mut self, store: StoreKind) -> Self {
-        self.compat_store = Some(store);
-        self
+    pub fn compat(store: StoreKind) -> Self {
+        Self { store }
     }
 }
 
@@ -838,7 +822,8 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// Deserializes a sketch from the DataSketches DdSketch binary format, restoring its
     /// encoded [`StoreKind`] and exact summary statistics (when present).
     ///
-    /// The slice must contain exactly one image.
+    /// The slice must contain exactly one image. Use [`Self::deserialize_frame`] for concatenated
+    /// images.
     ///
     /// This format (family ID `25`) is experimental and may change
     /// in future releases while cross-language DataSketches standardization is underway. Use
@@ -861,20 +846,31 @@ impl<W: DdSketchWeight> DdSketch<W> {
     ///
     /// # Deserializers
     ///
-    /// Built-in deserializers supported by this type:
-    ///
-    /// * [`FrameDeserializer`]: Decodes one frame in the DataSketches DdSketch binary format from a
-    ///   [`SketchSlice`], advancing the cursor on success and leaving it unchanged on error.
-    /// * [`DdSketchDeserializer`] decodes a complete slice in the DataSketches DdSketch binary
-    ///   format and rejects trailing bytes. [`DdSketchDeserializer::compat`] reads the reference
-    ///   compatibility format into the selected store. That format requires a whole slice because
-    ///   it has no frame delimiter.
+    /// * [`DdSketchDeserializer`] reads the reference compatibility format into the selected store.
+    ///   Supply exactly one externally framed image. Decoding consumes the entire slice, merging
+    ///   repeated compatible blocks and rejecting invalid trailing data.
     ///
     /// # Errors
     ///
     /// Returns any error produced by `deserializer`.
-    pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
-        deserializer.deserialize()
+    pub fn deserialize_with<D: Deserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
+    ) -> Result<Self, Error> {
+        deserializer.deserialize(bytes)
+    }
+
+    /// Decodes one frame in the DataSketches DdSketch binary format and returns the remaining
+    /// bytes.
+    ///
+    /// The reference compatibility format has no end-of-sketch delimiter and does not support
+    /// frame decoding.
+    ///
+    /// # Errors
+    ///
+    /// Returns `InvalidData` if the leading frame is truncated, unsupported, or malformed.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        decode_frame(bytes, deserialize_native)
     }
 
     /// Serializes this sketch in the reference compatibility format of the [Java][java-ref] and
@@ -927,8 +923,8 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// let mut sketch = DdSketch::<f64>::new(0.01)?;
     /// sketch.update_with_weight(42.0, 1.5);
     /// let compat_bytes = sketch.serialize_compat()?;
-    /// let decoder = DdSketchDeserializer::new(&compat_bytes).compat(StoreKind::default());
-    /// let decoded = DdSketch::<f64>::deserialize_with(decoder)?;
+    /// let decoder = DdSketchDeserializer::compat(StoreKind::default());
+    /// let decoded = DdSketch::<f64>::deserialize_with(&compat_bytes, decoder)?;
     /// assert_eq!(decoded.total_weight(), 1.5);
     /// # Ok::<(), datasketches::error::Error>(())
     /// ```
@@ -1109,20 +1105,10 @@ impl<W: DdSketchWeight> DdSketch<W> {
     }
 }
 
-impl<W: DdSketchWeight> Deserializer<DdSketch<W>> for FrameDeserializer<'_, '_> {
-    fn deserialize(self) -> Result<DdSketch<W>, Error> {
-        self.decode(deserialize_native)
-    }
-}
-
-impl<W: DdSketchWeight> Deserializer<DdSketch<W>> for DdSketchDeserializer<'_> {
-    fn deserialize(self) -> Result<DdSketch<W>, Error> {
-        if let Some(store) = self.compat_store {
-            validate_store_kind(store)?;
-            deserialize_compat_sketch(self.bytes, store)
-        } else {
-            DdSketch::deserialize(self.bytes)
-        }
+impl<W: DdSketchWeight> Deserializer<DdSketch<W>> for DdSketchDeserializer {
+    fn deserialize(self, bytes: &[u8]) -> Result<DdSketch<W>, Error> {
+        validate_store_kind(self.store)?;
+        deserialize_compat_sketch(bytes, self.store)
     }
 }
 

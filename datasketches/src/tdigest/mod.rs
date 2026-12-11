@@ -24,8 +24,8 @@
 //! associated with that paper:
 //!
 //! * [`TDigestMut::merge`] borrows its input without modifying it.
-//! * Deserialization is similar to other sketches in this library, although reading the reference
-//!   implementation format is supported.
+//! * [`TDigestDeserializer::f64`] reads double-precision and reference implementation images. Use
+//!   [`TDigestDeserializer::f32`] for compact DataSketches C++ `tdigest<float>` images.
 //!
 //! Unlike all other algorithms in the library, t-digest is empirical and has no mathematical
 //! basis for estimating its error and its results are dependent on the input data. However,
@@ -51,6 +51,8 @@
 //! # Examples
 //!
 //! ```
+//! use datasketches::tdigest::TDigest;
+//! use datasketches::tdigest::TDigestDeserializer;
 //! use datasketches::tdigest::TDigestMut;
 //!
 //! let mut sketch = TDigestMut::new(100).unwrap();
@@ -60,7 +62,8 @@
 //!     return Ok(()); // No samples to query.
 //! };
 //! assert!((1.0..=2.0).contains(&median));
-//! let frozen = sketch.freeze();
+//! let bytes = sketch.serialize();
+//! let frozen = TDigest::deserialize_with(&bytes, TDigestDeserializer::f64())?;
 //! assert!(frozen.rank(2.0)?.is_some());
 //! # Ok::<(), datasketches::error::Error>(())
 //! ```

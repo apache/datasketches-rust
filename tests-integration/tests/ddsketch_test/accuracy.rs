@@ -359,7 +359,8 @@ fn fractional_quantiles_match_java_rank_semantics_and_handle_subunit_and_drift()
     // PositiveStore IndexDeltas (0x09): 1 bin at index 0 (`~1.0`), bare (no summary blocks).
     bare_wire.extend_from_slice(&[0x09, 0x01, 0x00]);
     let mut bare = DdSketch::<f64>::deserialize_with(
-        DdSketchDeserializer::new(&bare_wire).compat(StoreKind::default()),
+        &bare_wire,
+        DdSketchDeserializer::compat(StoreKind::default()),
     )
     .unwrap();
     bare.update_with_weight(-10.0, 1e17);

@@ -17,11 +17,10 @@
 
 use std::fs;
 
-use datasketches::codec::FrameDeserializer;
 use datasketches::error::ErrorKind;
 use datasketches::uddsketch::UddSketch;
 
-use crate::assert_deserialize_with_frames;
+use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
 fn assert_invalid_data(bytes: &[u8]) {
@@ -308,16 +307,16 @@ fn v1_wire_format_golden_fixture_is_pinned() {
 }
 
 #[test]
-fn deserialize_with_advances_one_frame_and_rolls_back_on_error() {
+fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
     let mut sketch = UddSketch::default();
     let empty = sketch.serialize();
     sketch.update(3.5);
     let populated = sketch.serialize();
-    let (decoded_first, decoded_second) = assert_deserialize_with_frames(
+    let (decoded_first, decoded_second) = assert_deserialize_frames(
         &empty,
         &populated,
-        |cursor| UddSketch::deserialize_with(FrameDeserializer::new(cursor)),
-        |cursor| UddSketch::deserialize_with(FrameDeserializer::new(cursor)),
+        UddSketch::deserialize_frame,
+        UddSketch::deserialize_frame,
     );
     assert!(decoded_first.is_empty());
     assert_eq!(decoded_second.total_weight(), 1);

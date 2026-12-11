@@ -345,7 +345,8 @@ fn fractional_weights_validate_inputs_and_preserve_state_on_panic() {
         let native_rt = DdSketch::<f64>::deserialize(&collapsing.serialize()).unwrap();
         assert_eq!(native_rt.total_weight(), collapsing.total_weight());
         let compat_rt = DdSketch::<f64>::deserialize_with(
-            DdSketchDeserializer::new(&collapsing.serialize_compat().unwrap()).compat(store),
+            &collapsing.serialize_compat().unwrap(),
+            DdSketchDeserializer::compat(store),
         )
         .unwrap();
         assert!(compat_rt.total_weight().is_finite());

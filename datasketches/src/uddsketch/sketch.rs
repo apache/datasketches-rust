@@ -17,10 +17,9 @@
 
 use std::fmt;
 
-use crate::codec::Deserializer;
-use crate::codec::FrameDeserializer;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
+use crate::codec::deserializer::decode_frame;
 use crate::error::Error;
 use crate::uddsketch::DEFAULT_ALPHA;
 use crate::uddsketch::DEFAULT_MAX_BUCKETS;
@@ -427,8 +426,8 @@ impl UddSketch {
 
     /// Deserializes a sketch from the DataSketches UDDSketch binary format.
     ///
-    /// The slice must contain exactly one image. Use [`Self::deserialize_with`] with a
-    /// [`FrameDeserializer`] for cursor decoding.
+    /// The slice must contain exactly one image. Use [`Self::deserialize_frame`] to read the first
+    /// frame from a multi-frame or padded buffer.
     ///
     /// See the [module documentation](crate::uddsketch#serialization) for format
     /// compatibility notes.
@@ -444,18 +443,15 @@ impl UddSketch {
         Ok(sketch)
     }
 
-    /// Deserializes a sketch using the supplied [`Deserializer`].
-    ///
-    /// # Deserializers
-    ///
-    /// * [`FrameDeserializer`] decodes one frame from a [`SketchSlice`], advancing the cursor on
-    ///   success and leaving it unchanged on error.
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the
+    /// decoded sketch and the remaining unread bytes.
     ///
     /// # Errors
     ///
-    /// Returns any error produced by `deserializer`.
-    pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
-        deserializer.deserialize()
+    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
+    /// truncated, malformed, or violates the sketch's invariants.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        decode_frame(bytes, deserialize_sketch)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -526,12 +522,6 @@ impl UddSketch {
             let estimate = self.mapping.value_at_level(key, self.num_collapses);
             estimate.clamp(self.min, self.max)
         }
-    }
-}
-
-impl Deserializer<UddSketch> for FrameDeserializer<'_, '_> {
-    fn deserialize(self) -> Result<UddSketch, Error> {
-        self.decode(deserialize_sketch)
     }
 }
 

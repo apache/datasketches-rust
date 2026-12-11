@@ -102,7 +102,7 @@ impl<T: DensityValue> DensitySketch<T, GaussianKernel> {
     ///
     /// Also accepts data serialized by other DataSketches implementations when both sides use the
     /// same coordinate type and [`GaussianKernel`]. Use [`Self::deserialize_with`] with
-    /// [`KernelDeserializer`] for sketches built with a custom [`Kernel`]. See the
+    /// [`DensityDeserializer`] for sketches built with a custom [`Kernel`]. See the
     /// [module documentation](crate::density#cross-language-compatibility) for compatibility notes.
     ///
     /// # Errors
@@ -132,15 +132,11 @@ impl<T: DensityValue, K> DensitySketch<T, K> {
     ///
     /// # Deserializers
     ///
-    /// Built-in deserializers supported by this type:
-    ///
-    /// * [`KernelDeserializer`] decodes a complete image using the caller-supplied kernel and
+    /// * [`DensityDeserializer`] decodes a complete image using the caller-supplied kernel and
     ///   rejects trailing bytes.
     ///
-    /// [`FrameDeserializer`](crate::codec::FrameDeserializer) cannot decode Density frames from a
-    /// [`SketchSlice`](crate::codec::SketchSlice) because the
-    /// Density wire format cannot delimit a frame when legacy DataSketches C++ writers include
-    /// trailing empty top levels.
+    /// Frame decoding is unsupported because legacy DataSketches C++ images can contain trailing
+    /// empty top levels, so the end of an image cannot be determined from a concatenated slice.
     ///
     /// # Errors
     ///
@@ -156,20 +152,25 @@ impl<T: DensityValue, K> DensitySketch<T, K> {
     /// # Examples
     ///
     /// ```
+    /// use datasketches::density::DensityDeserializer;
     /// use datasketches::density::DensitySketch;
     /// use datasketches::density::GaussianKernel;
-    /// use datasketches::density::KernelDeserializer;
     ///
     /// let mut sketch = DensitySketch::<f64, _>::with_kernel(8, 2, GaussianKernel)?;
     /// sketch.update(&[0.0, 1.0])?;
     /// let bytes = sketch.serialize();
-    /// let decoded =
-    ///     DensitySketch::<f64, _>::deserialize_with(KernelDeserializer::new(GaussianKernel, &bytes))?;
+    /// let decoded = DensitySketch::<f64, _>::deserialize_with(
+    ///     &bytes,
+    ///     DensityDeserializer::with_kernel(GaussianKernel),
+    /// )?;
     /// assert_eq!(decoded.total_weight(), 1);
     /// # Ok::<(), datasketches::error::Error>(())
     /// ```
-    pub fn deserialize_with<D: Deserializer<Self>>(deserializer: D) -> Result<Self, Error> {
-        deserializer.deserialize()
+    pub fn deserialize_with<D: Deserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
+    ) -> Result<Self, Error> {
+        deserializer.deserialize(bytes)
     }
 
     fn make_with_kernel(k: u16, dim: u32, kernel: K) -> Result<Self, Error> {
@@ -299,23 +300,20 @@ impl<T: DensityValue, K> DensitySketch<T, K> {
 
 /// A deserializer for a whole density sketch with a caller-supplied kernel.
 #[derive(Debug, Clone, Copy)]
-pub struct KernelDeserializer<'a, K> {
+pub struct DensityDeserializer<K> {
     kernel: K,
-    bytes: &'a [u8],
 }
 
-impl<'a, K> KernelDeserializer<'a, K> {
-    /// Creates a deserializer using `kernel` to decode `bytes`.
-    pub fn new(kernel: K, bytes: &'a [u8]) -> Self {
-        Self { kernel, bytes }
+impl<K> DensityDeserializer<K> {
+    /// Creates a deserializer using the caller-supplied `kernel`.
+    pub fn with_kernel(kernel: K) -> Self {
+        Self { kernel }
     }
 }
 
-impl<T: DensityValue, K: Kernel<T>> Deserializer<DensitySketch<T, K>>
-    for KernelDeserializer<'_, K>
-{
-    fn deserialize(self) -> Result<DensitySketch<T, K>, Error> {
-        deserialize_sketch(self.bytes, self.kernel)
+impl<T: DensityValue, K: Kernel<T>> Deserializer<DensitySketch<T, K>> for DensityDeserializer<K> {
+    fn deserialize(self, bytes: &[u8]) -> Result<DensitySketch<T, K>, Error> {
+        deserialize_sketch(bytes, self.kernel)
     }
 }
 

@@ -101,7 +101,8 @@ fn compat_deserialize_full_u64(bencher: Bencher) {
 
     bencher.bench_local(|| {
         DdSketch::<u64>::deserialize_with(
-            DdSketchDeserializer::new(black_box(&bytes)).compat(StoreKind::default()),
+            black_box(&bytes),
+            DdSketchDeserializer::compat(StoreKind::default()),
         )
         .unwrap()
     });
@@ -112,7 +113,8 @@ fn compat_deserialize_full_f64(bencher: Bencher) {
 
     bencher.bench_local(|| {
         DdSketch::<f64>::deserialize_with(
-            DdSketchDeserializer::new(black_box(&bytes)).compat(StoreKind::default()),
+            black_box(&bytes),
+            DdSketchDeserializer::compat(StoreKind::default()),
         )
         .unwrap()
     });
