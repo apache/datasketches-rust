@@ -31,7 +31,6 @@ use crate::codec::BytesReader;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
-use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in_range;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -838,10 +837,9 @@ impl<S> CompactTupleSketch<S> {
 
 impl<S: TupleSummaryValue> Deserializer<CompactTupleSketch<S>> for SeededDeserializer {
     fn deserialize(self, bytes: &[u8]) -> Result<CompactTupleSketch<S>, Error> {
-        let mut cursor = BytesReader::new(bytes);
-        let sketch = CompactTupleSketch::deserialize_inner(&mut cursor, self.seed())?;
-        ensure_consumed(&cursor, "Tuple")?;
-        Ok(sketch)
+        BytesReader::decode_complete(bytes, "Tuple", |cursor| {
+            CompactTupleSketch::deserialize_inner(cursor, self.seed())
+        })
     }
 }
 

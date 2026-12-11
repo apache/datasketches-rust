@@ -24,7 +24,6 @@ use crate::codec::BytesWriter;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
-use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -678,7 +677,7 @@ impl<T: CountMinValue> CountMinSketch<T> {
         let is_empty = (flags & FLAGS_IS_EMPTY) != 0;
         if is_empty {
             if require_eof {
-                ensure_consumed(cursor, "CountMin")?;
+                cursor.ensure_consumed("CountMin")?;
             }
         } else {
             let payload_values = entries
@@ -763,10 +762,9 @@ impl<T: CountMinValue> CountMinSketch<T> {
 
 impl<T: CountMinValue> Deserializer<CountMinSketch<T>> for SeededDeserializer {
     fn deserialize(self, bytes: &[u8]) -> Result<CountMinSketch<T>, Error> {
-        let mut cursor = BytesReader::new(bytes);
-        let sketch = CountMinSketch::deserialize_inner(&mut cursor, self.seed(), true)?;
-        ensure_consumed(&cursor, "CountMin")?;
-        Ok(sketch)
+        BytesReader::decode_complete(bytes, "CountMin", |cursor| {
+            CountMinSketch::deserialize_inner(cursor, self.seed(), true)
+        })
     }
 }
 

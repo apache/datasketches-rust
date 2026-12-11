@@ -23,7 +23,6 @@ use std::hash::Hash;
 
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
-use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -853,10 +852,7 @@ impl<T: FrequentItemValue> FrequentItemsSketch<T> {
     /// assert!(decoded.estimate(&apple) >= 2);
     /// ```
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = BytesReader::new(bytes);
-        let sketch = FrequentItemsSketch::deserialize_inner(&mut cursor)?;
-        ensure_consumed(&cursor, "FrequentItems")?;
-        Ok(sketch)
+        BytesReader::decode_complete(bytes, "FrequentItems", Self::deserialize_inner)
     }
 
     /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the

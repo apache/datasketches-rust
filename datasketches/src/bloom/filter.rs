@@ -21,7 +21,6 @@ use std::hash::Hasher;
 
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
-use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -357,10 +356,9 @@ impl BloomFilter {
     /// truncated, malformed, violates the filter's invariants, or contains trailing bytes. The
     /// header, bit count, and payload must stay within supported limits.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = BytesReader::new(bytes);
-        let sketch = Self::deserialize_inner(&mut cursor, true)?;
-        ensure_consumed(&cursor, "Bloom filter")?;
-        Ok(sketch)
+        BytesReader::decode_complete(bytes, "Bloom filter", |cursor| {
+            Self::deserialize_inner(cursor, true)
+        })
     }
 
     /// Deserializes one self-delimiting filter frame from the front of `bytes`, returning the
@@ -506,7 +504,7 @@ impl BitArray {
 
         if is_empty {
             if require_eof {
-                ensure_consumed(cursor, "Bloom filter")?;
+                cursor.ensure_consumed("Bloom filter")?;
             }
         } else {
             let payload_bytes = num_words

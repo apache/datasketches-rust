@@ -20,7 +20,6 @@ use std::fmt;
 
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
-use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -745,10 +744,7 @@ impl<T: KllValue + Ord> KllSketch<T> {
     /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. Item
     /// values must be totally ordered. Errors from [`KllValue::deserialize_value`] are propagated.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = BytesReader::new(bytes);
-        let sketch = deserialize_with_serde(&mut cursor)?;
-        ensure_consumed(&cursor, "KLL")?;
-        Ok(sketch)
+        BytesReader::decode_complete(bytes, "KLL", deserialize_with_serde)
     }
 
     /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the

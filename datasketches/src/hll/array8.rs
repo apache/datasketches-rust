@@ -271,13 +271,9 @@ impl Array8 {
                 "HLL8 zero count must not exceed k and auxiliary count must be zero",
             ));
         }
-        let payload = cursor.remaining();
-        let registers = payload.get(..k).ok_or_else(|| {
-            Error::insufficient_data_of(
-                "HLL8 payload",
-                format_args!("expected {k} bytes, got {}", payload.len()),
-            )
-        })?;
+        let registers = cursor
+            .read_slice(k)
+            .map_err(insufficient_data("HLL8 payload"))?;
         if registers
             .chunks(256)
             .any(|block| block.iter().fold(0u8, |acc, &value| acc | value) > 63)
@@ -286,7 +282,6 @@ impl Array8 {
         }
 
         let bytes = registers.into();
-        cursor.advance(k);
         let estimator = Estimator::from_serialized(hip_accum, kxq0, kxq1, ooo);
 
         Ok(Self {

@@ -19,7 +19,6 @@ use std::fmt;
 
 use crate::codec::BytesReader;
 use crate::codec::Deserializer;
-use crate::codec::assert::ensure_consumed;
 use crate::ddsketch::DEFAULT_RELATIVE_ACCURACY;
 use crate::ddsketch::iter::DdSketchIter;
 use crate::ddsketch::mapping::IndexMapping;
@@ -840,10 +839,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// family, version, and flags must be supported, the weight type must match, and indices,
     /// stores, and weights must be within bounds.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = BytesReader::new(bytes);
-        let sketch = deserialize_native(&mut cursor)?;
-        ensure_consumed(&cursor, "DDSketch")?;
-        Ok(sketch)
+        BytesReader::decode_complete(bytes, "DDSketch", deserialize_native)
     }
 
     /// Deserializes a complete sketch from `bytes` using the supplied [`Deserializer`].

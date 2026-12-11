@@ -19,7 +19,6 @@ use std::fmt;
 use std::hash::Hash;
 
 use crate::codec::BytesReader;
-use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -370,10 +369,7 @@ impl HllSketch {
     /// assert_eq!(decoded.estimate(), sketch.estimate());
     /// ```
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = BytesReader::new(bytes);
-        let sketch = HllSketch::deserialize_inner(&mut cursor)?;
-        ensure_consumed(&cursor, "HLL")?;
-        Ok(sketch)
+        BytesReader::decode_complete(bytes, "HLL", Self::deserialize_inner)
     }
 
     /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the

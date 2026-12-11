@@ -19,7 +19,6 @@ use std::iter;
 
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
-use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -129,10 +128,7 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
     /// [`QuantilesFloat<f64>`](crate::quantiles::QuantilesFloat) to read noncompact doubles written
     /// by DataSketches Java's `toByteArray()`.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = BytesReader::new(bytes);
-        let sketch = QuantilesSketch::decode(&mut cursor)?;
-        ensure_consumed(&cursor, "Classic Quantiles")?;
-        Ok(sketch)
+        BytesReader::decode_complete(bytes, "Classic Quantiles", Self::decode)
     }
 
     /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the

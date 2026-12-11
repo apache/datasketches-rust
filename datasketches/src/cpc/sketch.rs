@@ -22,7 +22,7 @@ use crate::codec::BytesReader;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
-use crate::codec::assert::ensure_consumed;
+use crate::codec::assert::insufficient_data;
 use crate::common::NumStdDev;
 use crate::common::inv_pow2::inv_pow2;
 use crate::cpc::DEFAULT_LG_K;
@@ -736,14 +736,9 @@ impl CpcSketch {
         let payload_bytes = window_data_bytes
             .checked_add(table_data_bytes)
             .ok_or_else(|| Error::deserial("CPC payload length overflows"))?;
-        let available_bytes = cursor.remaining().len();
-        if available_bytes < payload_bytes {
-            return Err(Error::insufficient_data_of(
-                "CPC compressed payload",
-                format_args!("expected {payload_bytes} bytes, got {available_bytes}"),
-            ));
-        }
-        let payload = &cursor.remaining()[..payload_bytes];
+        let payload = cursor
+            .read_slice(payload_bytes)
+            .map_err(insufficient_data("CPC compressed payload"))?;
         // The payload stores the window before the table, reversing the preamble length order.
         let (window_data, table_data) = payload.split_at(window_data_bytes);
         let (table, window) = match flavor {
@@ -821,7 +816,6 @@ impl CpcSketch {
                 (table, window)
             }
         };
-        cursor.advance(payload_bytes);
         Ok(CpcSketch {
             lg_k,
             seed,
@@ -841,10 +835,9 @@ impl CpcSketch {
 
 impl Deserializer<CpcSketch> for SeededDeserializer {
     fn deserialize(self, bytes: &[u8]) -> Result<CpcSketch, Error> {
-        let mut cursor = BytesReader::new(bytes);
-        let sketch = CpcSketch::deserialize_inner(&mut cursor, self.seed())?;
-        ensure_consumed(&cursor, "CPC")?;
-        Ok(sketch)
+        BytesReader::decode_complete(bytes, "CPC", |cursor| {
+            CpcSketch::deserialize_inner(cursor, self.seed())
+        })
     }
 }
 

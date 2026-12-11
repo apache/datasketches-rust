@@ -335,10 +335,10 @@ impl Array4 {
             ));
         }
 
-        let mut data = vec![0u8; num_bytes];
-        cursor
-            .read_exact(&mut data)
-            .map_err(insufficient_data("data"))?;
+        let bytes = cursor
+            .read_slice(num_bytes)
+            .map_err(insufficient_data("data"))?
+            .into();
 
         let mut aux_map = None;
         if aux_count > 0 {
@@ -370,20 +370,21 @@ impl Array4 {
             }
             aux_map = Some(aux);
         } else if aux_slots > 0 {
-            let aux_bytes = aux_slots * COUPON_SIZE_BYTES;
-            if cursor.remaining()[..aux_bytes].iter().any(|&b| b != 0) {
+            let aux_bytes = cursor
+                .read_slice(aux_slots * COUPON_SIZE_BYTES)
+                .map_err(insufficient_data("HLL4 auxiliary table"))?;
+            if aux_bytes.iter().any(|&b| b != 0) {
                 return Err(Error::deserial(
                     "HLL4 empty auxiliary table contains a nonzero slot",
                 ));
             }
-            cursor.advance(aux_bytes);
         }
 
         let estimator = Estimator::from_serialized(hip_accum, kxq0, kxq1, ooo);
 
         Ok(Self {
             lg_config_k,
-            bytes: data.into_boxed_slice(),
+            bytes,
             cur_min,
             num_at_cur_min,
             aux_map,

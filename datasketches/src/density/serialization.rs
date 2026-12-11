@@ -131,12 +131,7 @@ pub fn deserialize_sketch<T: DensityValue, K>(
         .map_err(|_| Error::deserial(format!("dimension {dim} exceeds platform usize::MAX")))?;
 
     if is_empty {
-        let trailing = cursor.remaining().len();
-        if trailing != 0 {
-            return Err(Error::deserial(format!(
-                "expected end of empty density sketch image, found {trailing} trailing bytes"
-            )));
-        }
+        cursor.ensure_consumed("empty density sketch")?;
         return Ok(DensitySketch::from_parts(
             k,
             dim,
@@ -187,7 +182,7 @@ pub fn deserialize_sketch<T: DensityValue, K>(
     let mut remaining = total_retained;
     // Also consume trailing empty top levels emitted by datasketches-cpp when zero-delta
     // compaction drops every item at the highest level.
-    while remaining > 0 || !cursor.remaining().is_empty() {
+    while remaining > 0 || !cursor.is_empty() {
         if levels.len() >= MAX_LEVELS {
             return Err(Error::deserial(format!(
                 "density sketch cannot have more than {MAX_LEVELS} levels"

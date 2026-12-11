@@ -23,7 +23,6 @@ use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
-use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -2188,14 +2187,9 @@ impl TDigestMut {
             .checked_add(buffered_payload_bytes)
             .ok_or_else(|| Error::deserial("TDigest payload size exceeds the supported size"))?;
         // Check the whole payload once so fixed-width records can be decoded without per-field I/O.
-        let available_bytes = cursor.remaining().len();
-        if available_bytes < required_payload_bytes {
-            return Err(Error::insufficient_data_of(
-                "TDigest payload",
-                format_args!("expected {required_payload_bytes} bytes, got {available_bytes}"),
-            ));
-        }
-        let payload = &cursor.remaining()[..required_payload_bytes];
+        let payload = cursor
+            .read_slice(required_payload_bytes)
+            .map_err(insufficient_data("TDigest payload"))?;
         let (centroid_payload, buffered_payload) = payload.split_at(centroid_payload_bytes);
         let stored_centroids = num_centroids.checked_add(num_buffered).ok_or_else(|| {
             Error::deserial("num_centroids and num_buffered exceed the supported size")
@@ -2252,7 +2246,6 @@ impl TDigestMut {
                 "malformed data: buffered values must be finite and within extrema",
             ));
         }
-        cursor.advance(required_payload_bytes);
         Ok(TDigestMut::from_parts(
             k,
             reverse_merge,
@@ -2446,10 +2439,9 @@ impl TDigestDeserializer {
 
 impl Deserializer<TDigestMut> for TDigestDeserializer {
     fn deserialize(self, bytes: &[u8]) -> Result<TDigestMut, Error> {
-        let mut cursor = BytesReader::new(bytes);
-        let digest = TDigestMut::deserialize_impl(&mut cursor, self.is_f32)?;
-        ensure_consumed(&cursor, "TDigest")?;
-        Ok(digest)
+        BytesReader::decode_complete(bytes, "TDigest", |cursor| {
+            TDigestMut::deserialize_impl(cursor, self.is_f32)
+        })
     }
 }
 
