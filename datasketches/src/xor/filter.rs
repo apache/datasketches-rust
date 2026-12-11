@@ -473,7 +473,7 @@ impl XorFilter {
         size_of::<Self>() + self.fingerprints.byte_len()
     }
 
-    /// Serializes the filter in the DataSketches format.
+    /// Serializes this filter into bytes in the DataSketches binary format.
     ///
     /// The serialized data can be read by other DataSketches implementations.
     pub fn serialize(&self) -> Vec<u8> {
@@ -495,16 +495,17 @@ impl XorFilter {
 
     /// Deserializes an owned filter from bytes.
     ///
-    /// The slice must contain exactly one image. Use [`Self::deserialize_frame`] to read the first
-    /// frame from a multi-frame or padded buffer.
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer.
     ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
     /// # Errors
     ///
-    /// Returns an error if the image is truncated, belongs to another sketch family or version, or
-    /// contains metadata that could make a membership query index outside the fingerprint payload.
-    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the image contains trailing bytes.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the filter's invariants, or contains trailing bytes. The
+    /// family and version must be supported, and membership queries must stay within the
+    /// fingerprint payload.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         let mut cursor = SketchSlice::new(bytes);
         let sketch = XorFilter::deserialize_inner(&mut cursor)?;
@@ -517,8 +518,8 @@ impl XorFilter {
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
-    /// truncated, malformed, or violates the filter's invariants.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the filter's invariants.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
         decode_frame(bytes, Self::deserialize_inner)
     }

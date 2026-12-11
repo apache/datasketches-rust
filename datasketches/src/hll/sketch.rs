@@ -346,15 +346,16 @@ impl HllSketch {
 
     /// Deserializes an HLL sketch from bytes.
     ///
-    /// The slice must contain exactly one image. Use [`Self::deserialize_frame`] to read the first
-    /// frame from a multi-frame or padded buffer.
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer.
     ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is truncated or contains an invalid preamble,
-    /// configuration, or payload.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. The
+    /// preamble, configuration, and payload must be valid.
     ///
     /// # Examples
     ///
@@ -381,8 +382,8 @@ impl HllSketch {
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
-    /// truncated, malformed, or violates the sketch's invariants.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the sketch's invariants.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
         decode_frame(bytes, Self::deserialize_inner)
     }
@@ -489,7 +490,7 @@ impl HllSketch {
         Ok(HllSketch { lg_config_k, mode })
     }
 
-    /// Serializes the HLL sketch to bytes.
+    /// Serializes this sketch into bytes.
     ///
     /// The serialized data can be read by other DataSketches implementations.
     ///

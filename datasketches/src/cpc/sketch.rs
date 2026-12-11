@@ -479,7 +479,7 @@ impl fmt::Debug for CpcSketch {
 }
 
 impl CpcSketch {
-    /// Serializes this `CpcSketch` to bytes.
+    /// Serializes this sketch into bytes.
     ///
     /// The serialized data can be read by other DataSketches implementations.
     pub fn serialize(&self) -> Vec<u8> {
@@ -573,23 +573,25 @@ impl CpcSketch {
         )
     }
 
-    /// Deserializes a `CpcSketch` from bytes.
+    /// Deserializes a CPC sketch using the default hash seed.
     ///
-    /// The slice must contain exactly one image. Use [`Self::deserialize_frame`] for concatenated
-    /// images and [`Self::deserialize_with`] or [`Self::deserialize_frame_with`] for a custom hash
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer, or [`Self::deserialize_with`]
+    /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
     /// seed.
     ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is malformed or its seed hash does not match the default
-    /// seed.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. The
+    /// stored seed hash must match the default seed hash.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         Self::deserialize_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
     }
 
-    /// Deserializes a sketch using the supplied [`Deserializer`].
+    /// Deserializes a complete sketch from `bytes` using the supplied [`Deserializer`].
     ///
     /// # Deserializers
     ///
@@ -598,9 +600,10 @@ impl CpcSketch {
     ///
     /// # Errors
     ///
-    /// Returns any error produced by `deserializer`. The built-in deserializers return
-    /// `InvalidData` if a custom seed's 16-bit hash is the reserved value `0` or fails to match a
-    /// seed hash validated by the image format.
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
+    /// malformed, violates the sketch's invariants, or contains trailing bytes. The supplied seed's
+    /// 16-bit hash must be nonzero and match any seed hash validated by the format.
     pub fn deserialize_with<D: Deserializer<Self>>(
         bytes: &[u8],
         deserializer: D,
@@ -608,25 +611,35 @@ impl CpcSketch {
         deserializer.deserialize(bytes)
     }
 
-    /// Decodes one frame with the default hash seed and returns the sketch and the remaining bytes.
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes` using the default
+    /// hash seed, returning the decoded sketch and the remaining unread bytes.
+    ///
+    /// Use [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
+    /// seed.
     ///
     /// # Errors
     ///
-    /// Returns an error if the leading frame is malformed or fails seed validation.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the sketch's invariants. The stored seed hash
+    /// must match the default seed hash.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
         Self::deserialize_frame_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
     }
 
-    /// Decodes one frame using the supplied [`FrameDeserializer`].
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes` using the supplied
+    /// [`FrameDeserializer`], returning the decoded sketch and the remaining unread bytes.
     ///
     /// # Deserializers
     ///
-    /// * [`SeededDeserializer`] decodes one frame with the supplied hash seed and returns `(sketch,
-    ///   remaining)`.
+    /// * [`SeededDeserializer`] decodes one leading frame with the supplied hash seed and returns
+    ///   `(sketch, remaining)`.
     ///
     /// # Errors
     ///
-    /// Propagates decoding errors, including malformed frames and invalid seed hashes.
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
+    /// truncated, malformed, or violates the sketch's invariants. The supplied seed's 16-bit hash
+    /// must be nonzero and match any seed hash validated by the format.
     pub fn deserialize_frame_with<D: FrameDeserializer<Self>>(
         bytes: &[u8],
         deserializer: D,

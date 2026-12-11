@@ -98,17 +98,20 @@ impl<T: DensityValue> DensitySketch<T, GaussianKernel> {
 
     /// Deserializes a sketch from bytes using [`GaussianKernel`].
     ///
-    /// The slice must contain exactly one image.
+    /// The input slice must contain exactly one serialized image; frame decoding is not supported
+    /// because legacy DataSketches C++ images can contain trailing empty top levels. Use
+    /// [`Self::deserialize_with`] with [`DensityDeserializer`] for sketches built with a custom
+    /// [`Kernel`].
     ///
     /// Also accepts data serialized by other DataSketches implementations when both sides use the
-    /// same coordinate type and [`GaussianKernel`]. Use [`Self::deserialize_with`] with
-    /// [`DensityDeserializer`] for sketches built with a custom [`Kernel`]. See the
-    /// [module documentation](crate::density#cross-language-compatibility) for compatibility notes.
+    /// same coordinate type and [`GaussianKernel`]. See the [module
+    /// documentation](crate::density#cross-language-compatibility) for compatibility notes.
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
-    /// malformed, or contains non-finite coordinates.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes.
+    /// Coordinates must be finite.
     ///
     /// # Examples
     ///
@@ -128,7 +131,7 @@ impl<T: DensityValue> DensitySketch<T, GaussianKernel> {
 }
 
 impl<T: DensityValue, K> DensitySketch<T, K> {
-    /// Deserializes a sketch using the supplied [`Deserializer`].
+    /// Deserializes a complete sketch from `bytes` using the supplied [`Deserializer`].
     ///
     /// # Deserializers
     ///
@@ -140,8 +143,10 @@ impl<T: DensityValue, K> DensitySketch<T, K> {
     ///
     /// # Errors
     ///
-    /// Returns any error produced by `deserializer`. The built-in deserializers return
-    /// `InvalidData` if the image is truncated, malformed, or contains non-finite coordinates.
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
+    /// malformed, violates the sketch's invariants, or contains trailing bytes. Coordinates must be
+    /// finite.
     ///
     /// # Cross-language compatibility
     ///
@@ -298,14 +303,18 @@ impl<T: DensityValue, K> DensitySketch<T, K> {
     }
 }
 
-/// A deserializer for a whole density sketch with a caller-supplied kernel.
+/// A deserializer for [`DensitySketch`] images with a caller-supplied [`Kernel`].
+///
+/// It implements [`Deserializer`] for a complete, externally framed image. Legacy DataSketches C++
+/// images can contain trailing empty top levels, so it does not implement
+/// [`FrameDeserializer`](crate::codec::FrameDeserializer).
 #[derive(Debug, Clone, Copy)]
 pub struct DensityDeserializer<K> {
     kernel: K,
 }
 
 impl<K> DensityDeserializer<K> {
-    /// Creates a deserializer using the caller-supplied `kernel`.
+    /// Creates a deserializer that uses `kernel` to restore the sketch.
     pub fn with_kernel(kernel: K) -> Self {
         Self { kernel }
     }
@@ -508,7 +517,7 @@ impl<T: DensityValue, K: Kernel<T>> DensitySketch<T, K> {
         Ok(Some(weighted_sum / (self.n as f64)))
     }
 
-    /// Serializes this sketch to bytes.
+    /// Serializes this sketch into bytes.
     ///
     /// The serialized data can be read by other DataSketches implementations when both sides use
     /// the same coordinate type and kernel. Kernel configuration is not stored in the image.

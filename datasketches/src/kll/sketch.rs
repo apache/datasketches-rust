@@ -718,7 +718,7 @@ fn deserialize_with_serde<T: KllValue + Ord>(
 }
 
 impl<T: KllValue + Ord> KllSketch<T> {
-    /// Serializes the sketch to bytes in compact form.
+    /// Serializes this sketch into bytes in compact form.
     ///
     /// The serialized data can be read by other DataSketches implementations when both
     /// sides use the same [`KllValue`] item encoding.
@@ -728,16 +728,17 @@ impl<T: KllValue + Ord> KllSketch<T> {
 
     /// Deserializes a sketch from bytes in compact form.
     ///
-    /// The slice must contain exactly one image. Use [`Self::deserialize_frame`] to read the first
-    /// frame from a multi-frame or padded buffer.
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer.
     ///
     /// Also accepts data serialized by other DataSketches implementations when both
     /// sides use the same [`KllValue`] item encoding.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is truncated, malformed, or contains values that are not
-    /// totally ordered.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. Item
+    /// values must be totally ordered. Errors from [`KllValue::deserialize`] are propagated.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         let mut cursor = SketchSlice::new(bytes);
         let sketch = deserialize_with_serde(&mut cursor)?;
@@ -750,8 +751,9 @@ impl<T: KllValue + Ord> KllSketch<T> {
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
-    /// truncated, malformed, or violates the sketch's invariants.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the sketch's invariants. Errors from
+    /// [`KllValue::deserialize`] are propagated.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
         decode_frame(bytes, deserialize_with_serde)
     }

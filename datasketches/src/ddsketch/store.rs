@@ -40,7 +40,7 @@ pub const MAX_DENSE_LEN: usize = if MAX_VEC_WORD_LEN < MAX_I32_SPAN {
 };
 
 /// Bin storage strategy used by the positive and negative stores of a
-/// [`DdSketch`](super::DdSketch).
+/// [`DdSketch`](crate::ddsketch::DdSketch).
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StoreKind {
@@ -66,9 +66,9 @@ pub enum StoreKind {
     /// Offers constant-time updates inside the observed index span while preserving relative
     /// accuracy across all indexed values. Memory scales with the logarithmic span of observed
     /// magnitudes; when decoding untrusted inputs in the reference compatibility format with
-    /// [`DdSketchDeserializer::compat`](super::DdSketchDeserializer::compat), prefer a bounded
-    /// collapsing store or [`StoreKind::Sparse`] because a compact two-bin delta stream can span up
-    /// to `67_108_864` bins (`512 MiB`).
+    /// [`DdSketchDeserializer::compat`](crate::ddsketch::DdSketchDeserializer::compat), prefer a
+    /// bounded collapsing store or [`StoreKind::Sparse`] because a compact two-bin delta stream can
+    /// span up to `67_108_864` bins (`512 MiB`).
     UnboundedDense,
     /// Ordered map of non-empty bins without bin collapsing.
     ///

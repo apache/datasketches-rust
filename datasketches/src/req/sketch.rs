@@ -575,7 +575,7 @@ where
         size
     }
 
-    /// Serializes the sketch using the REQ wire format.
+    /// Serializes this sketch into bytes in the REQ wire format.
     ///
     /// The serialized data can be read by other DataSketches implementations when both
     /// sides use the same [`ReqValue`] item encoding.
@@ -628,16 +628,18 @@ where
 
     /// Deserializes a sketch from bytes in the REQ wire format.
     ///
-    /// The slice must contain exactly one image. Use [`Self::deserialize_frame`] to read the first
-    /// frame from a multi-frame or padded buffer.
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer.
     ///
     /// Also accepts data serialized by other DataSketches implementations when both
     /// sides use the same [`ReqValue`] item encoding.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the input is truncated, has trailing bytes, or
-    /// contains an inconsistent REQ serialized state.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. The
+    /// serialized REQ state must be internally consistent. Errors from
+    /// [`ReqValue::deserialize_value`] are propagated.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error>
     where
         T: ReqValue,
@@ -653,8 +655,9 @@ where
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
-    /// truncated, malformed, or violates the sketch's invariants.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the sketch's invariants. Errors from
+    /// [`ReqValue::deserialize_value`] are propagated.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error>
     where
         T: ReqValue,

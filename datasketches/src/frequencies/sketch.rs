@@ -775,7 +775,7 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
 }
 
 impl<T: FrequentItemValue> FrequentItemsSketch<T> {
-    /// Serializes this sketch into a byte vector.
+    /// Serializes this sketch into bytes.
     ///
     /// The serialized data can be read by other DataSketches implementations when both
     /// sides use the same [`FrequentItemValue`] item encoding.
@@ -812,16 +812,18 @@ impl<T: FrequentItemValue> FrequentItemsSketch<T> {
 
     /// Deserializes a sketch from bytes.
     ///
-    /// The slice must contain exactly one image. Use [`Self::deserialize_frame`] to read the first
-    /// frame from a multi-frame or padded buffer.
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer.
     ///
     /// Also accepts data serialized by other DataSketches implementations when both
     /// sides use the same [`FrequentItemValue`] item encoding.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is truncated, its metadata is inconsistent, or an item
-    /// cannot be decoded by `T`.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. Item
+    /// metadata must be consistent with the payload. Errors from
+    /// [`FrequentItemValue::deserialize_value`] are propagated.
     ///
     /// # Examples
     ///
@@ -861,8 +863,9 @@ impl<T: FrequentItemValue> FrequentItemsSketch<T> {
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
-    /// truncated, malformed, or violates the sketch's invariants.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the sketch's invariants. Errors from
+    /// [`FrequentItemValue::deserialize_value`] are propagated.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
         decode_frame(bytes, Self::deserialize_inner)
     }

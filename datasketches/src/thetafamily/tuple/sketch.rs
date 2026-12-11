@@ -609,7 +609,7 @@ impl<S> CompactTupleSketch<S> {
         self.compact_state.retained_entries_capacity() * size_of::<TupleEntry<S>>()
     }
 
-    /// Serializes this sketch into the compact Tuple binary format.
+    /// Serializes this sketch into bytes in the compact Tuple binary format.
     ///
     /// The serialized data can be read by other DataSketches implementations when both
     /// sides use the same [`TupleSummaryValue`] summary encoding.
@@ -635,10 +635,11 @@ impl<S> CompactTupleSketch<S> {
         serialize_compact_uncompressed(&self.compact_state)
     }
 
-    /// Deserializes a compact Tuple sketch using the default seed.
+    /// Deserializes a compact Tuple sketch using the default hash seed.
     ///
-    /// The slice must contain exactly one image. Use [`Self::deserialize_frame`] for concatenated
-    /// images and [`Self::deserialize_with`] or [`Self::deserialize_frame_with`] for a custom hash
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer, or [`Self::deserialize_with`]
+    /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
     /// seed.
     ///
     /// Also accepts data serialized by other DataSketches implementations when both
@@ -646,9 +647,10 @@ impl<S> CompactTupleSketch<S> {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is malformed or a non-empty image's seed hash does not
-    /// match the default seed. Also propagates errors from
-    /// [`TupleSummaryValue::deserialize_value`].
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. For
+    /// non-empty images, the stored seed hash must match the default seed hash. Errors from
+    /// [`TupleSummaryValue::deserialize_value`] are propagated.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error>
     where
         S: TupleSummaryValue,
@@ -656,7 +658,7 @@ impl<S> CompactTupleSketch<S> {
         Self::deserialize_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
     }
 
-    /// Deserializes a sketch using the supplied [`Deserializer`].
+    /// Deserializes a complete sketch from `bytes` using the supplied [`Deserializer`].
     ///
     /// # Deserializers
     ///
@@ -667,9 +669,11 @@ impl<S> CompactTupleSketch<S> {
     ///
     /// # Errors
     ///
-    /// Returns any error produced by `deserializer`. The built-in deserializers return
-    /// `InvalidData` if a custom seed's 16-bit hash is the reserved value `0` or fails to match a
-    /// seed hash validated by the image format.
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
+    /// malformed, violates the sketch's invariants, or contains trailing bytes. The supplied seed's
+    /// 16-bit hash must be nonzero and match any seed hash validated by the format. Errors from
+    /// [`TupleSummaryValue::deserialize_value`] are propagated.
     pub fn deserialize_with<D: Deserializer<Self>>(
         bytes: &[u8],
         deserializer: D,
@@ -677,11 +681,18 @@ impl<S> CompactTupleSketch<S> {
         deserializer.deserialize(bytes)
     }
 
-    /// Decodes one frame with the default hash seed and returns the sketch and the remaining bytes.
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes` using the default
+    /// hash seed, returning the decoded sketch and the remaining unread bytes.
+    ///
+    /// Use [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
+    /// seed.
     ///
     /// # Errors
     ///
-    /// Returns an error if the leading frame is malformed or fails seed validation.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the sketch's invariants. For non-empty images,
+    /// the stored seed hash must match the default seed hash. Errors from
+    /// [`TupleSummaryValue::deserialize_value`] are propagated.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error>
     where
         S: TupleSummaryValue,
@@ -689,18 +700,23 @@ impl<S> CompactTupleSketch<S> {
         Self::deserialize_frame_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
     }
 
-    /// Decodes one frame using the supplied [`FrameDeserializer`].
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes` using the supplied
+    /// [`FrameDeserializer`], returning the decoded sketch and the remaining unread bytes.
     ///
     /// # Deserializers
     ///
-    /// * [`SeededDeserializer`] decodes one frame with the supplied hash seed and returns `(sketch,
-    ///   remaining)`.
+    /// * [`SeededDeserializer`] decodes one leading frame with the supplied hash seed and returns
+    ///   `(sketch, remaining)`.
     ///
     /// Empty sketches use the supplied seed hash regardless of the stored hash.
     ///
     /// # Errors
     ///
-    /// Propagates decoding errors, including malformed frames and invalid seed hashes.
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
+    /// truncated, malformed, or violates the sketch's invariants. The supplied seed's 16-bit hash
+    /// must be nonzero and match any seed hash validated by the format. Errors from
+    /// [`TupleSummaryValue::deserialize_value`] are propagated.
     pub fn deserialize_frame_with<D: FrameDeserializer<Self>>(
         bytes: &[u8],
         deserializer: D,

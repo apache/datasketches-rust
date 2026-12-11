@@ -60,7 +60,7 @@ fn deserialize_item<T: QuantilesValue>(
 }
 
 impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
-    /// Serializes the sketch in ordered compact version `3` format.
+    /// Serializes this sketch into bytes in ordered compact version `3` format.
     ///
     /// # Panics
     ///
@@ -111,23 +111,25 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
 
     /// Deserializes a version `3` Classic Quantiles sketch.
     ///
-    /// The slice must contain exactly one image. Use [`Self::deserialize_frame`] to read the first
-    /// frame from a multi-frame or padded buffer.
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer.
     ///
     /// For noncompact images, [`QuantilesValue::MIN_SERIALIZED_SIZE`] must equal `8`.
     /// The decoder must consume exactly eight bytes per item.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is malformed, has trailing bytes, or uses
-    /// an item encoding that does not meet the image format's size requirements.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. The item
+    /// encoding must satisfy the format's size requirements. Errors from
+    /// [`QuantilesValue::deserialize`] are propagated.
     ///
     /// # Cross-language compatibility
     ///
-    /// Also accepts data serialized by other DataSketches implementations when the
-    /// [item encoding and ordering](QuantilesValue) match.
-    /// Use [`QuantilesFloat<f64>`](super::QuantilesFloat) to read noncompact doubles
-    /// written by DataSketches Java's `toByteArray()`.
+    /// Also accepts data serialized by other DataSketches implementations when the [item encoding
+    /// and ordering](QuantilesValue) match. Use
+    /// [`QuantilesFloat<f64>`](crate::quantiles::QuantilesFloat) to read noncompact doubles written
+    /// by DataSketches Java's `toByteArray()`.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         let mut cursor = SketchSlice::new(bytes);
         let sketch = QuantilesSketch::decode(&mut cursor)?;
@@ -140,8 +142,9 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
-    /// truncated, malformed, or violates the sketch's invariants.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the sketch's invariants. Errors from
+    /// [`QuantilesValue::deserialize`] are propagated.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
         decode_frame(bytes, Self::decode)
     }

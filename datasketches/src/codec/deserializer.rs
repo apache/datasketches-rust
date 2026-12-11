@@ -15,35 +15,38 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use crate::codec::SketchSlice;
 use crate::error::Error;
 
-/// A deserializer that decodes a complete sketch image from a byte slice.
+/// A deserializer for a complete sketch image in a byte slice.
 pub trait Deserializer<T> {
     /// Deserializes a single complete value from `bytes`, rejecting trailing bytes.
     ///
     /// # Errors
     ///
-    /// Returns an error if `bytes` is truncated, malformed, violates the target sketch's
-    /// invariants, or contains trailing bytes beyond the serialized image.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if `bytes` is
+    /// truncated, malformed, violates the target sketch's invariants, or contains trailing bytes
+    /// beyond the serialized image.
     fn deserialize(self, bytes: &[u8]) -> Result<T, Error>;
 }
 
-/// A deserializer that decodes one self-delimiting sketch frame from the front of a byte slice.
+/// A deserializer for a single self-delimiting sketch frame at the front of a byte slice.
 pub trait FrameDeserializer<T>: Deserializer<T> {
     /// Deserializes one self-delimiting frame from the front of `bytes`, returning the
     /// decoded value and the remaining unread bytes.
     ///
     /// # Errors
     ///
-    /// Returns an error if the leading frame in `bytes` is truncated, malformed, or violates
-    /// the target sketch's invariants.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame in `bytes` is truncated, malformed, or violates the target sketch's invariants.
     fn deserialize_frame(self, bytes: &[u8]) -> Result<(T, &[u8]), Error>;
 }
 
 /// A deserializer configured with a custom hash seed for seeded sketch families.
 ///
-/// Decoding returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the
-/// seed's 16-bit hash is the reserved value `0` or differs from the serialized seed hash.
+/// It implements [`Deserializer`] and [`FrameDeserializer`] for seeded sketch families. Decoding
+/// returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the seed's 16-bit
+/// hash is `0` or differs from a seed hash validated by the image format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SeededDeserializer {
     seed: u64,
@@ -61,28 +64,12 @@ impl SeededDeserializer {
     }
 }
 
-#[cfg(any(
-    feature = "aod",
-    feature = "bloom",
-    feature = "countmin",
-    feature = "cpc",
-    feature = "ddsketch",
-    feature = "frequencies",
-    feature = "hll",
-    feature = "kll",
-    feature = "quantiles",
-    feature = "req",
-    feature = "tdigest",
-    feature = "theta",
-    feature = "tuple",
-    feature = "uddsketch",
-    feature = "xor",
-))]
-pub(crate) fn decode_frame<T>(
+#[allow(dead_code)] // unused when no self-delimiting sketch feature is enabled
+pub fn decode_frame<T>(
     bytes: &[u8],
-    f: impl FnOnce(&mut super::SketchSlice<'_>) -> Result<T, Error>,
+    f: impl FnOnce(&mut SketchSlice<'_>) -> Result<T, Error>,
 ) -> Result<(T, &[u8]), Error> {
-    let mut cursor = super::SketchSlice::new(bytes);
+    let mut cursor = SketchSlice::new(bytes);
     let value = f(&mut cursor)?;
     Ok((value, cursor.remaining()))
 }

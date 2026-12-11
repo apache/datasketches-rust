@@ -35,7 +35,11 @@ use crate::codec::assert::ensure_consumed;
 use crate::codec::deserializer::decode_frame;
 use crate::error::Error;
 
-/// A deserializer for the reference compatibility format.
+/// A deserializer for [`DdSketch`] images in the reference compatibility format.
+///
+/// It implements [`Deserializer`] for a complete, externally framed image. The reference format has
+/// no end-of-sketch delimiter, so it does not implement
+/// [`FrameDeserializer`](crate::codec::FrameDeserializer).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DdSketchDeserializer {
     store: StoreKind,
@@ -52,13 +56,14 @@ impl DdSketchDeserializer {
     ///
     /// # Errors
     ///
-    /// Decoding returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if `store` has an
-    /// invalid `max_num_bins` bound, or [`InvalidData`](crate::error::ErrorKind::InvalidData) if
-    /// the image is empty, truncated, missing an index mapping, encodes a mapping that cannot index
-    /// up to [`f64::MAX`] within 32-bit bucket bounds, contains unsupported flags or invalid
-    /// counts (non-integer or `>= 2^64` for `u64`, negative or non-finite for `f64`), overflows
-    /// index or weight bounds, or spans more than `67_108_864` total bins across negative and
-    /// positive stores when `store` is [`StoreKind::UnboundedDense`].
+    /// Decoding returns [`ErrorKind::InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if
+    /// `store` has an invalid `max_num_bins` bound, or
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is empty,
+    /// truncated, missing an index mapping, encodes a mapping that cannot index up to [`f64::MAX`]
+    /// within 32-bit bucket bounds, contains unsupported flags or invalid counts (non-integer or
+    /// `>= 2^64` for `u64`, negative or non-finite for `f64`), overflows index or weight bounds, or
+    /// spans more than `67_108_864` total bins across negative and positive stores when `store` is
+    /// [`StoreKind::UnboundedDense`].
     ///
     /// # Cross-language compatibility
     ///
@@ -796,7 +801,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
         )
     }
 
-    /// Serializes this sketch in the DataSketches DdSketch binary format, preserving
+    /// Serializes this sketch into bytes in the DataSketches DdSketch binary format, preserving
     /// [`MappingKind`], [`StoreKind`], collapse state, exact summary statistics, and bucket
     /// weights.
     ///
@@ -822,19 +827,19 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// Deserializes a sketch from the DataSketches DdSketch binary format, restoring its
     /// encoded [`StoreKind`] and exact summary statistics (when present).
     ///
-    /// The slice must contain exactly one image. Use [`Self::deserialize_frame`] for concatenated
-    /// images.
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer, or [`Self::deserialize_with`]
+    /// with [`DdSketchDeserializer::compat`] to read the reference compatibility format.
     ///
-    /// This format (family ID `25`) is experimental and may change
-    /// in future releases while cross-language DataSketches standardization is underway. Use
-    /// [`Self::deserialize_with`] with [`DdSketchDeserializer::compat`] to decode the reference
-    /// compatibility format.
+    /// This format (family ID `25`) is experimental and may change in future releases while
+    /// cross-language DataSketches standardization is underway.
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the image is empty,
-    /// truncated, has an unsupported family, version, flag, or weight type mismatch, or violates
-    /// index, store, or weight bounds.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. The
+    /// family, version, and flags must be supported, the weight type must match, and indices,
+    /// stores, and weights must be within bounds.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         let mut cursor = SketchSlice::new(bytes);
         let sketch = deserialize_native(&mut cursor)?;
@@ -842,7 +847,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
         Ok(sketch)
     }
 
-    /// Deserializes a sketch using the supplied [`Deserializer`].
+    /// Deserializes a complete sketch from `bytes` using the supplied [`Deserializer`].
     ///
     /// # Deserializers
     ///
@@ -852,7 +857,11 @@ impl<W: DdSketchWeight> DdSketch<W> {
     ///
     /// # Errors
     ///
-    /// Returns any error produced by `deserializer`.
+    /// Returns any error produced by `deserializer`. [`DdSketchDeserializer`] returns
+    /// [`ErrorKind::InvalidArgument`](crate::error::ErrorKind::InvalidArgument) for an invalid
+    /// [`StoreKind`] bin limit and [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData)
+    /// for malformed or unsupported data or values outside the mapping, store, or weight bounds.
+    /// See [`DdSketchDeserializer::compat`] for the format limits.
     pub fn deserialize_with<D: Deserializer<Self>>(
         bytes: &[u8],
         deserializer: D,
@@ -860,41 +869,43 @@ impl<W: DdSketchWeight> DdSketch<W> {
         deserializer.deserialize(bytes)
     }
 
-    /// Decodes one frame in the DataSketches DdSketch binary format and returns the remaining
-    /// bytes.
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes` in the DataSketches
+    /// DdSketch binary format, returning the decoded sketch and the remaining unread bytes.
     ///
-    /// The reference compatibility format has no end-of-sketch delimiter and does not support
-    /// frame decoding.
+    /// Only the DataSketches DdSketch binary format supports frame decoding. The reference
+    /// compatibility format has no end-of-sketch delimiter.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the leading frame is truncated, unsupported, or malformed.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the sketch's invariants. The family, version, and
+    /// flags must be supported, the weight type must match, and indices, stores, and weights must
+    /// be within bounds.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
         decode_frame(bytes, deserialize_native)
     }
 
-    /// Serializes this sketch in the reference compatibility format of the [Java][java-ref] and
-    /// [Go][go-ref] reference DDSketch implementations (distinct from the Protobuf format used by
-    /// Python and JavaScript).
-    ///
-    /// [java-ref]: https://github.com/DataDog/sketches-java
-    /// [go-ref]: https://github.com/DataDog/sketches-go
+    /// Serializes this sketch into bytes in the reference compatibility format.
     ///
     /// # Errors
     ///
-    /// For `u64` weights, returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if
+    /// For `u64` weights, returns
+    /// [`ErrorKind::InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if
     /// [`zero_weight`](Self::zero_weight), any retained bucket weight, or (when exact summary
     /// statistics are present) [`total_weight`](Self::total_weight) exceeds `2^53 - 1`
     /// (`9_007_199_254_740_991`), the maximum integer representable without rounding in the
     /// compatibility format's `v + 1.0` floating-point counter encoding. For `f64` weights, counts
     /// are encoded directly with `varfloat64` (`v + 1.0`), which rounds fractional weights to the
-    /// precision of `v + 1.0` (weights at or below `2^-53` round to `0.0`, matching the Java and
-    /// Go reference implementations), and returns
-    /// [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if a non-empty sketch has no
-    /// retained bucket or [`zero_weight`](Self::zero_weight) above `2^-53` (so every weight would
-    /// encode as `0.0`).
+    /// precision of `v + 1.0` (weights at or below `2^-53` round to `0.0`, matching the Java and Go
+    /// reference implementations), and returns
+    /// [`ErrorKind::InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if a non-empty
+    /// sketch has no retained bucket or [`zero_weight`](Self::zero_weight) above `2^-53` (so every
+    /// weight would encode as `0.0`).
     ///
-    /// # Compatibility with reference implementations
+    /// # Cross-language compatibility
+    ///
+    /// The [Java][java-ref] and [Go][go-ref] reference DDSketch implementations use this format.
+    /// Python and JavaScript use a separate Protobuf format.
     ///
     /// When exact summary statistics are present, emits `count`, `min`, `max`, and non-zero `sum`
     /// feature blocks: `DDSketchWithExactSummaryStatistics` in `sketches-java` and
@@ -905,13 +916,16 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// `DDSketch` / `DecodeDDSketch`, as the exact-summary decoders reject them.
     ///
     /// [`StoreKind`] and collapse state are in-memory properties in the reference compatibility
-    /// format and are not recorded in the output bytes; decode with
-    /// [`Self::deserialize_with`] with [`DdSketchDeserializer::compat`]. For
-    /// downstream Java or Go readers, keep integer [`total_weight`](Self::total_weight) at or below
-    /// `2^53 - 1` (Java computes `total_weight - 1` in `f64`), per-sign bucket index spans at or
-    /// below `2^26` (`MaxDecodeIndexRange` on `sketches-go` `main`; unreleased as of `v1.4.8`), and
-    /// input magnitudes within the target reader's `maxIndexableValue` (reference readers do not
-    /// clamp near-[`f64::MAX`] buckets).
+    /// format and are not recorded in the output bytes; use [`Self::deserialize_with`] with
+    /// [`DdSketchDeserializer::compat`]. For downstream Java or Go readers, keep integer
+    /// [`total_weight`](Self::total_weight) at or below `2^53 - 1` (Java computes
+    /// `total_weight - 1` in `f64`), per-sign bucket index spans at or below `2^26`
+    /// (`MaxDecodeIndexRange` on `sketches-go` `main`; unreleased as of `v1.4.8`), and input
+    /// magnitudes within the target reader's `maxIndexableValue` (reference readers do not clamp
+    /// near-[`f64::MAX`] buckets).
+    ///
+    /// [java-ref]: https://github.com/DataDog/sketches-java
+    /// [go-ref]: https://github.com/DataDog/sketches-go
     ///
     /// # Examples
     ///
