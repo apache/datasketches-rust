@@ -44,6 +44,12 @@ impl<'a> BytesReader<'a> {
         Self { slice: bytes }
     }
 
+    #[cfg(any(feature = "ddsketch", feature = "uddsketch"))]
+    #[inline(always)]
+    pub(super) fn slice_mut(&mut self) -> &mut &'a [u8] {
+        &mut self.slice
+    }
+
     /// Advances the position of the slice by `n` bytes.
     ///
     /// # Panics

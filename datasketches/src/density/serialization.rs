@@ -17,6 +17,7 @@
 
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
+use crate::codec::assert::ensure_preamble_ints_is;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -112,12 +113,7 @@ pub fn deserialize_sketch<T: DensityValue, K>(
     } else {
         PREAMBLE_INTS_NON_EMPTY
     };
-    if preamble_ints != expected_preamble_ints {
-        return Err(Error::invalid_preamble_ints(
-            expected_preamble_ints,
-            preamble_ints,
-        ));
-    }
+    ensure_preamble_ints_is(expected_preamble_ints, preamble_ints)?;
 
     if k < MIN_K {
         return Err(Error::deserial(format!(

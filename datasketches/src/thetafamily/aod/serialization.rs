@@ -22,6 +22,8 @@ use crate::aod::CompactArrayOfDoublesSketch;
 use crate::aod::union::CompactUnionSlots;
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
+use crate::codec::assert::ensure_preamble_longs_in;
+use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
 use crate::error::Error;
@@ -147,17 +149,8 @@ pub fn deserialize_compact(
         .map_err(insufficient_data("seed_hash"))?;
     let theta = cursor.read_u64_le().map_err(insufficient_data("theta"))?;
 
-    if preamble_longs != PREAMBLE_LONGS {
-        return Err(Error::invalid_preamble_longs(
-            &[PREAMBLE_LONGS],
-            preamble_longs,
-        ));
-    }
-    if serial_version != SERIAL_VERSION {
-        return Err(Error::deserial(format!(
-            "unsupported serial version: expected {SERIAL_VERSION}, got {serial_version}"
-        )));
-    }
+    ensure_preamble_longs_in(&[PREAMBLE_LONGS], preamble_longs)?;
+    ensure_serial_version_is(SERIAL_VERSION, serial_version)?;
     Family::TUPLE.validate_id(family_id)?;
     if sketch_type != SKETCH_TYPE {
         return Err(Error::deserial(format!(
