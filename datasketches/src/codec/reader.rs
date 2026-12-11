@@ -32,7 +32,7 @@ fn insufficient_bytes(expected: usize, actual: usize) -> Error {
 ///
 /// Inherent read methods return [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData)
 /// and leave the cursor unchanged if the remaining slice is too short.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct BytesReader<'a> {
     slice: &'a [u8],
 }
