@@ -15,15 +15,17 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Sketch deserializers and binary byte readers and writers.
+//! Serialization and deserialization utilities for sketches.
 
 mod deserializer;
-mod reader;
-mod writer;
 pub use self::deserializer::Deserializer;
 pub use self::deserializer::FrameDeserializer;
 pub use self::deserializer::SeededDeserializer;
+
+mod reader;
 pub use self::reader::BytesReader;
+
+mod writer;
 pub use self::writer::BytesWriter;
 
 #[cfg(any(
