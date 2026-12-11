@@ -19,8 +19,8 @@
 //!
 //! Each level compacts a selected range, retaining one item from each pair at twice the weight.
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::insufficient_data;
 use crate::common::random::random_bit;
 use crate::error::Error;
@@ -291,7 +291,7 @@ where
     }
 
     /// Serialize this compactor (preamble + items) into the byte buffer.
-    pub fn serialize_into(&self, bytes: &mut SketchBytes)
+    pub fn serialize_into(&self, bytes: &mut BytesWriter)
     where
         T: ReqValue,
     {
@@ -304,13 +304,13 @@ where
         bytes.write_u16_le(0); // padding
         bytes.write_u32_le(num_items);
         for item in self.iter() {
-            item.serialize_value(bytes.as_mut_vec());
+            item.serialize_value(bytes);
         }
     }
 
     /// Deserialize a compactor (preamble + items) from the byte cursor.
     pub fn deserialize(
-        cursor: &mut SketchSlice<'_>,
+        cursor: &mut BytesReader<'_>,
         k: u16,
         expected_lg_weight: u8,
         rank_accuracy: RankAccuracy,
@@ -357,7 +357,7 @@ where
         let capacity = num_items.min(cursor.remaining().len());
         let mut items = Vec::with_capacity(capacity);
         for _ in 0..num_items {
-            items.push(cursor.decode_with(T::deserialize_value)?);
+            items.push(T::deserialize_value(cursor)?);
         }
         let sorted = sorted && items.is_sorted();
 

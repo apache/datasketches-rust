@@ -15,19 +15,16 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Sketch deserialization traits and built-in deserializers.
+//! Sketch deserializers and binary byte readers and writers.
 
-#[allow(dead_code)]
-mod decode;
-pub(crate) mod deserializer;
-#[allow(dead_code)]
-mod encode;
-pub(crate) use self::decode::SketchSlice;
+mod deserializer;
+mod reader;
+mod writer;
 pub use self::deserializer::Deserializer;
 pub use self::deserializer::FrameDeserializer;
 pub use self::deserializer::SeededDeserializer;
-#[allow(unused_imports)]
-pub(crate) use self::encode::SketchBytes;
+pub use self::reader::BytesReader;
+pub use self::writer::BytesWriter;
 
 #[cfg(any(
     feature = "aod",

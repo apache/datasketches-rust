@@ -15,8 +15,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -59,7 +59,7 @@ const RUN_CHUNK_BYTES: usize = 256;
 /// Serializes `sketch` into the compact delta-varint `UDDSKETCH` binary wire format.
 pub fn serialize_sketch(sketch: &UddSketch) -> Vec<u8> {
     if sketch.is_empty() {
-        let mut bytes = SketchBytes::with_capacity(16);
+        let mut bytes = BytesWriter::with_capacity(16);
         bytes.write_u8(PREAMBLE_LONGS_EMPTY);
         bytes.write_u8(SERIAL_VERSION);
         bytes.write_u8(Family::UDDSKETCH.id);
@@ -93,7 +93,7 @@ pub fn serialize_sketch(sketch: &UddSketch) -> Vec<u8> {
         flags |= FLAG_POS_UNIT_WEIGHT;
     }
 
-    let mut bytes = SketchBytes::with_capacity(
+    let mut bytes = BytesWriter::with_capacity(
         32 + 16
             + neg.len() * if neg_unit { 1 } else { 2 }
             + pos.len() * if pos_unit { 1 } else { 2 },
@@ -134,7 +134,7 @@ pub fn serialize_sketch(sketch: &UddSketch) -> Vec<u8> {
 
 /// Deserializes a `UDDSKETCH` image from `bytes`, enforcing header, flag, DoS budget, bucket
 /// key/weight, extrema, and pre-collapse reachability invariants.
-pub fn deserialize_sketch(cursor: &mut SketchSlice<'_>) -> Result<UddSketch, Error> {
+pub fn deserialize_sketch(cursor: &mut BytesReader<'_>) -> Result<UddSketch, Error> {
     let preamble_longs = cursor
         .read_u8()
         .map_err(insufficient_data("preamble_longs"))?;
@@ -435,7 +435,7 @@ fn push_uvarint64_chunked(chunk: &mut [u8; RUN_CHUNK_BYTES], pos: &mut usize, v:
 
 /// Encodes a sorted bucket run into `out` using a `[u8; 256]` stack buffer (`UNIT_WEIGHT` omits
 /// per-bucket `count - 1` varints).
-fn encode_bucket_run<const UNIT_WEIGHT: bool>(out: &mut SketchBytes, buckets: &[Bucket]) {
+fn encode_bucket_run<const UNIT_WEIGHT: bool>(out: &mut BytesWriter, buckets: &[Bucket]) {
     if buckets.is_empty() {
         return;
     }
@@ -451,7 +451,7 @@ fn encode_bucket_run<const UNIT_WEIGHT: bool>(out: &mut SketchBytes, buckets: &[
     let mut prev_key = first_key;
     for bucket in &buckets[1..] {
         if pos > RUN_CHUNK_BYTES - MAX_VAR_LEN_64 * 2 {
-            out.write(&chunk[..pos]);
+            out.write_slice(&chunk[..pos]);
             pos = 0;
         }
         let delta_m1 = (bucket.key as u64).wrapping_sub(prev_key as u64) - 1;
@@ -462,7 +462,7 @@ fn encode_bucket_run<const UNIT_WEIGHT: bool>(out: &mut SketchBytes, buckets: &[
         prev_key = bucket.key;
     }
     if pos > 0 {
-        out.write(&chunk[..pos]);
+        out.write_slice(&chunk[..pos]);
     }
 }
 

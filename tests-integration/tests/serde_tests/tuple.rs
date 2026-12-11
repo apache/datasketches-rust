@@ -20,6 +20,8 @@ use std::fmt::Debug;
 use std::fs;
 use std::path::PathBuf;
 
+use datasketches::codec::BytesReader;
+use datasketches::codec::BytesWriter;
 use datasketches::codec::SeededDeserializer;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
@@ -357,28 +359,24 @@ impl TupleSummaryValue for Tags {
         4 + self.0.iter().map(|tag| 4 + tag.len()).sum::<usize>()
     }
 
-    fn serialize_value(&self, buf: &mut Vec<u8>) {
-        buf.extend_from_slice(&(self.0.len() as u32).to_le_bytes());
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        writer.write_u32_le(self.0.len() as u32);
         for tag in &self.0 {
-            buf.extend_from_slice(&(tag.len() as u32).to_le_bytes());
-            buf.extend_from_slice(tag.as_bytes());
+            writer.write_u32_le(tag.len() as u32);
+            writer.write_slice(tag.as_bytes());
         }
     }
 
-    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        let malformed = || Error::new(ErrorKind::InvalidData, "malformed tags");
-        let (count, mut rest) = bytes.split_first_chunk::<4>().ok_or_else(malformed)?;
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        let count = reader.read_u32_le()?;
         let mut tags = Vec::new();
-        for _ in 0..u32::from_le_bytes(*count) {
-            let (len, payload) = rest.split_first_chunk::<4>().ok_or_else(malformed)?;
-            let len = u32::from_le_bytes(*len) as usize;
-            let (tag, tail) = payload.split_at_checked(len).ok_or_else(malformed)?;
-            let tag = std::str::from_utf8(tag)
+        for _ in 0..count {
+            let len = reader.read_u32_le()? as usize;
+            let tag = std::str::from_utf8(reader.read_slice(len)?)
                 .map_err(|_| Error::new(ErrorKind::InvalidData, "tag is not UTF-8"))?;
             tags.push(tag.to_owned());
-            rest = tail;
         }
-        Ok((Self(tags), rest))
+        Ok(Self(tags))
     }
 }
 

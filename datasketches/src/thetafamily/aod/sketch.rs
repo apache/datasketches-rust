@@ -23,12 +23,11 @@ use crate::aod::hash_table::AodIter;
 use crate::aod::policy::check_num_values;
 use crate::aod::serialization::deserialize_compact;
 use crate::aod::serialization::serialize_compact;
+use crate::codec::BytesReader;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
-use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
-use crate::codec::deserializer::decode_frame;
 use crate::common::NumStdDev;
 use crate::common::ResizeFactor;
 use crate::error::Error;
@@ -640,14 +639,14 @@ impl CompactArrayOfDoublesSketch {
         deserializer.deserialize_frame(bytes)
     }
 
-    fn deserialize_inner(cursor: &mut SketchSlice<'_>, seed: u64) -> Result<Self, Error> {
+    fn deserialize_inner(cursor: &mut BytesReader<'_>, seed: u64) -> Result<Self, Error> {
         deserialize_compact(cursor, seed)
     }
 }
 
 impl Deserializer<CompactArrayOfDoublesSketch> for SeededDeserializer {
     fn deserialize(self, bytes: &[u8]) -> Result<CompactArrayOfDoublesSketch, Error> {
-        let mut cursor = SketchSlice::new(bytes);
+        let mut cursor = BytesReader::new(bytes);
         let sketch = CompactArrayOfDoublesSketch::deserialize_inner(&mut cursor, self.seed())?;
         ensure_consumed(&cursor, "ArrayOfDoubles")?;
         Ok(sketch)
@@ -659,7 +658,7 @@ impl FrameDeserializer<CompactArrayOfDoublesSketch> for SeededDeserializer {
         self,
         bytes: &[u8],
     ) -> Result<(CompactArrayOfDoublesSketch, &[u8]), Error> {
-        decode_frame(bytes, |cursor| {
+        BytesReader::decode_frame(bytes, |cursor| {
             CompactArrayOfDoublesSketch::deserialize_inner(cursor, self.seed())
         })
     }

@@ -19,13 +19,12 @@ use std::fmt;
 use std::hash::Hash;
 use std::hash::Hasher;
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in_range;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
-use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::error::Error;
 use crate::hash::XxHash64;
@@ -135,9 +134,9 @@ impl Fingerprints {
         }
     }
 
-    fn serialize(&self, bytes: &mut SketchBytes) {
+    fn serialize(&self, bytes: &mut BytesWriter) {
         match self {
-            Self::Xor8(slots) => bytes.write(slots),
+            Self::Xor8(slots) => bytes.write_slice(slots),
             Self::Xor16(slots) => {
                 for &slot in slots.iter() {
                     bytes.write_u16_le(slot);
@@ -154,7 +153,7 @@ impl Fingerprints {
     fn deserialize(
         filter_type: XorFilterType,
         capacity: usize,
-        cursor: &mut SketchSlice<'_>,
+        cursor: &mut BytesReader<'_>,
     ) -> Result<Self, Error> {
         let fingerprint_bytes = capacity
             .checked_mul(filter_type.bytes_per_fingerprint())
@@ -477,14 +476,14 @@ impl XorFilter {
     ///
     /// The serialized data can be read by other DataSketches implementations.
     pub fn serialize(&self) -> Vec<u8> {
-        let mut bytes = SketchBytes::with_capacity(PREAMBLE_BYTES + self.fingerprints.byte_len());
+        let mut bytes = BytesWriter::with_capacity(PREAMBLE_BYTES + self.fingerprints.byte_len());
 
         bytes.write_u8(Family::XORFILTER.min_pre_longs);
         bytes.write_u8(SERIAL_VERSION);
         bytes.write_u8(Family::XORFILTER.id);
         bytes.write_u8(0); // flags
         bytes.write_u8(self.filter_type().bits_per_fingerprint());
-        bytes.write(&[0; 3]); // Pad to the seed at byte 8.
+        bytes.write_slice(&[0; 3]); // Pad to the seed at byte 8.
         bytes.write_u64_le(self.seed);
         bytes.write_i32_le(self.segment_length as i32);
         bytes.write_u32_le(0); // Pad the preamble to three 64-bit words.
@@ -507,7 +506,7 @@ impl XorFilter {
     /// family and version must be supported, and membership queries must stay within the
     /// fingerprint payload.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
+        let mut cursor = BytesReader::new(bytes);
         let sketch = XorFilter::deserialize_inner(&mut cursor)?;
         ensure_consumed(&cursor, "XorFilter")?;
         Ok(sketch)
@@ -521,10 +520,10 @@ impl XorFilter {
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
     /// frame is truncated, malformed, or violates the filter's invariants.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        decode_frame(bytes, Self::deserialize_inner)
+        BytesReader::decode_frame(bytes, Self::deserialize_inner)
     }
 
-    fn deserialize_inner(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
+    fn deserialize_inner(cursor: &mut BytesReader<'_>) -> Result<Self, Error> {
         let preamble_longs = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_longs"))?;
@@ -785,8 +784,8 @@ fn splitmix64(state: u64) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::error::ErrorKind;
+    use crate::xor::filter::*;
 
     #[test]
     fn oversized_input_is_rejected_before_allocating() {

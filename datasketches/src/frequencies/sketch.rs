@@ -21,13 +21,12 @@ use std::borrow::Borrow;
 use std::fmt;
 use std::hash::Hash;
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
-use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::error::Error;
 use crate::frequencies::FrequentItemValue;
@@ -38,7 +37,7 @@ use crate::frequencies::serialization::PREAMBLE_LONGS_NONEMPTY;
 use crate::frequencies::serialization::SERIAL_VERSION;
 
 type CountSerializeSize<T> = fn(&T) -> usize;
-type SerializeItem<T> = fn(&mut SketchBytes, &T);
+type SerializeItem<T> = fn(&mut BytesWriter, &T);
 
 const LG_MIN_MAP_SIZE: u8 = 3;
 const MIN_MAP_SIZE: usize = 1 << LG_MIN_MAP_SIZE;
@@ -617,7 +616,7 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
         serialize_item: SerializeItem<T>,
     ) -> Vec<u8> {
         if self.is_empty() {
-            let mut bytes = SketchBytes::with_capacity(PREAMBLE_LONGS_EMPTY as usize * 8);
+            let mut bytes = BytesWriter::with_capacity(PREAMBLE_LONGS_EMPTY as usize * 8);
             bytes.write_u8(PREAMBLE_LONGS_EMPTY);
             bytes.write_u8(SERIAL_VERSION);
             bytes.write_u8(Family::FREQUENCY.id);
@@ -631,7 +630,7 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
         let active_items = self.num_retained();
         let active_entries = self.hash_map.active_entries();
 
-        let mut bytes = SketchBytes::with_capacity({
+        let mut bytes = BytesWriter::with_capacity({
             let mut total_bytes = 0;
             total_bytes += PREAMBLE_LONGS_NONEMPTY as usize * 8;
             total_bytes += active_items * 8;
@@ -663,7 +662,7 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
         bytes.into_bytes()
     }
 
-    fn deserialize_inner(cursor: &mut SketchSlice<'_>) -> Result<Self, Error>
+    fn deserialize_inner(cursor: &mut BytesReader<'_>) -> Result<Self, Error>
     where
         T: FrequentItemValue,
     {
@@ -759,8 +758,7 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
 
         let mut items = Vec::with_capacity(active_items);
         for i in 0..active_items {
-            let item = cursor
-                .decode_with(T::deserialize_value)
+            let item = T::deserialize_value(cursor)
                 .map_err(|error| error.with_context("item index", i))?;
             items.push(item);
         }
@@ -809,7 +807,7 @@ impl<T: FrequentItemValue> FrequentItemsSketch<T> {
     /// ```
     pub fn serialize(&self) -> Vec<u8> {
         self.serialize_inner(T::serialized_size, |bytes, item| {
-            item.serialize_value(bytes.as_mut_vec())
+            item.serialize_value(bytes)
         })
     }
 
@@ -855,7 +853,7 @@ impl<T: FrequentItemValue> FrequentItemsSketch<T> {
     /// assert!(decoded.estimate(&apple) >= 2);
     /// ```
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
+        let mut cursor = BytesReader::new(bytes);
         let sketch = FrequentItemsSketch::deserialize_inner(&mut cursor)?;
         ensure_consumed(&cursor, "FrequentItems")?;
         Ok(sketch)
@@ -870,6 +868,6 @@ impl<T: FrequentItemValue> FrequentItemsSketch<T> {
     /// frame is truncated, malformed, or violates the sketch's invariants. Errors from
     /// [`FrequentItemValue::deserialize_value`] are propagated.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        decode_frame(bytes, Self::deserialize_inner)
+        BytesReader::decode_frame(bytes, Self::deserialize_inner)
     }
 }

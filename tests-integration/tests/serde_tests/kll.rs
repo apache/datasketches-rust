@@ -19,6 +19,8 @@ use std::cmp::Ordering;
 use std::fs;
 use std::path::PathBuf;
 
+use datasketches::codec::BytesReader;
+use datasketches::codec::BytesWriter;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
 use datasketches::kll::KllFloat;
@@ -52,12 +54,12 @@ impl KllValue for NumericString {
         self.0.serialized_size()
     }
 
-    fn serialize_value(&self, buf: &mut Vec<u8>) {
-        self.0.serialize_value(buf);
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        self.0.serialize_value(writer);
     }
 
-    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        String::deserialize_value(bytes).map(|(value, rest)| (Self(value), rest))
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        String::deserialize_value(reader).map(Self)
     }
 }
 
@@ -74,23 +76,16 @@ impl KllValue for Record {
         10
     }
 
-    fn serialize_value(&self, buf: &mut Vec<u8>) {
-        self.key.serialize_value(buf);
-        buf.extend_from_slice(&self.category.to_le_bytes());
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        self.key.serialize_value(writer);
+        writer.write_u16_le(self.category);
     }
 
-    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        let (key, rest) = i64::deserialize_value(bytes)?;
-        let (category, rest) = rest
-            .split_first_chunk::<2>()
-            .ok_or_else(|| Error::new(ErrorKind::InvalidData, "missing record category"))?;
-        Ok((
-            Self {
-                key,
-                category: u16::from_le_bytes(*category),
-            },
-            rest,
-        ))
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        Ok(Self {
+            key: i64::deserialize_value(reader)?,
+            category: reader.read_u16_le()?,
+        })
     }
 }
 
@@ -520,7 +515,7 @@ fn test_rejects_truncated_or_trailing_data() {
 fn test_string_value_reports_the_truncated_field_and_byte_counts() {
     let bytes = [5, 0, 0, 0, b'a'];
 
-    let error = String::deserialize_value(&bytes).unwrap_err();
+    let error = String::deserialize_value(&mut BytesReader::new(&bytes)).unwrap_err();
 
     assert_eq!(error.kind(), ErrorKind::InvalidData);
 }

@@ -17,7 +17,7 @@
 
 //! Binary serialization for compact Theta sketches.
 
-use crate::codec::SketchBytes;
+use crate::codec::BytesWriter;
 use crate::codec::family::Family;
 use crate::thetafamily::common::constants::FLAGS_IS_COMPACT;
 use crate::thetafamily::common::constants::FLAGS_IS_ORDERED;
@@ -44,7 +44,7 @@ pub(super) fn serialize_compact_uncompressed<E: SketchEntry>(
 
     let entries = state.retained_entries();
     let pre_longs = state.uncompressed_preamble_longs();
-    let mut bytes = SketchBytes::with_capacity((usize::from(pre_longs) + entries.len()) * 8);
+    let mut bytes = BytesWriter::with_capacity((usize::from(pre_longs) + entries.len()) * 8);
     bytes.write_u8(pre_longs);
     bytes.write_u8(UNCOMPRESSED_SERIAL_VERSION);
     bytes.write_u8(Family::THETA.id);
@@ -99,7 +99,7 @@ fn serialize_v4<E: SketchEntry>(state: &CompactSketchState<E>) -> Vec<u8> {
     let compressed_bits = entry_bits as usize * entries.len();
     let compressed_bytes = compressed_bits.div_ceil(8);
     let out_bytes = (pre_longs as usize * 8) + (num_entries_bytes as usize) + compressed_bytes;
-    let mut bytes = SketchBytes::with_capacity(out_bytes);
+    let mut bytes = BytesWriter::with_capacity(out_bytes);
 
     bytes.write_u8(pre_longs);
     bytes.write_u8(COMPRESSED_SERIAL_VERSION);
@@ -135,12 +135,12 @@ fn serialize_v4<E: SketchEntry>(state: &CompactSketchState<E>) -> Vec<u8> {
         acc_bits += bits;
         if acc_bits >= 64 {
             acc_bits -= 64;
-            bytes.write(&((acc >> acc_bits) as u64).to_be_bytes());
+            bytes.write_slice(&((acc >> acc_bits) as u64).to_be_bytes());
         }
     }
     if acc_bits > 0 {
         let tail = ((acc << (64 - acc_bits)) as u64).to_be_bytes();
-        bytes.write(&tail[..acc_bits.div_ceil(8) as usize]);
+        bytes.write_slice(&tail[..acc_bits.div_ceil(8) as usize]);
     }
 
     bytes.into_bytes()

@@ -15,8 +15,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
 use crate::error::Error;
@@ -82,7 +82,7 @@ impl HashSet {
     }
 
     pub fn deserialize(
-        cursor: &mut SketchSlice<'_>,
+        cursor: &mut BytesReader<'_>,
         lg_arr: usize,
         compact: bool,
     ) -> Result<Self, Error> {
@@ -149,7 +149,7 @@ impl HashSet {
         let lg_arr = self.container.lg_size();
         let total_size = SET_PREAMBLE_SIZE + (coupon_count * size_of::<u32>());
 
-        let mut bytes = SketchBytes::with_capacity(total_size);
+        let mut bytes = BytesWriter::with_capacity(total_size);
 
         bytes.write_u8(HASH_SET_PREINTS);
         bytes.write_u8(SERIAL_VERSION);

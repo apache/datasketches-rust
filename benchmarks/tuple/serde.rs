@@ -19,6 +19,8 @@ use std::hint::black_box;
 
 use benchmarks::Bencher;
 use benchmarks::Runner;
+use datasketches::codec::BytesReader;
+use datasketches::codec::BytesWriter;
 use datasketches::error::Error;
 use datasketches::tuple::DefaultUnionPolicy;
 use datasketches::tuple::DefaultUpdatePolicy;
@@ -65,15 +67,15 @@ impl TupleSummaryValue for Labels {
         4 + self.0.iter().map(|label| 4 + label.len()).sum::<usize>()
     }
 
-    fn serialize_value(&self, buf: &mut Vec<u8>) {
-        buf.extend_from_slice(&(self.0.len() as u32).to_le_bytes());
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        writer.write_u32_le(self.0.len() as u32);
         for label in &self.0 {
-            buf.extend_from_slice(&(label.len() as u32).to_le_bytes());
-            buf.extend_from_slice(label.as_bytes());
+            writer.write_u32_le(label.len() as u32);
+            writer.write_slice(label.as_bytes());
         }
     }
 
-    fn deserialize_value(_bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+    fn deserialize_value(_reader: &mut BytesReader<'_>) -> Result<Self, Error> {
         unimplemented!("only serialization is benchmarked")
     }
 }

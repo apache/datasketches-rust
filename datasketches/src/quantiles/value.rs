@@ -17,6 +17,9 @@
 
 use std::mem::size_of;
 
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
+use crate::codec::assert::insufficient_data;
 use crate::error::Error;
 use crate::quantiles::float::QuantilesFloat;
 
@@ -44,15 +47,15 @@ pub trait QuantilesValue: Clone {
     /// Returns the encoded size of this value in bytes.
     fn serialized_size(&self) -> usize;
 
-    /// Appends the encoding of this value to `buf`.
-    fn serialize_value(&self, buf: &mut Vec<u8>);
+    /// Appends the encoding of this value to `writer`.
+    fn serialize_value(&self, writer: &mut BytesWriter);
 
-    /// Decodes one value from the front of `bytes` and returns `(value, remaining)`.
+    /// Decodes one value from `reader`, advancing it past the bytes consumed.
     ///
     /// # Errors
     ///
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the value is truncated or malformed.
-    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error>;
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error>;
 }
 
 impl QuantilesValue for QuantilesFloat<f32> {
@@ -62,17 +65,15 @@ impl QuantilesValue for QuantilesFloat<f32> {
         size_of::<f32>()
     }
 
-    fn serialize_value(&self, buf: &mut Vec<u8>) {
-        buf.extend_from_slice(&self.to_le_bytes());
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        writer.write_f32_le(**self);
     }
 
-    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        let (value, rest) = bytes
-            .split_first_chunk::<4>()
-            .ok_or_else(|| Error::insufficient_data("f32 item"))?;
-        let item = Self::new(f32::from_le_bytes(*value))
-            .map_err(|_| Error::deserial("floating-point item must not be NaN"))?;
-        Ok((item, rest))
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        let value = reader
+            .read_f32_le()
+            .map_err(insufficient_data("f32 item"))?;
+        Self::new(value).map_err(|_| Error::deserial("floating-point item must not be NaN"))
     }
 }
 
@@ -83,17 +84,15 @@ impl QuantilesValue for QuantilesFloat<f64> {
         size_of::<f64>()
     }
 
-    fn serialize_value(&self, buf: &mut Vec<u8>) {
-        buf.extend_from_slice(&self.to_le_bytes());
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        writer.write_f64_le(**self);
     }
 
-    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        let (value, rest) = bytes
-            .split_first_chunk::<8>()
-            .ok_or_else(|| Error::insufficient_data("f64 item"))?;
-        let item = Self::new(f64::from_le_bytes(*value))
-            .map_err(|_| Error::deserial("floating-point item must not be NaN"))?;
-        Ok((item, rest))
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        let value = reader
+            .read_f64_le()
+            .map_err(insufficient_data("f64 item"))?;
+        Self::new(value).map_err(|_| Error::deserial("floating-point item must not be NaN"))
     }
 }
 
@@ -104,15 +103,12 @@ impl QuantilesValue for i64 {
         8
     }
 
-    fn serialize_value(&self, buf: &mut Vec<u8>) {
-        buf.extend_from_slice(&self.to_le_bytes());
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        writer.write_i64_le(*self);
     }
 
-    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        let (value, rest) = bytes
-            .split_first_chunk::<8>()
-            .ok_or_else(|| Error::insufficient_data("i64 item"))?;
-        Ok((i64::from_le_bytes(*value), rest))
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        reader.read_i64_le().map_err(insufficient_data("i64 item"))
     }
 }
 
@@ -127,25 +123,21 @@ impl QuantilesValue for String {
         Self::MIN_SERIALIZED_SIZE + string_byte_length(self) as usize
     }
 
-    fn serialize_value(&self, buf: &mut Vec<u8>) {
-        buf.extend_from_slice(&string_byte_length(self).to_le_bytes());
-        buf.extend_from_slice(self.as_bytes());
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        writer.write_u32_le(string_byte_length(self));
+        writer.write_slice(self.as_bytes());
     }
 
-    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        let (length, payload) = bytes
-            .split_first_chunk::<4>()
-            .ok_or_else(|| Error::insufficient_data("string length"))?;
-        let len = u32::from_le_bytes(*length) as usize;
-        let (value, rest) = payload.split_at_checked(len).ok_or_else(|| {
-            Error::insufficient_data_of(
-                "string payload",
-                format_args!("expected {len} bytes, got {}", payload.len()),
-            )
-        })?;
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        let len = reader
+            .read_u32_le()
+            .map_err(insufficient_data("string length"))? as usize;
+        let value = reader
+            .read_slice(len)
+            .map_err(insufficient_data("string payload"))?;
         let value = std::str::from_utf8(value)
             .map_err(|error| Error::deserial(format!("invalid UTF-8 string: {error}")))?
             .to_owned();
-        Ok((value, rest))
+        Ok(value)
     }
 }

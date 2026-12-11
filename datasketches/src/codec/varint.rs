@@ -18,8 +18,8 @@
 //! Variable-length 64-bit integer codecs using DataDog's 9-byte `uvarint64` and ZigZag `varint64`
 //! encodings.
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::insufficient_data;
 use crate::error::Error;
 
@@ -49,7 +49,7 @@ pub fn write_uvarint64_to_buf(dst: &mut [u8], v: u64) -> usize {
 
 /// Encodes `v` as a DataDog unsigned varint into `out`.
 #[inline]
-pub fn encode_uvarint64(out: &mut SketchBytes, mut v: u64) {
+pub fn encode_uvarint64(out: &mut BytesWriter, mut v: u64) {
     for _ in 0..(MAX_VAR_LEN_64 - 1) {
         if v < 0x80 {
             break;
@@ -63,7 +63,7 @@ pub fn encode_uvarint64(out: &mut SketchBytes, mut v: u64) {
 /// Decodes a DataDog unsigned varint from `cursor`, preserving lenient 9th-byte and overlong
 /// semantics.
 #[inline]
-pub fn decode_uvarint64(cursor: &mut SketchSlice<'_>, tag: &'static str) -> Result<u64, Error> {
+pub fn decode_uvarint64(cursor: &mut BytesReader<'_>, tag: &'static str) -> Result<u64, Error> {
     let mut x = 0;
     let mut shift = 0;
     for i in 0..MAX_VAR_LEN_64 {
@@ -133,14 +133,14 @@ pub const fn uvarint64_size(v: u64) -> usize {
 
 /// Encodes `v` as a ZigZag-mapped DataDog signed varint into `out`.
 #[inline]
-pub fn encode_varint64(out: &mut SketchBytes, v: i64) {
+pub fn encode_varint64(out: &mut BytesWriter, v: i64) {
     let zigzag = ((v << 1) ^ (v >> 63)) as u64;
     encode_uvarint64(out, zigzag);
 }
 
 /// Decodes a ZigZag-mapped DataDog signed varint from `cursor`.
 #[inline]
-pub fn decode_varint64(cursor: &mut SketchSlice<'_>, tag: &'static str) -> Result<i64, Error> {
+pub fn decode_varint64(cursor: &mut BytesReader<'_>, tag: &'static str) -> Result<i64, Error> {
     let u = decode_uvarint64(cursor, tag)?;
     Ok(((u >> 1) as i64) ^ -((u & 1) as i64))
 }
@@ -163,7 +163,7 @@ pub const fn varint64_size(v: i64) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::codec::varint::*;
 
     #[test]
     fn datadog_uvarint64_reference_vectors_match() {
@@ -189,7 +189,7 @@ mod tests {
             (u64::MAX, &[0xff; 9]),
         ];
         for &(value, expected) in cases {
-            let mut out = SketchBytes::default();
+            let mut out = BytesWriter::default();
             encode_uvarint64(&mut out, value);
             let mut bytes = out.into_bytes();
             assert_eq!(bytes, expected);
@@ -200,7 +200,7 @@ mod tests {
             assert_eq!(&buf[..len], expected);
 
             bytes.push(0x2a);
-            let mut cursor = SketchSlice::new(&bytes);
+            let mut cursor = BytesReader::new(&bytes);
             let mut src = bytes.as_slice();
             assert_eq!(decode_uvarint64(&mut cursor, "test").unwrap(), value);
             assert_eq!(decode_uvarint64_slice(&mut src, "test").unwrap(), value);
@@ -209,7 +209,7 @@ mod tests {
         }
 
         for overlong in [&[0x81, 0x00][..], &[0x81, 0x80, 0x00]] {
-            let mut cursor = SketchSlice::new(overlong);
+            let mut cursor = BytesReader::new(overlong);
             let mut src = overlong;
             assert_eq!(decode_uvarint64(&mut cursor, "test").unwrap(), 1);
             assert_eq!(decode_uvarint64_slice(&mut src, "test").unwrap(), 1);
@@ -220,7 +220,7 @@ mod tests {
         let bytes = [0xff; MAX_VAR_LEN_64];
         for len in 0..bytes.len() {
             let truncated = &bytes[..len];
-            let mut cursor = SketchSlice::new(truncated);
+            let mut cursor = BytesReader::new(truncated);
             let mut src = truncated;
             let error = decode_uvarint64(&mut cursor, "test").unwrap_err();
             assert_eq!(error.kind(), crate::error::ErrorKind::InvalidData);
@@ -248,13 +248,13 @@ mod tests {
             (i64::MIN, &[0xff; 9]),
         ];
         for &(value, expected) in cases {
-            let mut out = SketchBytes::default();
+            let mut out = BytesWriter::default();
             encode_varint64(&mut out, value);
             let bytes = out.into_bytes();
             assert_eq!(bytes, expected);
             assert_eq!(varint64_size(value), expected.len());
 
-            let mut cursor = SketchSlice::new(&bytes);
+            let mut cursor = BytesReader::new(&bytes);
             let mut src = bytes.as_slice();
             assert_eq!(decode_varint64(&mut cursor, "test").unwrap(), value);
             assert_eq!(decode_varint64_slice(&mut src, "test").unwrap(), value);

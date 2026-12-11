@@ -18,12 +18,11 @@
 use std::cmp::Ordering;
 use std::fmt;
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
-use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::common::SearchCriteria;
 use crate::common::random::random_bit;
@@ -458,7 +457,7 @@ fn serialized_size<T: KllValue + Ord>(sketch: &KllSketch<T>) -> usize {
 
 fn serialize_with_serde<T: KllValue + Ord>(sketch: &KllSketch<T>) -> Vec<u8> {
     let size = serialized_size(sketch);
-    let mut bytes = SketchBytes::with_capacity(size);
+    let mut bytes = BytesWriter::with_capacity(size);
 
     let is_empty = sketch.is_empty();
     let is_single_item = sketch.n == 1;
@@ -506,21 +505,21 @@ fn serialize_with_serde<T: KllValue + Ord>(sketch: &KllSketch<T>) -> Vec<u8> {
         }
 
         if let Some(min_item) = &sketch.min_item {
-            min_item.serialize_value(bytes.as_mut_vec());
+            min_item.serialize_value(&mut bytes);
         }
         if let Some(max_item) = &sketch.max_item {
-            max_item.serialize_value(bytes.as_mut_vec());
+            max_item.serialize_value(&mut bytes);
         }
     }
 
     for (level_index, level) in sketch.levels.iter().enumerate() {
         if level_index == 0 && !sketch.is_level_zero_sorted {
             for item in level.iter().rev() {
-                item.serialize_value(bytes.as_mut_vec());
+                item.serialize_value(&mut bytes);
             }
         } else {
             for item in level {
-                item.serialize_value(bytes.as_mut_vec());
+                item.serialize_value(&mut bytes);
             }
         }
     }
@@ -529,7 +528,7 @@ fn serialize_with_serde<T: KllValue + Ord>(sketch: &KllSketch<T>) -> Vec<u8> {
 }
 
 fn deserialize_with_serde<T: KllValue + Ord>(
-    cursor: &mut SketchSlice<'_>,
+    cursor: &mut BytesReader<'_>,
 ) -> Result<KllSketch<T>, Error> {
     let preamble_ints = cursor
         .read_u8()
@@ -654,8 +653,7 @@ fn deserialize_with_serde<T: KllValue + Ord>(
         None
     } else {
         Some(
-            cursor
-                .decode_with(T::deserialize_value)
+            T::deserialize_value(cursor)
                 .map_err(|error| error.with_context("KLL item", "minimum"))?,
         )
     };
@@ -663,8 +661,7 @@ fn deserialize_with_serde<T: KllValue + Ord>(
         None
     } else {
         Some(
-            cursor
-                .decode_with(T::deserialize_value)
+            T::deserialize_value(cursor)
                 .map_err(|error| error.with_context("KLL item", "maximum"))?,
         )
     };
@@ -691,7 +688,7 @@ fn deserialize_with_serde<T: KllValue + Ord>(
         let size = (level_offsets[level + 1] - level_offsets[level]) as usize;
         let mut items = Vec::with_capacity(size);
         for index in 0..size {
-            items.push(cursor.decode_with(T::deserialize_value).map_err(|error| {
+            items.push(T::deserialize_value(cursor).map_err(|error| {
                 error
                     .with_context("KLL level", level)
                     .with_context("item index", index)
@@ -748,7 +745,7 @@ impl<T: KllValue + Ord> KllSketch<T> {
     /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. Item
     /// values must be totally ordered. Errors from [`KllValue::deserialize_value`] are propagated.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
+        let mut cursor = BytesReader::new(bytes);
         let sketch = deserialize_with_serde(&mut cursor)?;
         ensure_consumed(&cursor, "KLL")?;
         Ok(sketch)
@@ -763,7 +760,7 @@ impl<T: KllValue + Ord> KllSketch<T> {
     /// frame is truncated, malformed, or violates the sketch's invariants. Errors from
     /// [`KllValue::deserialize_value`] are propagated.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        decode_frame(bytes, deserialize_with_serde)
+        BytesReader::decode_frame(bytes, deserialize_with_serde)
     }
 }
 

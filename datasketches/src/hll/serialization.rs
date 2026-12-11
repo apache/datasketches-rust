@@ -18,7 +18,7 @@
 //! HLL wire-format constants. Preamble lengths ending in `PREINTS` count 32-bit words;
 //! those ending in `PREAMBLE_SIZE` count bytes.
 
-use crate::codec::SketchBytes;
+use crate::codec::BytesWriter;
 use crate::codec::family::Family;
 use crate::hll::HllType;
 use crate::hll::estimator::Estimator;
@@ -74,7 +74,7 @@ pub const TGT_HLL8: u8 = 2;
 pub const COUPON_SIZE_BYTES: usize = 4;
 
 pub fn write_hll_preamble(
-    bytes: &mut SketchBytes,
+    bytes: &mut BytesWriter,
     lg_config_k: u8,
     hll_type: HllType,
     cur_min: u8,

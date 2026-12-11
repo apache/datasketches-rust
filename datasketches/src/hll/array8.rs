@@ -17,8 +17,8 @@
 
 use std::sync::OnceLock;
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::insufficient_data;
 use crate::common::NumStdDev;
 use crate::error::Error;
@@ -247,7 +247,7 @@ impl Array8 {
     }
 
     pub fn deserialize_registers(
-        cursor: &mut SketchSlice<'_>,
+        cursor: &mut BytesReader<'_>,
         lg_config_k: u8,
         ooo: bool,
     ) -> Result<Self, Error> {
@@ -303,7 +303,7 @@ impl Array8 {
         let estimation = self.estimation();
         let k = 1usize << lg_config_k;
         let total_size = HLL_PREAMBLE_SIZE + k;
-        let mut bytes = SketchBytes::with_capacity(total_size);
+        let mut bytes = BytesWriter::with_capacity(total_size);
 
         write_hll_preamble(
             &mut bytes,
@@ -315,7 +315,7 @@ impl Array8 {
             &estimation.estimator,
         );
 
-        bytes.write(&self.bytes);
+        bytes.write_slice(&self.bytes);
 
         bytes.into_bytes()
     }
@@ -333,7 +333,7 @@ impl Array8 {
         let k = 1u32 << lg_config_k;
         let num_bytes = num_bytes_for_k(k);
         let total_size = HLL_PREAMBLE_SIZE + num_bytes;
-        let mut bytes = SketchBytes::with_capacity(total_size);
+        let mut bytes = BytesWriter::with_capacity(total_size);
 
         write_hll_preamble(
             &mut bytes,
@@ -350,7 +350,7 @@ impl Array8 {
             let v1 = chunk[1].min(63);
             let v2 = chunk[2].min(63);
             let v3 = chunk[3].min(63);
-            bytes.write(&[v0 | (v1 << 6), (v1 >> 2) | (v2 << 4), (v2 >> 4) | (v3 << 2)]);
+            bytes.write_slice(&[v0 | (v1 << 6), (v1 >> 2) | (v2 << 4), (v2 >> 4) | (v3 << 2)]);
         }
         // Array6 reads and writes 16-bit windows and expects one trailing padding byte.
         bytes.write_u8(0);
@@ -372,7 +372,7 @@ impl Array8 {
 
         let num_bytes = k >> 1;
         let total_size = HLL_PREAMBLE_SIZE + num_bytes + (aux_count * COUPON_SIZE_BYTES);
-        let mut bytes = SketchBytes::with_capacity(total_size);
+        let mut bytes = BytesWriter::with_capacity(total_size);
 
         write_hll_preamble(
             &mut bytes,

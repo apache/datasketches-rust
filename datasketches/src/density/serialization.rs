@@ -15,8 +15,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -49,7 +49,7 @@ pub fn serialize_sketch<T: DensityValue, K>(sketch: &DensitySketch<T, K>) -> Vec
     } else {
         levels.len() * size_of::<u32>() + num_retained * (dim as usize) * T::BYTE_LEN
     };
-    let mut bytes = SketchBytes::with_capacity(header_bytes + payload_bytes);
+    let mut bytes = BytesWriter::with_capacity(header_bytes + payload_bytes);
 
     bytes.write_u8(preamble_ints);
     bytes.write_u8(SERIAL_VERSION);
@@ -84,7 +84,7 @@ pub fn deserialize_sketch<T: DensityValue, K>(
     bytes: &[u8],
     kernel: K,
 ) -> Result<DensitySketch<T, K>, Error> {
-    let mut cursor = SketchSlice::new(bytes);
+    let mut cursor = BytesReader::new(bytes);
 
     let preamble_ints = cursor
         .read_u8()

@@ -19,6 +19,8 @@
 //! snapshots individually or as concatenated frames. The aggregator decodes each snapshot and
 //! unions them in chronological batch order so the latest known channel wins for shared users.
 
+use datasketches::codec::BytesReader;
+use datasketches::codec::BytesWriter;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
 use datasketches::tuple::CompactTupleSketch;
@@ -76,32 +78,25 @@ impl TupleSummaryValue for UserEngagement {
         8 + 8 + 4 + self.last_channel.len()
     }
 
-    fn serialize_value(&self, buf: &mut Vec<u8>) {
+    fn serialize_value(&self, writer: &mut BytesWriter) {
         let len = u32::try_from(self.last_channel.len()).expect("channel length must fit in u32");
-        buf.extend_from_slice(&self.impressions.to_le_bytes());
-        buf.extend_from_slice(&self.clicks.to_le_bytes());
-        buf.extend_from_slice(&len.to_le_bytes());
-        buf.extend_from_slice(self.last_channel.as_bytes());
+        writer.write_u64_le(self.impressions);
+        writer.write_u64_le(self.clicks);
+        writer.write_u32_le(len);
+        writer.write_slice(self.last_channel.as_bytes());
     }
 
-    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        let truncated = || Error::new(ErrorKind::InvalidData, "truncated engagement summary");
-        let (impressions, rest) = bytes.split_first_chunk::<8>().ok_or_else(truncated)?;
-        let (clicks, rest) = rest.split_first_chunk::<8>().ok_or_else(truncated)?;
-        let (len, rest) = rest.split_first_chunk::<4>().ok_or_else(truncated)?;
-        let (channel, rest) = rest
-            .split_at_checked(u32::from_le_bytes(*len) as usize)
-            .ok_or_else(truncated)?;
-        let channel = std::str::from_utf8(channel)
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        let impressions = reader.read_u64_le()?;
+        let clicks = reader.read_u64_le()?;
+        let len = reader.read_u32_le()? as usize;
+        let channel = std::str::from_utf8(reader.read_slice(len)?)
             .map_err(|_| Error::new(ErrorKind::InvalidData, "channel is not UTF-8"))?;
-        Ok((
-            Self {
-                impressions: u64::from_le_bytes(*impressions),
-                clicks: u64::from_le_bytes(*clicks),
-                last_channel: channel.to_owned(),
-            },
-            rest,
-        ))
+        Ok(Self {
+            impressions,
+            clicks,
+            last_channel: channel.to_owned(),
+        })
     }
 }
 

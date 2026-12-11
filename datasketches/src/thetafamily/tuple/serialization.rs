@@ -27,7 +27,9 @@
 
 use std::borrow::Borrow;
 
-use crate::codec::SketchBytes;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
+use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
 use crate::error::Error;
 use crate::thetafamily::common::constants::FLAGS_IS_COMPACT;
@@ -66,7 +68,7 @@ where
         .iter()
         .map(|entry| 8 + entry.borrow().summary().serialized_size())
         .sum();
-    let mut bytes = SketchBytes::with_capacity(8 * pre_longs as usize + entries_size);
+    let mut bytes = BytesWriter::with_capacity(8 * pre_longs as usize + entries_size);
 
     bytes.write_u8(pre_longs);
     bytes.write_u8(SERIAL_VERSION);
@@ -92,7 +94,7 @@ where
     for entry in retained_entries {
         let entry = entry.borrow();
         bytes.write_u64_le(entry.hash());
-        entry.summary().serialize_value(bytes.as_mut_vec());
+        entry.summary().serialize_value(&mut bytes);
     }
     bytes.into_bytes()
 }
@@ -107,19 +109,19 @@ pub trait TupleSummaryValue: Sized {
     /// Returns the encoded size of this value in bytes.
     fn serialized_size(&self) -> usize;
 
-    /// Appends the encoding of this value to `buf`.
-    fn serialize_value(&self, buf: &mut Vec<u8>);
+    /// Appends the encoding of this value to `writer`.
+    fn serialize_value(&self, writer: &mut BytesWriter);
 
-    /// Decodes one value from the front of `bytes` and returns `(value, remaining)`.
+    /// Decodes one value from `reader`, advancing it past the bytes consumed.
     ///
     /// # Errors
     ///
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the value is truncated or malformed.
-    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error>;
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error>;
 }
 
 macro_rules! impl_primitive_summary {
-    ($name:ty) => {
+    ($name:ty, $write:ident, $read:ident) => {
         impl TupleSummaryValue for $name {
             #[inline]
             fn serialized_size(&self) -> usize {
@@ -127,26 +129,23 @@ macro_rules! impl_primitive_summary {
             }
 
             #[inline]
-            fn serialize_value(&self, buf: &mut Vec<u8>) {
-                buf.extend_from_slice(&self.to_le_bytes());
+            fn serialize_value(&self, writer: &mut BytesWriter) {
+                writer.$write(*self);
             }
 
             #[inline]
-            fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-                let (value, rest) = bytes
-                    .split_first_chunk::<{ size_of::<$name>() }>()
-                    .ok_or_else(|| {
-                        Error::insufficient_data(concat!(stringify!($name), " summary"))
-                    })?;
-                Ok((Self::from_le_bytes(*value), rest))
+            fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+                reader
+                    .$read()
+                    .map_err(insufficient_data(concat!(stringify!($name), " summary")))
             }
         }
     };
 }
 
-impl_primitive_summary!(u32);
-impl_primitive_summary!(u64);
-impl_primitive_summary!(i32);
-impl_primitive_summary!(i64);
-impl_primitive_summary!(f32);
-impl_primitive_summary!(f64);
+impl_primitive_summary!(u32, write_u32_le, read_u32_le);
+impl_primitive_summary!(u64, write_u64_le, read_u64_le);
+impl_primitive_summary!(i32, write_i32_le, read_i32_le);
+impl_primitive_summary!(i64, write_i64_le, read_i64_le);
+impl_primitive_summary!(f32, write_f32_le, read_f32_le);
+impl_primitive_summary!(f64, write_f64_le, read_f64_le);

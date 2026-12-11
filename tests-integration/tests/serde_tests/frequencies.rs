@@ -17,6 +17,8 @@
 
 use std::fs;
 
+use datasketches::codec::BytesReader;
+use datasketches::codec::BytesWriter;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
 use datasketches::frequencies::ErrorType;
@@ -37,12 +39,12 @@ impl FrequentItemValue for NonCloneSerializableItem {
         size_of::<i64>()
     }
 
-    fn serialize_value(&self, buf: &mut Vec<u8>) {
-        self.0.serialize_value(buf);
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        self.0.serialize_value(writer);
     }
 
-    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        i64::deserialize_value(bytes).map(|(value, rest)| (Self(value), rest))
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        i64::deserialize_value(reader).map(Self)
     }
 }
 
@@ -50,7 +52,7 @@ impl FrequentItemValue for NonCloneSerializableItem {
 fn test_string_deserialize_rejects_length_larger_than_input() {
     let bytes = 1024u32.to_le_bytes();
 
-    let error = String::deserialize_value(&bytes).unwrap_err();
+    let error = String::deserialize_value(&mut BytesReader::new(&bytes)).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidData);
     assert_that!(
         error.message(),

@@ -19,13 +19,12 @@ use std::fmt;
 use std::hash::Hash;
 use std::hash::Hasher;
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
-use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::error::Error;
 use crate::error::ErrorKind;
@@ -331,7 +330,7 @@ impl BloomFilter {
             size_of_val::<[u64]>(&self.bits.words)
         };
         let capacity = usize::from(preamble_longs) * size_of::<u64>() + payload_bytes;
-        let mut bytes = SketchBytes::with_capacity(capacity);
+        let mut bytes = BytesWriter::with_capacity(capacity);
 
         bytes.write_u8(preamble_longs);
         bytes.write_u8(SERIAL_VERSION);
@@ -358,7 +357,7 @@ impl BloomFilter {
     /// truncated, malformed, violates the filter's invariants, or contains trailing bytes. The
     /// header, bit count, and payload must stay within supported limits.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
+        let mut cursor = BytesReader::new(bytes);
         let sketch = Self::deserialize_inner(&mut cursor, true)?;
         ensure_consumed(&cursor, "Bloom filter")?;
         Ok(sketch)
@@ -372,10 +371,10 @@ impl BloomFilter {
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
     /// frame is truncated, malformed, or violates the filter's invariants.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        decode_frame(bytes, |cursor| Self::deserialize_inner(cursor, false))
+        BytesReader::decode_frame(bytes, |cursor| Self::deserialize_inner(cursor, false))
     }
 
-    fn deserialize_inner(cursor: &mut SketchSlice<'_>, require_eof: bool) -> Result<Self, Error> {
+    fn deserialize_inner(cursor: &mut BytesReader<'_>, require_eof: bool) -> Result<Self, Error> {
         let preamble_longs = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_longs"))?;
@@ -488,7 +487,7 @@ impl BitArray {
     }
 
     fn deserialize(
-        cursor: &mut SketchSlice<'_>,
+        cursor: &mut BytesReader<'_>,
         is_empty: bool,
         require_eof: bool,
     ) -> Result<Self, Error> {
@@ -549,7 +548,7 @@ impl BitArray {
         Ok(Self::from_words(bits_used, words))
     }
 
-    fn serialize(&self, bytes: &mut SketchBytes) {
+    fn serialize(&self, bytes: &mut BytesWriter) {
         bytes.write_i32_le(self.words.len() as i32);
         bytes.write_u32_le(0);
         if self.bits_used != 0 {
@@ -685,7 +684,7 @@ fn reduction_parameters(capacity: u64) -> (u64, u32) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::bloom::filter::*;
 
     #[test]
     fn bit_indexes_match_remainder_at_boundaries() {

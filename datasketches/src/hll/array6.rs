@@ -15,8 +15,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::insufficient_data;
 use crate::common::NumStdDev;
 use crate::error::Error;
@@ -128,7 +128,7 @@ impl Array6 {
     }
 
     pub fn deserialize_registers(
-        cursor: &mut SketchSlice<'_>,
+        cursor: &mut BytesReader<'_>,
         lg_config_k: u8,
         ooo: bool,
     ) -> Result<Self, Error> {
@@ -180,7 +180,7 @@ impl Array6 {
         let k = 1 << lg_config_k;
         let num_bytes = num_bytes_for_k(k);
         let total_size = HLL_PREAMBLE_SIZE + num_bytes;
-        let mut bytes = SketchBytes::with_capacity(total_size);
+        let mut bytes = BytesWriter::with_capacity(total_size);
 
         write_hll_preamble(
             &mut bytes,
@@ -192,7 +192,7 @@ impl Array6 {
             &self.estimator,
         );
 
-        bytes.write(&self.bytes);
+        bytes.write_slice(&self.bytes);
 
         bytes.into_bytes()
     }
@@ -216,8 +216,8 @@ pub fn num_bytes_for_k(k: u32) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::hll::Coupon;
+    use crate::hll::array6::*;
 
     #[test]
     fn test_update_preserves_neighboring_registers() {

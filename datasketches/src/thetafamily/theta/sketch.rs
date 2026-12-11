@@ -25,14 +25,13 @@ use std::hash::Hash;
 use std::iter::FusedIterator;
 use std::slice;
 
+use crate::codec::BytesReader;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
-use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in_range;
 use crate::codec::assert::insufficient_data;
-use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::common::NumStdDev;
 use crate::common::ResizeFactor;
@@ -686,7 +685,7 @@ impl CompactThetaSketch {
         deserializer.deserialize_frame(bytes)
     }
 
-    fn deserialize_inner(cursor: &mut SketchSlice<'_>, seed: u64) -> Result<Self, Error> {
+    fn deserialize_inner(cursor: &mut BytesReader<'_>, seed: u64) -> Result<Self, Error> {
         let expected_seed_hash = compute_seed_hash(seed, ErrorKind::InvalidData)?;
         let pre_longs = cursor
             .read_u8()
@@ -716,7 +715,7 @@ impl CompactThetaSketch {
     }
 
     fn read_entries(
-        cursor: &mut SketchSlice<'_>,
+        cursor: &mut BytesReader<'_>,
         num_entries: usize,
         theta: u64,
     ) -> Result<Vec<u64>, Error> {
@@ -751,7 +750,7 @@ impl CompactThetaSketch {
     }
 
     fn deserialize_v1(
-        cursor: &mut SketchSlice<'_>,
+        cursor: &mut BytesReader<'_>,
         expected_seed_hash: u16,
     ) -> Result<Self, Error> {
         let seed_hash = expected_seed_hash;
@@ -786,7 +785,7 @@ impl CompactThetaSketch {
 
     fn deserialize_v2(
         pre_longs: u8,
-        cursor: &mut SketchSlice<'_>,
+        cursor: &mut BytesReader<'_>,
         expected_seed_hash: u16,
     ) -> Result<Self, Error> {
         cursor.read_u8().map_err(insufficient_data("<unused>"))?;
@@ -840,7 +839,7 @@ impl CompactThetaSketch {
 
     fn deserialize_v3(
         pre_longs: u8,
-        cursor: &mut SketchSlice<'_>,
+        cursor: &mut BytesReader<'_>,
         expected_seed_hash: u16,
     ) -> Result<Self, Error> {
         cursor
@@ -917,7 +916,7 @@ impl CompactThetaSketch {
 
     fn deserialize_v4(
         pre_longs: u8,
-        cursor: &mut SketchSlice<'_>,
+        cursor: &mut BytesReader<'_>,
         expected_seed_hash: u16,
     ) -> Result<Self, Error> {
         if pre_longs > 2 {
@@ -1006,7 +1005,7 @@ impl CompactThetaSketch {
 
 impl Deserializer<CompactThetaSketch> for SeededDeserializer {
     fn deserialize(self, bytes: &[u8]) -> Result<CompactThetaSketch, Error> {
-        let mut cursor = SketchSlice::new(bytes);
+        let mut cursor = BytesReader::new(bytes);
         let sketch = CompactThetaSketch::deserialize_inner(&mut cursor, self.seed())?;
         ensure_consumed(&cursor, "Theta")?;
         Ok(sketch)
@@ -1015,7 +1014,7 @@ impl Deserializer<CompactThetaSketch> for SeededDeserializer {
 
 impl FrameDeserializer<CompactThetaSketch> for SeededDeserializer {
     fn deserialize_frame(self, bytes: &[u8]) -> Result<(CompactThetaSketch, &[u8]), Error> {
-        decode_frame(bytes, |cursor| {
+        BytesReader::decode_frame(bytes, |cursor| {
             CompactThetaSketch::deserialize_inner(cursor, self.seed())
         })
     }
@@ -1185,7 +1184,7 @@ fn unpack_deltas(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::thetafamily::theta::sketch::*;
 
     #[test]
     fn compact_theta_compressed_round_trip_every_entry_width() {

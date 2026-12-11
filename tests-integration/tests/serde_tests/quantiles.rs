@@ -19,6 +19,8 @@ use std::cmp::Ordering;
 use std::fmt::Debug;
 use std::fs;
 
+use datasketches::codec::BytesReader;
+use datasketches::codec::BytesWriter;
 use datasketches::common::SearchCriteria;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
@@ -60,12 +62,12 @@ impl QuantilesValue for NumericString {
         self.0.serialized_size()
     }
 
-    fn serialize_value(&self, buf: &mut Vec<u8>) {
-        self.0.serialize_value(buf);
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        self.0.serialize_value(writer);
     }
 
-    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        String::deserialize_value(bytes).map(|(value, rest)| (Self(value), rest))
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        String::deserialize_value(reader).map(Self)
     }
 }
 

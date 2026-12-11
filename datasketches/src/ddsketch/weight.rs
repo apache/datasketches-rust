@@ -17,15 +17,15 @@
 
 use std::cmp::Ordering;
 
-use super::serialization::decode_varfloat64;
-use super::serialization::encode_varfloat64;
-use super::serialization::varfloat64_size;
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::insufficient_data;
 use crate::codec::varint::decode_uvarint64;
 use crate::codec::varint::encode_uvarint64;
 use crate::codec::varint::uvarint64_size;
+use crate::ddsketch::serialization::decode_varfloat64;
+use crate::ddsketch::serialization::encode_varfloat64;
+use crate::ddsketch::serialization::varfloat64_size;
 use crate::error::Error;
 
 const MAX_EXACT_F64_INT: u64 = (1_u64 << 53) - 1;
@@ -34,7 +34,7 @@ const TWO_POW_64: f64 = 18_446_744_073_709_551_616.0;
 pub const CONFIG_FLOAT_WEIGHTS: u32 = 1 << 31;
 
 /// Marker trait identifying the bucket weight types supported by
-/// [`DdSketch`](super::DdSketch).
+/// [`DdSketch`](crate::ddsketch::DdSketch).
 ///
 /// Implemented for `u64` (exact associative integer weights, the default) and `f64` (non-negative
 /// finite floating-point weights for fractional counts and full compatibility with the Java and Go
@@ -45,8 +45,8 @@ mod private {
     use std::cmp::Ordering;
     use std::fmt;
 
-    use crate::codec::SketchBytes;
-    use crate::codec::SketchSlice;
+    use crate::codec::BytesReader;
+    use crate::codec::BytesWriter;
     use crate::error::Error;
 
     pub trait DdSketchWeight: Sized + Copy + PartialOrd + fmt::Debug + fmt::Display {
@@ -74,14 +74,14 @@ mod private {
         fn target_rank(rank: f64, total: Self) -> Self;
 
         fn native_size(self) -> usize;
-        fn encode_native(self, out: &mut SketchBytes);
-        fn decode_native(cursor: &mut SketchSlice<'_>, tag: &'static str) -> Result<Self, Error>;
+        fn encode_native(self, out: &mut BytesWriter);
+        fn decode_native(cursor: &mut BytesReader<'_>, tag: &'static str) -> Result<Self, Error>;
 
         fn check_compat_encode(self, label: &'static str) -> Result<(), Error>;
         fn compat_encodes_nonzero(self) -> bool;
         fn compat_size(self) -> usize;
-        fn encode_compat(self, out: &mut SketchBytes);
-        fn decode_compat(cursor: &mut SketchSlice<'_>, tag: &'static str) -> Result<Self, Error>;
+        fn encode_compat(self, out: &mut BytesWriter);
+        fn decode_compat(cursor: &mut BytesReader<'_>, tag: &'static str) -> Result<Self, Error>;
         fn validate_compat_summary_count(
             saw_count: bool,
             summary_count: Self,
@@ -153,12 +153,12 @@ impl private::DdSketchWeight for u64 {
     }
 
     #[inline]
-    fn encode_native(self, out: &mut SketchBytes) {
+    fn encode_native(self, out: &mut BytesWriter) {
         encode_uvarint64(out, self);
     }
 
     #[inline]
-    fn decode_native(cursor: &mut SketchSlice<'_>, tag: &'static str) -> Result<Self, Error> {
+    fn decode_native(cursor: &mut BytesReader<'_>, tag: &'static str) -> Result<Self, Error> {
         decode_uvarint64(cursor, tag)
     }
 
@@ -183,12 +183,12 @@ impl private::DdSketchWeight for u64 {
     }
 
     #[inline]
-    fn encode_compat(self, out: &mut SketchBytes) {
+    fn encode_compat(self, out: &mut BytesWriter) {
         encode_varfloat64(out, self as f64);
     }
 
     #[inline]
-    fn decode_compat(cursor: &mut SketchSlice<'_>, tag: &'static str) -> Result<Self, Error> {
+    fn decode_compat(cursor: &mut BytesReader<'_>, tag: &'static str) -> Result<Self, Error> {
         let raw = decode_varfloat64(cursor, tag)?;
         if !raw.is_finite() || raw < 0.0 || raw.fract() != 0.0 || raw >= TWO_POW_64 {
             return Err(Error::deserial(format!(
@@ -284,12 +284,12 @@ impl private::DdSketchWeight for f64 {
     }
 
     #[inline]
-    fn encode_native(self, out: &mut SketchBytes) {
+    fn encode_native(self, out: &mut BytesWriter) {
         out.write_f64_le(if self == 0.0 { 0.0 } else { self });
     }
 
     #[inline]
-    fn decode_native(cursor: &mut SketchSlice<'_>, tag: &'static str) -> Result<Self, Error> {
+    fn decode_native(cursor: &mut BytesReader<'_>, tag: &'static str) -> Result<Self, Error> {
         let value = cursor.read_f64_le().map_err(insufficient_data(tag))?;
         if !value.is_finite() || value.is_sign_negative() {
             return Err(Error::deserial(format!(
@@ -316,12 +316,12 @@ impl private::DdSketchWeight for f64 {
     }
 
     #[inline]
-    fn encode_compat(self, out: &mut SketchBytes) {
+    fn encode_compat(self, out: &mut BytesWriter) {
         encode_varfloat64(out, self);
     }
 
     #[inline]
-    fn decode_compat(cursor: &mut SketchSlice<'_>, tag: &'static str) -> Result<Self, Error> {
+    fn decode_compat(cursor: &mut BytesReader<'_>, tag: &'static str) -> Result<Self, Error> {
         let raw = decode_varfloat64(cursor, tag)?;
         if !raw.is_finite() || raw < 0.0 {
             return Err(Error::deserial(format!(

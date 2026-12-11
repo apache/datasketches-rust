@@ -19,11 +19,10 @@
 
 use std::fmt;
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::insufficient_data;
-use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::common::NumStdDev;
 use crate::common::SearchCriteria;
@@ -583,7 +582,7 @@ where
     where
         T: ReqValue,
     {
-        let mut out = SketchBytes::with_capacity(self.serialized_size_bytes());
+        let mut out = BytesWriter::with_capacity(self.serialized_size_bytes());
         let preamble_ints = if self.is_estimation_mode() {
             PREAMBLE_INTS_ESTIMATION
         } else {
@@ -609,19 +608,13 @@ where
 
         if self.is_estimation_mode() {
             out.write_u64_le(self.n);
-            self.min_item
-                .as_ref()
-                .unwrap()
-                .serialize_value(out.as_mut_vec());
-            self.max_item
-                .as_ref()
-                .unwrap()
-                .serialize_value(out.as_mut_vec());
+            self.min_item.as_ref().unwrap().serialize_value(&mut out);
+            self.max_item.as_ref().unwrap().serialize_value(&mut out);
         }
 
         if self.is_raw_items() {
             for item in self.compactors[0].iter() {
-                item.serialize_value(out.as_mut_vec());
+                item.serialize_value(&mut out);
             }
         } else {
             for c in &self.compactors {
@@ -650,7 +643,7 @@ where
     where
         T: ReqValue,
     {
-        let mut cursor = SketchSlice::new(bytes);
+        let mut cursor = BytesReader::new(bytes);
         let sketch = ReqSketch::decode(&mut cursor)?;
         ensure_consumed(&cursor, "REQ")?;
         Ok(sketch)
@@ -668,10 +661,10 @@ where
     where
         T: ReqValue,
     {
-        decode_frame(bytes, Self::decode)
+        BytesReader::decode_frame(bytes, Self::decode)
     }
 
-    fn decode(cursor: &mut SketchSlice<'_>) -> Result<Self, Error>
+    fn decode(cursor: &mut BytesReader<'_>) -> Result<Self, Error>
     where
         T: ReqValue,
     {
@@ -761,8 +754,8 @@ where
 
         if num_levels > 1 {
             n = cursor.read_u64_le().map_err(insufficient_data("n"))?;
-            min_item = Some(cursor.decode_with(T::deserialize_value)?);
-            max_item = Some(cursor.decode_with(T::deserialize_value)?);
+            min_item = Some(T::deserialize_value(cursor)?);
+            max_item = Some(T::deserialize_value(cursor)?);
             let min = min_item.as_ref().unwrap();
             let max = max_item.as_ref().unwrap();
             if min > max {
@@ -778,7 +771,7 @@ where
             // Single compactor at level 0; items follow directly.
             let mut items = Vec::with_capacity(num_raw_items as usize);
             for _ in 0..num_raw_items {
-                items.push(cursor.decode_with(T::deserialize_value)?);
+                items.push(T::deserialize_value(cursor)?);
             }
             let c =
                 Compactor::<T>::raw_items_compactor(k, rank_accuracy, items, is_level_zero_sorted);

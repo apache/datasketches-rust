@@ -20,6 +20,9 @@ use std::fmt;
 use std::mem::size_of;
 use std::ops::Deref;
 
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
+use crate::codec::assert::insufficient_data;
 use crate::error::Error;
 
 /// A non-NaN floating-point adapter for [`KllSketch`](crate::kll::KllSketch).
@@ -140,15 +143,15 @@ pub trait KllValue: Clone {
     /// Returns the encoded size of this value in bytes.
     fn serialized_size(&self) -> usize;
 
-    /// Appends the encoding of this value to `buf`.
-    fn serialize_value(&self, buf: &mut Vec<u8>);
+    /// Appends the encoding of this value to `writer`.
+    fn serialize_value(&self, writer: &mut BytesWriter);
 
-    /// Decodes one value from the front of `bytes` and returns `(value, remaining)`.
+    /// Decodes one value from `reader`, advancing it past the bytes consumed.
     ///
     /// # Errors
     ///
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the value is truncated or malformed.
-    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error>;
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error>;
 }
 
 impl KllValue for KllFloat<f32> {
@@ -158,17 +161,15 @@ impl KllValue for KllFloat<f32> {
         size_of::<f32>()
     }
 
-    fn serialize_value(&self, buf: &mut Vec<u8>) {
-        buf.extend_from_slice(&self.to_le_bytes());
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        writer.write_f32_le(**self);
     }
 
-    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        let (value, rest) = bytes
-            .split_first_chunk::<4>()
-            .ok_or_else(|| Error::insufficient_data("KLL f32 item"))?;
-        let item = Self::new(f32::from_le_bytes(*value))
-            .map_err(|_| Error::deserial("KLL float must not be NaN"))?;
-        Ok((item, rest))
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        let value = reader
+            .read_f32_le()
+            .map_err(insufficient_data("KLL f32 item"))?;
+        Self::new(value).map_err(|_| Error::deserial("KLL float must not be NaN"))
     }
 }
 
@@ -179,17 +180,15 @@ impl KllValue for KllFloat<f64> {
         size_of::<f64>()
     }
 
-    fn serialize_value(&self, buf: &mut Vec<u8>) {
-        buf.extend_from_slice(&self.to_le_bytes());
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        writer.write_f64_le(**self);
     }
 
-    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        let (value, rest) = bytes
-            .split_first_chunk::<8>()
-            .ok_or_else(|| Error::insufficient_data("KLL f64 item"))?;
-        let item = Self::new(f64::from_le_bytes(*value))
-            .map_err(|_| Error::deserial("KLL float must not be NaN"))?;
-        Ok((item, rest))
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        let value = reader
+            .read_f64_le()
+            .map_err(insufficient_data("KLL f64 item"))?;
+        Self::new(value).map_err(|_| Error::deserial("KLL float must not be NaN"))
     }
 }
 
@@ -200,15 +199,14 @@ impl KllValue for i64 {
         8
     }
 
-    fn serialize_value(&self, buf: &mut Vec<u8>) {
-        buf.extend_from_slice(&self.to_le_bytes());
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        writer.write_i64_le(*self);
     }
 
-    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        let (value, rest) = bytes
-            .split_first_chunk::<8>()
-            .ok_or_else(|| Error::insufficient_data("KLL i64 item"))?;
-        Ok((i64::from_le_bytes(*value), rest))
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        reader
+            .read_i64_le()
+            .map_err(insufficient_data("KLL i64 item"))
     }
 }
 
@@ -219,25 +217,21 @@ impl KllValue for String {
         4 + self.len()
     }
 
-    fn serialize_value(&self, buf: &mut Vec<u8>) {
-        buf.extend_from_slice(&(self.len() as u32).to_le_bytes());
-        buf.extend_from_slice(self.as_bytes());
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        writer.write_u32_le(self.len() as u32);
+        writer.write_slice(self.as_bytes());
     }
 
-    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        let (length, payload) = bytes
-            .split_first_chunk::<4>()
-            .ok_or_else(|| Error::insufficient_data("KLL string length"))?;
-        let len = u32::from_le_bytes(*length) as usize;
-        let (value, rest) = payload.split_at_checked(len).ok_or_else(|| {
-            Error::insufficient_data_of(
-                "KLL string payload",
-                format_args!("expected {len} bytes, got {}", payload.len()),
-            )
-        })?;
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        let len = reader
+            .read_u32_le()
+            .map_err(insufficient_data("KLL string length"))? as usize;
+        let value = reader
+            .read_slice(len)
+            .map_err(insufficient_data("KLL string payload"))?;
         let value = std::str::from_utf8(value)
             .map_err(|error| Error::deserial(format!("invalid UTF-8 string: {error}")))?
             .to_owned();
-        Ok((value, rest))
+        Ok(value)
     }
 }
