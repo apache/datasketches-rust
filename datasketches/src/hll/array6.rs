@@ -153,24 +153,16 @@ impl Array6 {
                 "HLL6 zero count must not exceed k and auxiliary count must be zero",
             ));
         }
-        let available_bytes = cursor.remaining().len();
-        if available_bytes < num_bytes {
-            return Err(Error::insufficient_data_of(
-                "HLL6 payload",
-                format_args!("expected {num_bytes} bytes, got {available_bytes}"),
-            ));
-        }
-
-        let mut data = vec![0u8; num_bytes];
-        cursor
-            .read_exact(&mut data)
-            .map_err(insufficient_data("data"))?;
+        let bytes = cursor
+            .read_slice(num_bytes)
+            .map_err(insufficient_data("HLL6 payload"))?
+            .into();
 
         let estimator = Estimator::from_serialized(hip_accum, kxq0, kxq1, ooo);
 
         Ok(Self {
             lg_config_k,
-            bytes: data.into_boxed_slice(),
+            bytes,
             num_zeros,
             estimator,
         })

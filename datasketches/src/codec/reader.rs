@@ -54,7 +54,7 @@ impl<'a> BytesReader<'a> {
     ///
     /// # Panics
     ///
-    /// Panics if `n > self.remaining().len()`.
+    /// Panics if `n > self.len()`.
     #[inline]
     pub fn advance(&mut self, n: usize) {
         self.slice = &self.slice[n..];
@@ -235,6 +235,30 @@ impl Read for BytesReader<'_> {
 }
 
 impl BytesReader<'_> {
+    /// Checks that the decoder consumed the entire sketch image.
+    #[allow(dead_code)]
+    pub(crate) fn ensure_consumed(&self, context: &str) -> Result<(), Error> {
+        let trailing = self.len();
+        if trailing != 0 {
+            return Err(Error::deserial(format!(
+                "expected end of {context} image, found {trailing} trailing bytes"
+            )));
+        }
+        Ok(())
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn decode_complete<T>(
+        bytes: &[u8],
+        context: &str,
+        f: impl FnOnce(&mut BytesReader<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let mut reader = BytesReader::new(bytes);
+        let value = f(&mut reader)?;
+        reader.ensure_consumed(context)?;
+        Ok(value)
+    }
+
     #[allow(dead_code)] // unused when no self-delimiting sketch feature is enabled
     pub(crate) fn decode_frame<T>(
         bytes: &[u8],

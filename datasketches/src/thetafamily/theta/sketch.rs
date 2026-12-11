@@ -29,7 +29,6 @@ use crate::codec::BytesReader;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
-use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -719,16 +718,12 @@ impl CompactThetaSketch {
         let required_bytes = num_entries
             .checked_mul(size_of::<u64>())
             .ok_or_else(|| Error::deserial("Theta entry payload length overflows"))?;
-        let available_bytes = cursor.remaining().len();
-        if available_bytes < required_bytes {
-            return Err(Error::insufficient_data_of(
-                "Theta entries",
-                format_args!("expected {required_bytes} bytes, got {available_bytes}"),
-            ));
-        }
+        let payload = cursor
+            .read_slice(required_bytes)
+            .map_err(insufficient_data("Theta entries"))?;
         let mut entries = Vec::with_capacity(num_entries);
-        for _ in 0..num_entries {
-            let hash = cursor.read_u64_le().map_err(insufficient_data("entries"))?;
+        for chunk in payload.chunks_exact(size_of::<u64>()) {
+            let hash = u64::from_le_bytes(chunk.try_into().unwrap());
             if hash == 0 || hash >= theta {
                 return Err(Error::deserial("corrupted: invalid retained hash value"));
             }
@@ -972,17 +967,10 @@ impl CompactThetaSketch {
             .and_then(|bits| bits.checked_add(7))
             .map(|bits| bits / 8)
             .ok_or_else(|| Error::deserial("Theta compressed payload length overflows"))?;
-        let available_bytes = cursor.remaining().len();
-        if available_bytes < required_bytes {
-            return Err(Error::insufficient_data_of(
-                "Theta compressed entries",
-                format_args!("expected {required_bytes} bytes, got {available_bytes}"),
-            ));
-        }
-
-        let payload = &cursor.remaining()[..required_bytes];
+        let payload = cursor
+            .read_slice(required_bytes)
+            .map_err(insufficient_data("Theta compressed entries"))?;
         let entries = unpack_deltas(payload, num_entries, entry_bits, theta)?;
-        cursor.advance(required_bytes);
 
         let ordered = (flags & FLAGS_IS_ORDERED) != 0;
 
@@ -1002,10 +990,9 @@ impl CompactThetaSketch {
 
 impl Deserializer<CompactThetaSketch> for SeededDeserializer {
     fn deserialize(self, bytes: &[u8]) -> Result<CompactThetaSketch, Error> {
-        let mut cursor = BytesReader::new(bytes);
-        let sketch = CompactThetaSketch::deserialize_inner(&mut cursor, self.seed())?;
-        ensure_consumed(&cursor, "Theta")?;
-        Ok(sketch)
+        BytesReader::decode_complete(bytes, "Theta", |cursor| {
+            CompactThetaSketch::deserialize_inner(cursor, self.seed())
+        })
     }
 }
 

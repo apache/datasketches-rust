@@ -183,7 +183,7 @@ mod tests {
         for overlong in [&[0x81, 0x00][..], &[0x81, 0x80, 0x00]] {
             let mut cursor = BytesReader::new(overlong);
             assert_eq!(decode_uvarint64(&mut cursor, "test").unwrap(), 1);
-            assert!(cursor.remaining().is_empty());
+            assert!(cursor.is_empty());
         }
 
         let bytes = [0xff; MAX_VAR_LEN_64];
@@ -222,7 +222,7 @@ mod tests {
 
             let mut cursor = BytesReader::new(&bytes);
             assert_eq!(decode_varint64(&mut cursor, "test").unwrap(), value);
-            assert!(cursor.remaining().is_empty());
+            assert!(cursor.is_empty());
         }
     }
 }

@@ -15,19 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use crate::codec::BytesReader;
 use crate::error::Error;
-
-/// Checks that the decoder consumed the entire sketch image.
-pub fn ensure_consumed(reader: &BytesReader<'_>, context: &str) -> Result<(), Error> {
-    let trailing = reader.len();
-    if trailing != 0 {
-        return Err(Error::deserial(format!(
-            "expected end of {context} image, found {trailing} trailing bytes"
-        )));
-    }
-    Ok(())
-}
 
 pub fn insufficient_data(tag: &'static str) -> impl FnOnce(Error) -> Error {
     move |error| Error::insufficient_data_of(tag, error.message())

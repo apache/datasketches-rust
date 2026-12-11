@@ -21,7 +21,6 @@ use std::hash::Hasher;
 
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
-use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -159,44 +158,23 @@ impl Fingerprints {
         let fingerprint_bytes = capacity
             .checked_mul(filter_type.bytes_per_fingerprint())
             .ok_or_else(|| Error::deserial("xor filter fingerprint size overflow"))?;
-        if cursor.remaining().len() < fingerprint_bytes {
-            return Err(Error::insufficient_data_of(
-                "fingerprints",
-                format!(
-                    "expected {fingerprint_bytes} bytes, got {}",
-                    cursor.remaining().len()
-                ),
-            ));
-        }
-
+        let payload = cursor
+            .read_slice(fingerprint_bytes)
+            .map_err(insufficient_data("fingerprints"))?;
         let fingerprints = match filter_type {
-            XorFilterType::Xor8 => {
-                let slots = cursor.remaining()[..fingerprint_bytes].into();
-                cursor.advance(fingerprint_bytes);
-                Self::Xor8(slots)
-            }
-            XorFilterType::Xor16 => {
-                let mut slots = Vec::with_capacity(capacity);
-                for _ in 0..capacity {
-                    slots.push(
-                        cursor
-                            .read_u16_le()
-                            .map_err(insufficient_data("fingerprints"))?,
-                    );
-                }
-                Self::Xor16(slots.into_boxed_slice())
-            }
-            XorFilterType::Xor32 => {
-                let mut slots = Vec::with_capacity(capacity);
-                for _ in 0..capacity {
-                    slots.push(
-                        cursor
-                            .read_u32_le()
-                            .map_err(insufficient_data("fingerprints"))?,
-                    );
-                }
-                Self::Xor32(slots.into_boxed_slice())
-            }
+            XorFilterType::Xor8 => Self::Xor8(payload.into()),
+            XorFilterType::Xor16 => Self::Xor16(
+                payload
+                    .chunks_exact(2)
+                    .map(|chunk| u16::from_le_bytes(chunk.try_into().unwrap()))
+                    .collect(),
+            ),
+            XorFilterType::Xor32 => Self::Xor32(
+                payload
+                    .chunks_exact(4)
+                    .map(|chunk| u32::from_le_bytes(chunk.try_into().unwrap()))
+                    .collect(),
+            ),
         };
 
         Ok(fingerprints)
@@ -507,10 +485,7 @@ impl XorFilter {
     /// family and version must be supported, and membership queries must stay within the
     /// fingerprint payload.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = BytesReader::new(bytes);
-        let sketch = XorFilter::deserialize_inner(&mut cursor)?;
-        ensure_consumed(&cursor, "XorFilter")?;
-        Ok(sketch)
+        BytesReader::decode_complete(bytes, "XorFilter", Self::deserialize_inner)
     }
 
     /// Deserializes one self-delimiting filter frame from the front of `bytes`, returning the
@@ -556,7 +531,7 @@ impl XorFilter {
             }
         };
         cursor
-            .read_exact(&mut [0; 3])
+            .read_slice(3)
             .map_err(insufficient_data("reserved"))?;
         let seed = cursor.read_u64_le().map_err(insufficient_data("seed"))?;
         let segment_length = cursor
