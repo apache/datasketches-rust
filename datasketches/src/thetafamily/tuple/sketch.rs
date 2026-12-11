@@ -32,7 +32,7 @@ use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
 use crate::codec::assert::ensure_consumed;
-use crate::codec::assert::ensure_preamble_longs_in_range;
+use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
 use crate::common::NumStdDev;
@@ -743,10 +743,7 @@ impl<S> CompactTupleSketch<S> {
             .map_err(insufficient_data("seed_hash"))?;
 
         Family::TUPLE.validate_id(family_id)?;
-        ensure_preamble_longs_in_range(
-            Family::TUPLE.min_pre_longs..=Family::TUPLE.max_pre_longs,
-            pre_longs,
-        )?;
+        ensure_preamble_longs_in(&[1, 2, 3], pre_longs)?;
         if ser_ver != SERIAL_VERSION && ser_ver != SERIAL_VERSION_LEGACY {
             return Err(Error::deserial(format!(
                 "unsupported serial version: expected {} or {}, got {ser_ver}",

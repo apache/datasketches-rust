@@ -21,6 +21,7 @@ use std::fmt;
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
 use crate::codec::assert::ensure_consumed;
+use crate::codec::assert::ensure_preamble_ints_is;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -556,19 +557,12 @@ fn deserialize_with_serde<T: KllValue + Ord>(
             "empty and single-item flags must not both be set",
         ));
     }
-    if is_empty || is_single_item {
-        if preamble_ints != PREAMBLE_INTS_SHORT {
-            return Err(Error::invalid_preamble_ints(
-                PREAMBLE_INTS_SHORT,
-                preamble_ints,
-            ));
-        }
-    } else if preamble_ints != PREAMBLE_INTS_FULL {
-        return Err(Error::invalid_preamble_ints(
-            PREAMBLE_INTS_FULL,
-            preamble_ints,
-        ));
-    }
+    let expected_preamble_ints = if is_empty || is_single_item {
+        PREAMBLE_INTS_SHORT
+    } else {
+        PREAMBLE_INTS_FULL
+    };
+    ensure_preamble_ints_is(expected_preamble_ints, preamble_ints)?;
     let expected_version = if is_single_item {
         SERIAL_VERSION_2
     } else {

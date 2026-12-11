@@ -17,7 +17,7 @@
 
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
-use crate::codec::assert::ensure_preamble_longs_in;
+use crate::codec::assert::ensure_preamble_ints_is;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -131,7 +131,7 @@ impl CompressedPreamble {
             };
         let expected_preamble_ints =
             make_preamble_ints(num_coupons, has_hip, has_table, has_window);
-        ensure_preamble_longs_in(&[expected_preamble_ints], preamble_ints)?;
+        ensure_preamble_ints_is(expected_preamble_ints, preamble_ints)?;
         Ok(Self {
             lg_k,
             first_interesting_column,
