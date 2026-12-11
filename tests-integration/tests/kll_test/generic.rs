@@ -43,8 +43,6 @@ impl PartialOrd for NumericString {
 }
 
 impl KllValue for NumericString {
-    const MIN_SERIALIZED_SIZE: usize = String::MIN_SERIALIZED_SIZE;
-
     fn serialized_size(&self) -> usize {
         self.0.serialized_size()
     }

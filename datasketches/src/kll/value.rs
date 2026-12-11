@@ -136,10 +136,11 @@ impl Ord for KllFloat<f64> {
 /// This trait is required only for serialization. In-memory KLL operations support any cloneable,
 /// totally ordered item type. The encoded representation must preserve that ordering across a
 /// round trip.
+///
+/// # Panics
+///
+/// Sizing or encoding a `String` longer than `u32::MAX` bytes panics.
 pub trait KllValue: Clone {
-    /// Minimum number of bytes required to encode one value.
-    const MIN_SERIALIZED_SIZE: usize;
-
     /// Returns the encoded size of this value in bytes.
     fn serialized_size(&self) -> usize;
 
@@ -155,8 +156,6 @@ pub trait KllValue: Clone {
 }
 
 impl KllValue for KllFloat<f32> {
-    const MIN_SERIALIZED_SIZE: usize = size_of::<f32>();
-
     fn serialized_size(&self) -> usize {
         size_of::<f32>()
     }
@@ -174,8 +173,6 @@ impl KllValue for KllFloat<f32> {
 }
 
 impl KllValue for KllFloat<f64> {
-    const MIN_SERIALIZED_SIZE: usize = size_of::<f64>();
-
     fn serialized_size(&self) -> usize {
         size_of::<f64>()
     }
@@ -193,8 +190,6 @@ impl KllValue for KllFloat<f64> {
 }
 
 impl KllValue for i64 {
-    const MIN_SERIALIZED_SIZE: usize = 8;
-
     fn serialized_size(&self) -> usize {
         8
     }
@@ -210,15 +205,17 @@ impl KllValue for i64 {
     }
 }
 
-impl KllValue for String {
-    const MIN_SERIALIZED_SIZE: usize = 4;
+fn string_byte_length(value: &str) -> u32 {
+    u32::try_from(value.len()).expect("string byte length exceeds u32::MAX")
+}
 
+impl KllValue for String {
     fn serialized_size(&self) -> usize {
-        4 + self.len()
+        size_of::<u32>() + string_byte_length(self) as usize
     }
 
     fn serialize_value(&self, writer: &mut BytesWriter) {
-        writer.write_u32_le(self.len() as u32);
+        writer.write_u32_le(string_byte_length(self));
         writer.write_slice(self.as_bytes());
     }
 
