@@ -41,9 +41,6 @@ use crate::quantiles::float::QuantilesFloat;
 /// Java's natural string order compares UTF-16 code units.
 /// In Java, use lexicographic order over unsigned UTF-8 bytes to match Rust's `String`.
 pub trait QuantilesValue: Clone {
-    /// Minimum encoded size in bytes.
-    const MIN_SERIALIZED_SIZE: usize;
-
     /// Returns the encoded size of this value in bytes.
     fn serialized_size(&self) -> usize;
 
@@ -59,8 +56,6 @@ pub trait QuantilesValue: Clone {
 }
 
 impl QuantilesValue for QuantilesFloat<f32> {
-    const MIN_SERIALIZED_SIZE: usize = size_of::<f32>();
-
     fn serialized_size(&self) -> usize {
         size_of::<f32>()
     }
@@ -78,8 +73,6 @@ impl QuantilesValue for QuantilesFloat<f32> {
 }
 
 impl QuantilesValue for QuantilesFloat<f64> {
-    const MIN_SERIALIZED_SIZE: usize = size_of::<f64>();
-
     fn serialized_size(&self) -> usize {
         size_of::<f64>()
     }
@@ -97,8 +90,6 @@ impl QuantilesValue for QuantilesFloat<f64> {
 }
 
 impl QuantilesValue for i64 {
-    const MIN_SERIALIZED_SIZE: usize = 8;
-
     fn serialized_size(&self) -> usize {
         8
     }
@@ -117,10 +108,8 @@ fn string_byte_length(value: &str) -> u32 {
 }
 
 impl QuantilesValue for String {
-    const MIN_SERIALIZED_SIZE: usize = 4;
-
     fn serialized_size(&self) -> usize {
-        Self::MIN_SERIALIZED_SIZE + string_byte_length(self) as usize
+        size_of::<u32>() + string_byte_length(self) as usize
     }
 
     fn serialize_value(&self, writer: &mut BytesWriter) {

@@ -34,8 +34,6 @@ use crate::write_snapshot;
 struct NumericString(u64);
 
 impl QuantilesValue for NumericString {
-    const MIN_SERIALIZED_SIZE: usize = String::MIN_SERIALIZED_SIZE + 1;
-
     fn serialized_size(&self) -> usize {
         self.0.to_string().serialized_size()
     }

@@ -64,6 +64,7 @@ mod sorted_view;
 mod value;
 
 pub use self::float::QuantilesFloat;
+pub use self::serialization::QuantilesDeserializer;
 pub use self::sketch::QuantilesSketch;
 pub use self::sorted_view::SortedView;
 pub use self::value::QuantilesValue;

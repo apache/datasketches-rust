@@ -662,8 +662,7 @@ fn deserialize_with_serde<T: KllValue + Ord>(
     let mut levels = Vec::with_capacity(num_levels);
     for level in 0..num_levels {
         let size = (level_offsets[level + 1] - level_offsets[level]) as usize;
-        let mut items =
-            Vec::with_capacity(size.min(cursor.remaining().len() / size_of::<T>().max(1)));
+        let mut items = Vec::with_capacity(size.min(cursor.len() / size_of::<T>().max(1)));
         for index in 0..size {
             items.push(T::deserialize_value(cursor).map_err(|error| {
                 error
