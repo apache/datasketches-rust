@@ -662,45 +662,13 @@ impl CpcSketch {
         };
         let CompressedPreamble {
             lg_k,
+            flavor,
             num_coupons,
             table_num_entries,
             table_data_words,
             window_data_words,
             ..
         } = preamble;
-
-        // The coupon space of a sketch has `k * 64` cells (`k` rows of 64 columns each), so a
-        // valid sketch can never report more coupons than that. Rejecting larger values keeps the
-        // flavor arithmetic below from overflowing on corrupt input.
-        if (num_coupons as u64) > 64 * (1u64 << lg_k) {
-            return Err(Error::deserial(format!(
-                "num_coupons ({}) exceeds coupon space for lg_k = {}",
-                num_coupons, lg_k
-            )));
-        }
-
-        // A valid sketch stores a sliding window exactly for the pinned and sliding flavors, and
-        // stores its coupons in the surprising-value table for the sparse and hybrid flavors. The
-        // flavor is fully determined by `lg_k` and `num_coupons`, so the flags must agree with it.
-        let flavor = determine_flavor(lg_k, num_coupons);
-        let window_expected = matches!(flavor, Flavor::Pinned | Flavor::Sliding);
-        if preamble.has_window != window_expected {
-            return Err(Error::deserial(format!(
-                "sliding-window flag ({}) is inconsistent with the {:?} flavor",
-                preamble.has_window, flavor
-            )));
-        }
-        if matches!(flavor, Flavor::Empty) && preamble.has_table {
-            return Err(Error::deserial(
-                "table flag must be unset for the Empty flavor",
-            ));
-        }
-        if matches!(flavor, Flavor::Sparse | Flavor::Hybrid) && !preamble.has_table {
-            return Err(Error::deserial(format!(
-                "table flag is unset but required for the {:?} flavor",
-                flavor
-            )));
-        }
 
         // The number of stored table entries can never exceed the number of coupons.
         if table_num_entries > num_coupons {
@@ -720,7 +688,9 @@ impl CpcSketch {
             )));
         }
         let k = 1 << lg_k;
-        if preamble.has_window && window_data_words.saturating_mul(32) < k {
+        if matches!(flavor, Flavor::Pinned | Flavor::Sliding)
+            && window_data_words.saturating_mul(32) < k
+        {
             return Err(Error::deserial(format!(
                 "window data ({} words) is too short for lg_k = {lg_k}",
                 window_data_words
