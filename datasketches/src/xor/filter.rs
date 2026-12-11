@@ -784,8 +784,8 @@ fn splitmix64(state: u64) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::error::ErrorKind;
-    use crate::xor::filter::*;
 
     #[test]
     fn oversized_input_is_rejected_before_allocating() {

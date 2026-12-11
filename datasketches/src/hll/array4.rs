@@ -437,7 +437,7 @@ impl Array4 {
 
 #[cfg(test)]
 mod tests {
-    use crate::hll::array4::*;
+    use super::*;
 
     #[test]
     fn test_get_set_raw() {

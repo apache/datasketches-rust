@@ -387,10 +387,10 @@ fn floor_log2_of_long(x: u64) -> u8 {
 
 #[cfg(test)]
 mod tests {
+    use super::decode_pairs;
+    use super::determine_pseudo_phase;
+    use super::encode_pairs;
     use crate::codec::BytesWriter;
-    use crate::cpc::compression::decode_pairs;
-    use crate::cpc::compression::determine_pseudo_phase;
-    use crate::cpc::compression::encode_pairs;
 
     #[test]
     fn pseudo_phase_handles_maximum_lg_k() {

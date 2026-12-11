@@ -426,7 +426,7 @@ mod tests {
     use googletest::assert_that;
     use googletest::prelude::ge;
 
-    use crate::req::compactor::*;
+    use super::*;
 
     #[test]
     fn merge_loops_ensure_enough_sections_for_high_state() {

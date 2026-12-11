@@ -216,8 +216,8 @@ pub fn num_bytes_for_k(k: u32) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::hll::Coupon;
-    use crate::hll::array6::*;
 
     #[test]
     fn test_update_preserves_neighboring_registers() {

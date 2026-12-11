@@ -1184,7 +1184,7 @@ fn unpack_deltas(
 
 #[cfg(test)]
 mod tests {
-    use crate::thetafamily::theta::sketch::*;
+    use super::*;
 
     #[test]
     fn compact_theta_compressed_round_trip_every_entry_width() {

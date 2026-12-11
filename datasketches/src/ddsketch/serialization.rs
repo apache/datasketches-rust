@@ -1480,7 +1480,7 @@ pub fn decode_varfloat64(cursor: &mut BytesReader<'_>, tag: &'static str) -> Res
 
 #[cfg(test)]
 mod tests {
-    use crate::ddsketch::serialization::*;
+    use super::*;
 
     #[test]
     fn datadog_varfloat64_reference_vectors_decode() {

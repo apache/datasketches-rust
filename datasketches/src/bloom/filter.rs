@@ -684,7 +684,7 @@ fn reduction_parameters(capacity: u64) -> (u64, u32) {
 
 #[cfg(test)]
 mod tests {
-    use crate::bloom::filter::*;
+    use super::*;
 
     #[test]
     fn bit_indexes_match_remainder_at_boundaries() {

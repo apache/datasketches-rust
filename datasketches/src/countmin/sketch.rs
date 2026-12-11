@@ -843,7 +843,7 @@ impl<T: UnsignedCountMinValue> CountMinSketch<T> {
 
 #[cfg(test)]
 mod tests {
-    use crate::countmin::sketch::*;
+    use super::*;
 
     #[test]
     fn test_fast_remainder_matches_remainder() {

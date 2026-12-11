@@ -163,7 +163,7 @@ pub const fn varint64_size(v: i64) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use crate::codec::varint::*;
+    use super::*;
 
     #[test]
     fn datadog_uvarint64_reference_vectors_match() {

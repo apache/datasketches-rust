@@ -2548,7 +2548,7 @@ fn checked_weight_sum(total_weight: u64, weight: u64) -> Result<u64, Error> {
 
 #[cfg(test)]
 mod tests {
-    use crate::tdigest::sketch::interpolate;
+    use super::interpolate;
 
     #[test]
     fn interpolation_preserves_endpoints_after_subtraction_rounds() {
