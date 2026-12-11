@@ -54,7 +54,7 @@ impl<'a> BytesReader<'a> {
     ///
     /// # Panics
     ///
-    /// Panics if `n > self.remaining().len()`.
+    /// Panics if `n > self.len()`.
     #[inline]
     pub fn advance(&mut self, n: usize) {
         self.slice = &self.slice[n..];

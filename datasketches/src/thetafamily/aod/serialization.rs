@@ -217,22 +217,17 @@ pub fn deserialize_compact(
     let required_bytes = num_entries.checked_mul(entry_size).ok_or_else(|| {
         Error::insufficient_data_of("ArrayOfDoubles entries", "payload length overflows usize")
     })?;
-    let available_bytes = cursor.remaining().len();
-    if available_bytes < required_bytes {
-        return Err(Error::insufficient_data_of(
-            "ArrayOfDoubles entries",
-            format_args!("expected {required_bytes} bytes, got {available_bytes}"),
-        ));
-    }
+    let payload = cursor
+        .read_slice(required_bytes)
+        .map_err(insufficient_data("ArrayOfDoubles entries"))?;
+    let (hash_bytes, value_bytes) = payload.split_at(num_entries * size_of::<u64>());
 
     let mut hashes = Vec::with_capacity(num_entries);
     let mut seen = (!is_ordered && num_entries > 1).then(|| {
         HashSet::<u64, FoldHashState>::with_capacity_and_hasher(num_entries, FoldHashState::new())
     });
-    for _ in 0..num_entries {
-        let hash = cursor
-            .read_u64_le()
-            .map_err(insufficient_data("entry_hash"))?;
+    for chunk in hash_bytes.chunks_exact(size_of::<u64>()) {
+        let hash = u64::from_le_bytes(chunk.try_into().unwrap());
         if hash == 0 || hash >= theta {
             return Err(Error::deserial("corrupted: invalid retained hash value"));
         }
@@ -247,15 +242,10 @@ pub fn deserialize_compact(
         hashes.push(hash);
     }
 
-    let num_items = num_entries * stride;
-    let mut values = Vec::with_capacity(num_items);
-    for _ in 0..num_items {
-        values.push(
-            cursor
-                .read_f64_le()
-                .map_err(insufficient_data("entry_values"))?,
-        );
-    }
+    let values: Vec<f64> = value_bytes
+        .chunks_exact(size_of::<f64>())
+        .map(|chunk| f64::from_le_bytes(chunk.try_into().unwrap()))
+        .collect();
     Ok(CompactArrayOfDoublesSketch::from_raw_parts(
         false, is_ordered, seed_hash, theta, num_values, hashes, values,
     ))

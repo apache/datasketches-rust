@@ -327,29 +327,18 @@ impl Array4 {
             .checked_mul(COUPON_SIZE_BYTES)
             .and_then(|aux_bytes| num_bytes.checked_add(aux_bytes))
             .ok_or_else(|| Error::deserial("HLL4 payload length overflows"))?;
-        let available_bytes = cursor.remaining().len();
-        if available_bytes < required_bytes {
-            return Err(Error::insufficient_data_of(
-                "HLL4 payload",
-                format_args!("expected {required_bytes} bytes, got {available_bytes}"),
-            ));
-        }
-
-        let bytes = cursor
-            .read_slice(num_bytes)
-            .map_err(insufficient_data("data"))?
-            .into();
+        let payload = cursor
+            .read_slice(required_bytes)
+            .map_err(insufficient_data("HLL4 payload"))?;
+        let (register_bytes, aux_bytes) = payload.split_at(num_bytes);
+        let bytes = register_bytes.into();
 
         let mut aux_map = None;
         if aux_count > 0 {
             let mut aux = AuxMap::new(lg_config_k);
             let mut decoded_count = 0;
-            for i in 0..aux_slots {
-                let coupon = cursor.read_u32_le().map_err(|error| {
-                    Error::insufficient_data_of("HLL4 auxiliary slot", error)
-                        .with_context("index", i)
-                })?;
-                let coupon = Coupon(coupon);
+            for chunk in aux_bytes.chunks_exact(COUPON_SIZE_BYTES) {
+                let coupon = Coupon(u32::from_le_bytes(chunk.try_into().unwrap()));
                 if coupon.is_empty() && !compact {
                     continue;
                 }
@@ -369,15 +358,10 @@ impl Array4 {
                 )));
             }
             aux_map = Some(aux);
-        } else if aux_slots > 0 {
-            let aux_bytes = cursor
-                .read_slice(aux_slots * COUPON_SIZE_BYTES)
-                .map_err(insufficient_data("HLL4 auxiliary table"))?;
-            if aux_bytes.iter().any(|&b| b != 0) {
-                return Err(Error::deserial(
-                    "HLL4 empty auxiliary table contains a nonzero slot",
-                ));
-            }
+        } else if aux_bytes.iter().any(|&b| b != 0) {
+            return Err(Error::deserial(
+                "HLL4 empty auxiliary table contains a nonzero slot",
+            ));
         }
 
         let estimator = Estimator::from_serialized(hip_accum, kxq0, kxq1, ooo);

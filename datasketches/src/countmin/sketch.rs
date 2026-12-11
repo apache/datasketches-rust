@@ -630,15 +630,6 @@ impl<T: CountMinValue> CountMinSketch<T> {
         seed: u64,
         require_eof: bool,
     ) -> Result<Self, Error> {
-        fn read_value<T: CountMinValue>(
-            cursor: &mut BytesReader<'_>,
-            tag: &'static str,
-        ) -> Result<T, Error> {
-            let mut bs = [0u8; 8];
-            cursor.read_exact(&mut bs).map_err(insufficient_data(tag))?;
-            T::try_from_bytes(bs)
-        }
-
         let preamble_longs = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_longs"))?;
@@ -679,22 +670,32 @@ impl<T: CountMinValue> CountMinSketch<T> {
             if require_eof {
                 cursor.ensure_consumed("CountMin")?;
             }
-        } else {
-            let payload_values = entries
-                .checked_add(1)
-                .ok_or_else(|| Error::deserial("CountMin payload value count overflows"))?;
-            let payload_bytes = payload_values
-                .checked_mul(LONG_SIZE_BYTES)
-                .ok_or_else(|| Error::deserial("CountMin payload size overflows"))?;
-            let available_bytes = cursor.remaining().len();
-            if available_bytes < payload_bytes {
-                return Err(Error::insufficient_data_of(
-                    "CountMin payload",
-                    format_args!("expected {payload_bytes} bytes, got {available_bytes}"),
-                ));
-            }
+            return Ok(Self::make(
+                num_hashes,
+                num_buckets,
+                seed,
+                expected_seed_hash,
+                serial_version,
+                entries,
+            ));
         }
 
+        let payload_values = entries
+            .checked_add(1)
+            .ok_or_else(|| Error::deserial("CountMin payload value count overflows"))?;
+        let payload_bytes = payload_values
+            .checked_mul(LONG_SIZE_BYTES)
+            .ok_or_else(|| Error::deserial("CountMin payload size overflows"))?;
+        let payload = cursor
+            .read_slice(payload_bytes)
+            .map_err(insufficient_data("CountMin payload"))?;
+        let (total_weight_bytes, count_bytes) = payload.split_at(LONG_SIZE_BYTES);
+        let total_weight = T::try_from_bytes(total_weight_bytes.try_into().unwrap())?;
+        if total_weight < T::ZERO {
+            return Err(Error::deserial(
+                "total absolute weight must be non-negative",
+            ));
+        }
         let mut sketch = Self::make(
             num_hashes,
             num_buckets,
@@ -703,18 +704,13 @@ impl<T: CountMinValue> CountMinSketch<T> {
             serial_version,
             entries,
         );
-        if is_empty {
-            return Ok(sketch);
-        }
-
-        sketch.total_weight = read_value(cursor, "total_weight")?;
-        if sketch.total_weight < T::ZERO {
-            return Err(Error::deserial(
-                "total absolute weight must be non-negative",
-            ));
-        }
-        for count in &mut sketch.counts {
-            *count = read_value(cursor, "counts")?;
+        sketch.total_weight = total_weight;
+        for (count, chunk) in sketch
+            .counts
+            .iter_mut()
+            .zip(count_bytes.chunks_exact(LONG_SIZE_BYTES))
+        {
+            *count = T::try_from_bytes(chunk.try_into().unwrap())?;
             if count
                 .checked_abs()
                 .is_none_or(|weight| weight > sketch.total_weight)

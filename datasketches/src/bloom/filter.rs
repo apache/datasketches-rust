@@ -508,44 +508,38 @@ impl BitArray {
             if require_eof {
                 cursor.ensure_consumed("Bloom filter")?;
             }
-        } else {
-            let payload_bytes = num_words
-                .checked_add(1)
-                .and_then(|words| words.checked_mul(size_of::<u64>() as u64))
-                .and_then(|bytes| usize::try_from(bytes).ok())
-                .ok_or_else(|| Error::deserial("Bloom filter payload length overflows"))?;
-            let available_bytes = cursor.remaining().len();
-            if available_bytes < payload_bytes {
-                return Err(Error::insufficient_data_of(
-                    "Bloom filter payload",
-                    format_args!("expected {payload_bytes} bytes, got {available_bytes}"),
-                ));
-            }
+            return Ok(Self::from_words(
+                0,
+                vec![0_u64; word_len].into_boxed_slice(),
+            ));
         }
 
-        let mut words = vec![0_u64; word_len].into_boxed_slice();
-        let bits_used = if is_empty {
-            0
-        } else {
-            let serialized_num_bits_set = cursor
-                .read_u64_le()
-                .map_err(insufficient_data("num_bits_set"))?;
-            let mut ones = 0_u64;
-            for word in &mut words {
-                *word = cursor
-                    .read_u64_le()
-                    .map_err(insufficient_data("bit_array"))?;
+        let payload_bytes = num_words
+            .checked_add(1)
+            .and_then(|words| words.checked_mul(size_of::<u64>() as u64))
+            .and_then(|bytes| usize::try_from(bytes).ok())
+            .ok_or_else(|| Error::deserial("Bloom filter payload length overflows"))?;
+        let payload = cursor
+            .read_slice(payload_bytes)
+            .map_err(insufficient_data("Bloom filter payload"))?;
+        let (bits_set_bytes, word_bytes) = payload.split_at(size_of::<u64>());
+        let serialized_num_bits_set = u64::from_le_bytes(bits_set_bytes.try_into().unwrap());
+        let mut ones = 0_u64;
+        let words: Box<[u64]> = word_bytes
+            .chunks_exact(size_of::<u64>())
+            .map(|chunk| {
+                let word = u64::from_le_bytes(chunk.try_into().unwrap());
                 ones += u64::from(word.count_ones());
-            }
-            if serialized_num_bits_set != u64::MAX && serialized_num_bits_set != ones {
-                return Err(Error::deserial(format!(
-                    "invalid num_bits_set: expected {ones}, got {serialized_num_bits_set}"
-                )));
-            }
-            ones
-        };
+                word
+            })
+            .collect();
+        if serialized_num_bits_set != u64::MAX && serialized_num_bits_set != ones {
+            return Err(Error::deserial(format!(
+                "invalid num_bits_set: expected {ones}, got {serialized_num_bits_set}"
+            )));
+        }
 
-        Ok(Self::from_words(bits_used, words))
+        Ok(Self::from_words(ones, words))
     }
 
     fn serialize(&self, bytes: &mut BytesWriter) {

@@ -718,16 +718,12 @@ impl CompactThetaSketch {
         let required_bytes = num_entries
             .checked_mul(size_of::<u64>())
             .ok_or_else(|| Error::deserial("Theta entry payload length overflows"))?;
-        let available_bytes = cursor.remaining().len();
-        if available_bytes < required_bytes {
-            return Err(Error::insufficient_data_of(
-                "Theta entries",
-                format_args!("expected {required_bytes} bytes, got {available_bytes}"),
-            ));
-        }
+        let payload = cursor
+            .read_slice(required_bytes)
+            .map_err(insufficient_data("Theta entries"))?;
         let mut entries = Vec::with_capacity(num_entries);
-        for _ in 0..num_entries {
-            let hash = cursor.read_u64_le().map_err(insufficient_data("entries"))?;
+        for chunk in payload.chunks_exact(size_of::<u64>()) {
+            let hash = u64::from_le_bytes(chunk.try_into().unwrap());
             if hash == 0 || hash >= theta {
                 return Err(Error::deserial("corrupted: invalid retained hash value"));
             }

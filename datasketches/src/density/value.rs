@@ -15,9 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
-use crate::error::Error;
 
 /// Marker trait identifying the coordinate types supported by
 /// [`DensitySketch`](crate::density::DensitySketch).
@@ -28,9 +26,7 @@ pub trait DensityValue: private::DensityValue {}
 mod private {
     use std::fmt;
 
-    use crate::codec::BytesReader;
     use crate::codec::BytesWriter;
-    use crate::error::Error;
 
     pub trait DensityValue: Copy + Send + Sync + fmt::Debug + 'static {
         const BYTE_LEN: usize;
@@ -38,12 +34,12 @@ mod private {
         fn is_finite_val(self) -> bool;
         fn to_f64(self) -> f64;
         fn write_le(self, buf: &mut BytesWriter);
-        fn read_le(cursor: &mut BytesReader<'_>) -> Result<Self, Error>;
+        fn from_le_slice(bytes: &[u8]) -> Self;
     }
 }
 
 macro_rules! impl_density_value {
-    ($ty:ty, $write_fn:ident, $read_fn:ident) => {
+    ($ty:ty, $write_fn:ident) => {
         impl private::DensityValue for $ty {
             const BYTE_LEN: usize = size_of::<Self>();
 
@@ -63,8 +59,8 @@ macro_rules! impl_density_value {
             }
 
             #[inline]
-            fn read_le(cursor: &mut BytesReader<'_>) -> Result<Self, Error> {
-                cursor.$read_fn()
+            fn from_le_slice(bytes: &[u8]) -> Self {
+                <$ty>::from_le_bytes(bytes.try_into().unwrap())
             }
         }
 
@@ -72,5 +68,5 @@ macro_rules! impl_density_value {
     };
 }
 
-impl_density_value!(f32, write_f32_le, read_f32_le);
-impl_density_value!(f64, write_f64_le, read_f64_le);
+impl_density_value!(f32, write_f32_le);
+impl_density_value!(f64, write_f64_le);

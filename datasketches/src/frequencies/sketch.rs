@@ -671,20 +671,14 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
         let weight_bytes = active_items
             .checked_mul(size_of::<u64>())
             .ok_or_else(|| Error::deserial("frequent item weight payload length overflows"))?;
-        let available_bytes = cursor.remaining().len();
-        if available_bytes < weight_bytes {
-            return Err(Error::insufficient_data_of(
-                "frequent item weights",
-                format_args!("expected {weight_bytes} bytes, got {available_bytes}"),
-            ));
-        }
+        let weight_payload = cursor
+            .read_slice(weight_bytes)
+            .map_err(insufficient_data("frequent item weights"))?;
 
         let mut values = Vec::with_capacity(active_items);
         let mut remaining_weight = stream_weight;
-        for i in 0..active_items {
-            let value = cursor.read_u64_le().map_err(|error| {
-                Error::insufficient_data_of("frequent item weight", error).with_context("index", i)
-            })?;
+        for chunk in weight_payload.chunks_exact(size_of::<u64>()) {
+            let value = u64::from_le_bytes(chunk.try_into().unwrap());
             if value == 0 {
                 return Err(Error::deserial("frequent item weight must be positive"));
             }

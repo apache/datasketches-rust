@@ -191,7 +191,7 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
             let base_count = (total_weight % base_capacity as u64) as usize;
             let occupied = total_weight / base_capacity as u64;
             let num_upper_levels = (u64::BITS - occupied.leading_zeros()) as usize;
-            let payload_bytes = input.remaining().len();
+            let payload_bytes = input.len();
             let base_slots = if compact {
                 let num_retained = base_count + occupied.count_ones() as usize * k;
                 let min_bytes = (num_retained + 2)
@@ -259,7 +259,9 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
                 }
                 if !compact {
                     let slots = if level == 0 { base_slots } else { k };
-                    input.advance((slots - size) * size_of::<f64>());
+                    input
+                        .read_slice((slots - size) * size_of::<f64>())
+                        .map_err(insufficient_data("Classic Quantiles padding"))?;
                 }
                 let ordered = level > 0 || flags & FLAG_ORDERED != 0;
                 if ordered && !items.is_sorted() {

@@ -804,7 +804,7 @@ impl<S> CompactTupleSketch<S> {
         let required_hash_bytes = num_entries
             .checked_mul(size_of::<u64>())
             .ok_or_else(|| Error::deserial("Tuple entry payload length overflows"))?;
-        let available_bytes = cursor.remaining().len();
+        let available_bytes = cursor.len();
         if available_bytes < required_hash_bytes {
             return Err(Error::insufficient_data_of(
                 "Tuple entry hashes",

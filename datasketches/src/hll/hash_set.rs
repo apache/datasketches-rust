@@ -99,23 +99,15 @@ impl HashSet {
         }
         let read_count = if compact { coupon_count } else { array_size };
         let required_bytes = read_count * size_of::<u32>();
-        let available_bytes = cursor.remaining().len();
-        if available_bytes < required_bytes {
-            return Err(Error::insufficient_data_of(
-                "HLL SET mode coupons",
-                format_args!("expected {required_bytes} bytes, got {available_bytes}"),
-            ));
-        }
+        let payload = cursor
+            .read_slice(required_bytes)
+            .map_err(insufficient_data("HLL SET mode coupons"))?;
 
         if compact {
             // Compact images omit empty slots, so probe positions must be rebuilt.
             let mut hash_set = HashSet::new(lg_arr);
-            for i in 0..coupon_count {
-                let coupon = cursor.read_u32_le().map_err(|error| {
-                    Error::insufficient_data_of("HLL SET mode coupon", error)
-                        .with_context("index", i)
-                })?;
-                hash_set.update(Coupon(coupon));
+            for chunk in payload.chunks_exact(size_of::<u32>()) {
+                hash_set.update(Coupon(u32::from_le_bytes(chunk.try_into().unwrap())));
             }
             if hash_set.container.len() != coupon_count {
                 return Err(Error::deserial("SET mode contains duplicate coupons"));
@@ -123,14 +115,10 @@ impl HashSet {
             Ok(hash_set)
         } else {
             // Updatable images contain the probe positions; preserve their table layout.
-            let mut coupons = vec![Coupon::EMPTY; array_size];
-            for (i, coupon) in coupons.iter_mut().enumerate() {
-                let raw = cursor.read_u32_le().map_err(|error| {
-                    Error::insufficient_data_of("HLL SET mode coupon", error)
-                        .with_context("index", i)
-                })?;
-                *coupon = Coupon(raw);
-            }
+            let coupons: Box<[Coupon]> = payload
+                .chunks_exact(size_of::<u32>())
+                .map(|chunk| Coupon(u32::from_le_bytes(chunk.try_into().unwrap())))
+                .collect();
             if coupons.iter().filter(|coupon| !coupon.is_empty()).count() != coupon_count {
                 return Err(Error::deserial(
                     "SET mode coupon count does not match occupied slots",
@@ -138,7 +126,7 @@ impl HashSet {
             }
 
             Ok(Self {
-                container: Container::from_coupons(coupons.into_boxed_slice(), coupon_count),
+                container: Container::from_coupons(coupons, coupon_count),
             })
         }
     }
