@@ -25,6 +25,7 @@ use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
+use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::error::Error;
 use crate::error::ErrorKind;
@@ -314,7 +315,7 @@ impl BloomFilter {
         size_of_val::<[u64]>(&self.bits.words)
     }
 
-    /// Serializes the filter in the DataSketches binary format.
+    /// Serializes this filter into bytes in the DataSketches binary format.
     ///
     /// The serialized data can be read by other DataSketches implementations.
     pub fn serialize(&self) -> Vec<u8> {
@@ -344,14 +345,18 @@ impl BloomFilter {
         bytes.into_bytes()
     }
 
-    /// Deserializes a filter from DataSketches binary bytes.
+    /// Deserializes a filter from bytes in the DataSketches binary format.
+    ///
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer.
     ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidData`](ErrorKind::InvalidData) if the header, bit count, or payload is
-    /// malformed, truncated, or exceeds supported limits.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the filter's invariants, or contains trailing bytes. The
+    /// header, bit count, and payload must stay within supported limits.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         let mut cursor = SketchSlice::new(bytes);
         let sketch = Self::deserialize_inner(&mut cursor, true)?;
@@ -359,16 +364,15 @@ impl BloomFilter {
         Ok(sketch)
     }
 
-    /// Deserializes one filter from `input`, advancing past it on success.
+    /// Deserializes one self-delimiting filter frame from the front of `bytes`, returning the
+    /// decoded filter and the remaining unread bytes.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let mut cursor = *input;
-        let sketch = Self::deserialize_inner(&mut cursor, false)?;
-        *input = cursor;
-        Ok(sketch)
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the filter's invariants.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        decode_frame(bytes, |cursor| Self::deserialize_inner(cursor, false))
     }
 
     fn deserialize_inner(cursor: &mut SketchSlice<'_>, require_eof: bool) -> Result<Self, Error> {

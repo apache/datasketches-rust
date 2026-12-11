@@ -28,7 +28,7 @@ use datasketches::quantiles::QuantilesFloat;
 use datasketches::quantiles::QuantilesSketch;
 use datasketches::quantiles::QuantilesValue;
 
-use crate::assert_deserialize_from_frames;
+use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
 #[derive(Debug, Clone)]
@@ -347,14 +347,14 @@ fn rejects_noncompact_doubles_with_weight_above_i64_max() {
 }
 
 #[test]
-fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
     let empty = QuantilesSketch::<QuantilesFloat<f64>>::default().serialize();
     let populated = java_doubles_image(0, 2, 1, &[1.0, 1.0, 1.0, 0.0, 0.0, 0.0]);
-    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+    let (decoded_first, decoded_second) = assert_deserialize_frames(
         &empty,
         &populated,
-        QuantilesSketch::<QuantilesFloat<f64>>::deserialize_from,
-        QuantilesSketch::<QuantilesFloat<f64>>::deserialize_from,
+        QuantilesSketch::<QuantilesFloat<f64>>::deserialize_frame,
+        QuantilesSketch::<QuantilesFloat<f64>>::deserialize_frame,
     );
     assert!(decoded_first.is_empty());
     assert_eq!(decoded_second.total_weight(), 1);

@@ -18,8 +18,8 @@
 use std::fs;
 use std::path::PathBuf;
 
-use datasketches::codec::SketchSlice;
 use datasketches::tdigest::TDigest;
+use datasketches::tdigest::TDigestDeserializer;
 use datasketches::tdigest::TDigestMut;
 use googletest::assert_that;
 use googletest::prelude::all;
@@ -29,7 +29,7 @@ use googletest::prelude::is_finite;
 use googletest::prelude::le;
 use googletest::prelude::near;
 
-use crate::assert_deserialize_from_frames;
+use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
 fn patterned_digest(k: u16, len: usize, salt: usize) -> TDigestMut {
@@ -44,7 +44,7 @@ fn patterned_digest(k: u16, len: usize, salt: usize) -> TDigestMut {
 fn test_sketch_file(path: PathBuf, n: u64, with_buffer: bool, is_f32: bool) {
     let bytes = fs::read(&path).unwrap();
     let td = if is_f32 {
-        TDigestMut::deserialize_f32(&bytes)
+        TDigestMut::deserialize_with(&bytes, TDigestDeserializer::f32())
     } else {
         TDigestMut::deserialize(&bytes)
     }
@@ -374,7 +374,7 @@ fn test_deserialize_single_sample_requires_equal_extrema() {
                     }
                 }
                 let result = if is_f32 {
-                    TDigestMut::deserialize_f32(&bytes)
+                    TDigestMut::deserialize_with(&bytes, TDigestDeserializer::f32())
                 } else {
                     TDigestMut::deserialize(&bytes)
                 };
@@ -526,7 +526,7 @@ fn trailing_bytes_and_oversized_reference_counts_are_rejected() {
 }
 
 #[test]
-fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
     use datasketches::error::ErrorKind;
 
     let reference = fs::read(serialization_test_data(
@@ -541,22 +541,31 @@ fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
     .unwrap();
     let bytes = [single.as_slice(), reference.as_slice()].concat();
     assert_eq!(
-        TDigest::deserialize_f32(&bytes).unwrap_err().kind(),
+        TDigest::deserialize_with(&bytes, TDigestDeserializer::f32())
+            .unwrap_err()
+            .kind(),
         ErrorKind::InvalidData
     );
 
-    type Decoder = fn(&mut SketchSlice<'_>) -> Result<TDigest, datasketches::error::Error>;
+    type Decoder = fn(&[u8]) -> Result<(TDigest, &[u8]), datasketches::error::Error>;
     let decoders: [(Decoder, Decoder); 2] = [
-        (TDigest::deserialize_from, TDigest::deserialize_f32_from),
+        (TDigest::deserialize_frame, |input| {
+            TDigest::deserialize_frame_with(input, TDigestDeserializer::f32())
+        }),
         (
-            |input| TDigestMut::deserialize_from(input).map(TDigestMut::freeze),
-            |input| TDigestMut::deserialize_f32_from(input).map(TDigestMut::freeze),
+            |input| {
+                TDigestMut::deserialize_frame(input).map(|(digest, rest)| (digest.freeze(), rest))
+            },
+            |input| {
+                TDigestMut::deserialize_frame_with(input, TDigestDeserializer::f32())
+                    .map(|(digest, rest)| (digest.freeze(), rest))
+            },
         ),
     ];
     for (decode, decode_f32) in decoders {
-        let (short, long) = assert_deserialize_from_frames(&single, &reference, decode_f32, decode);
+        let (short, long) = assert_deserialize_frames(&single, &reference, decode_f32, decode);
         assert_eq!(short.total_weight(), 10);
         assert_eq!(long.total_weight(), 10_000);
-        assert_deserialize_from_frames(&reference, &single, decode, decode_f32);
+        assert_deserialize_frames(&reference, &single, decode, decode_f32);
     }
 }

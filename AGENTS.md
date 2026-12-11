@@ -91,10 +91,19 @@ cargo run --release --package datagen -- --output-dir target/snapshots --sketch 
 
 - Describe types with noun phrases and API behavior with third-person present-tense verbs such as `Creates`, `Updates`, and `Returns`.
 - End summary sentences with punctuation, and format Rust identifiers, literals, and numeric ranges as inline code.
-- Put contract and compatibility sections before examples. When applicable, order sections as `# Errors`, `# Panics`, `# Cross-language compatibility`, and `# Examples`, including only sections that apply.
+- Put contract and compatibility sections before examples. When applicable, order sections as `# Deserializers`, `# Errors`, `# Panics`, `# Cross-language compatibility`, and `# Examples`, including only sections that apply.
 - Document return values and error conditions on the relevant methods rather than repeating them in crate or module overviews.
 - Describe this crate's own capabilities and contracts in language-neutral terms first. Name another implementation (`DataSketches Java`, `DataSketches C++`, `DataSketches Go`, or `DataSketches Python`) only when documenting interoperability requirements, format variants, or behavior differences; retain repository references such as `datasketches-java` in internal code comments.
 - Keep imports visible in doctests. A trailing hidden `Ok(...)` may be used to support `?`.
+
+#### Deserialization
+
+Document built-in [`codec::Deserializer`] and [`codec::FrameDeserializer`] support consistently on every sketch's `deserialize_with` and `deserialize_frame_with` methods:
+
+- Add a dedicated `# Deserializers` section using a bulleted list with one entry per built-in deserializer type supported by that method.
+- For each bullet, name the exact deserializer type (with an intra-doc link) and state its framing contract (strict whole-slice decoding that rejects trailing bytes for `deserialize_with`, or single-frame decoding returning `(Self, remaining)` for `deserialize_frame_with`) and any format or configuration contract (custom hash seed, scalar precision, reference compatibility format and target store, or caller-supplied kernel).
+- When frame decoding (`deserialize_frame` / `deserialize_frame_with`) is intentionally unsupported for a sketch or compatibility format (such as `DensitySketch` or `DdSketch` compatibility mode), state that omission and its reason explicitly in the relevant doc comment.
+- Keep `deserialize` focused on the default strict whole-slice contract and point callers to `deserialize_frame` for multi-frame slicing and to `deserialize_with` / `deserialize_frame_with` for custom options or alternate formats.
 
 #### Cross-language compatibility
 
@@ -114,7 +123,7 @@ Use consistent patterns for the three kinds of cross-language guidance:
 
 - Update `CHANGELOG.md` in the same pull request for significant user-visible changes. Compare the final behavior with the latest release tag rather than recording the sequence of commits that produced it.
 - Include public API migrations, new capabilities, correctness or compatibility changes, and meaningful performance improvements. Exclude tests, internal refactors, documentation, CI, tooling, and dependency maintenance unless they change supported or observable behavior.
-- Keep the permanent `## Unreleased` section at the top. Group entries under user-facing categories consistent with earlier releases, and add only categories that contain entries.
+- Keep the permanent `## Unreleased` section at the top. Group entries under `### Breaking changes`, `### Notable changes`, `### New features`, `### Improvements`, `### Performance improvements`, and `### Bug fixes` in that order, adding only categories that contain entries.
 - Write one bullet for each coherent behavior. Combine related commits, describe the observable impact, and give the required migration for breaking changes. Do not include pull request numbers, issue numbers, discarded intermediate APIs, or implementation history.
 - Write from the user's perspective: name the affected public API or workload and its observable result. Omit implementation mechanics unless users need them to migrate, understand compatibility, or assess risk.
 - Scope performance claims to the workload supported by evidence. Distinguish broad improvements from scenario-specific benchmark results, and do not generalize a microbenchmark into a library-wide claim.

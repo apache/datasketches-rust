@@ -29,7 +29,8 @@
 //!
 //! The binary serialization format supports cross-language interchange when both sides use the
 //! same coordinate type and an equivalent [`Kernel`]; kernel configuration is not stored in the
-//! serialized image.
+//! serialized image. Supply that kernel to [`DensitySketch::deserialize_with`] using
+//! [`DensityDeserializer::with_kernel`].
 //!
 //! Earlier DataSketches C++ and DataSketches Python releases wrote Density snapshots using a
 //! conflicting format; Rust rejects those snapshots.
@@ -37,13 +38,18 @@
 //! # Examples
 //!
 //! ```
+//! use datasketches::density::DensityDeserializer;
 //! use datasketches::density::DensitySketch;
+//! use datasketches::density::GaussianKernel;
 //!
 //! let mut sketch = DensitySketch::<f64>::new(100, 2)?;
 //! sketch.update(&[0.0, 0.0])?;
 //! sketch.update(&[1.0, 1.0])?;
 //!
-//! let Some(density) = sketch.estimate(&[0.0, 0.0])? else {
+//! let bytes = sketch.serialize();
+//! let decoder = DensityDeserializer::with_kernel(GaussianKernel);
+//! let restored = DensitySketch::<f64>::deserialize_with(&bytes, decoder)?;
+//! let Some(density) = restored.estimate(&[0.0, 0.0])? else {
 //!     return Ok(());
 //! };
 //! assert!(density > 0.5 && density <= 1.0);
@@ -59,6 +65,7 @@ mod value;
 pub use self::iter::DensitySketchIter;
 pub use self::kernel::GaussianKernel;
 pub use self::kernel::Kernel;
+pub use self::sketch::DensityDeserializer;
 pub use self::sketch::DensitySketch;
 pub use self::value::DensityValue;
 

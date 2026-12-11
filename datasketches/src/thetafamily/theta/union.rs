@@ -82,8 +82,8 @@ impl ThetaUnion {
     /// to uncompressed canonical encoding for empty sketches, zero-entry estimation sketches, and
     /// exact singletons.
     ///
-    /// The serialized data can be read by other DataSketches implementations via
-    /// [`CompactThetaSketch::deserialize`] or [`CompactThetaSketch::deserialize_with_seed`].
+    /// The serialized data can be read by other DataSketches implementations.
+    /// Use [`CompactThetaSketch::deserialize_frame`] to read concatenated sketches.
     ///
     /// # Examples
     ///
@@ -101,7 +101,9 @@ impl ThetaUnion {
     /// union.update(&sketch).unwrap();
     ///
     /// let bytes = union.serialize_compressed();
-    /// let restored = CompactThetaSketch::deserialize(&bytes).unwrap();
+    /// let stream = [bytes.as_slice(), bytes.as_slice()].concat();
+    /// let (restored, remaining) = CompactThetaSketch::deserialize_frame(&stream).unwrap();
+    /// assert_eq!(remaining, bytes.as_slice());
     /// assert_eq!(restored.num_retained(), 100);
     /// ```
     pub fn serialize_compressed(&self) -> Vec<u8> {

@@ -19,6 +19,7 @@ use std::fmt;
 
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
+use crate::codec::deserializer::decode_frame;
 use crate::error::Error;
 use crate::uddsketch::DEFAULT_ALPHA;
 use crate::uddsketch::DEFAULT_MAX_BUCKETS;
@@ -402,10 +403,10 @@ impl UddSketch {
         ))
     }
 
-    /// Serializes this sketch into the DataSketches UDDSketch binary format.
+    /// Serializes this sketch into bytes in the DataSketches UDDSketch binary format.
     ///
-    /// See the [module documentation](crate::uddsketch#serialization) for format
-    /// compatibility notes.
+    /// This format is experimental. See the [module documentation](crate::uddsketch#serialization)
+    /// for format compatibility notes.
     ///
     /// # Examples
     ///
@@ -425,30 +426,34 @@ impl UddSketch {
 
     /// Deserializes a sketch from the DataSketches UDDSketch binary format.
     ///
-    /// See the [module documentation](crate::uddsketch#serialization) for format
-    /// compatibility notes.
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer.
+    ///
+    /// This format is experimental. See the [module documentation](crate::uddsketch#serialization)
+    /// for format compatibility notes.
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated, has
-    /// an unsupported header, or violates bucket ordering, count, budget, or extrema invariants.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. The
+    /// header must be supported and buckets must satisfy ordering, count, budget, and extrema
+    /// invariants.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_from(&mut cursor)?;
+        let sketch = deserialize_sketch(&mut cursor)?;
         ensure_consumed(&cursor, "UDDSketch")?;
         Ok(sketch)
     }
 
-    /// Deserializes one sketch from `input`, advancing past it on success.
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the
+    /// decoded sketch and the remaining unread bytes.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let mut cursor = *input;
-        let sketch = deserialize_sketch(&mut cursor)?;
-        *input = cursor;
-        Ok(sketch)
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the sketch's invariants.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        decode_frame(bytes, deserialize_sketch)
     }
 
     #[allow(clippy::too_many_arguments)]

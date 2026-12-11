@@ -19,11 +19,12 @@ use std::fs;
 
 use datasketches::ddsketch::DdSketch;
 use datasketches::ddsketch::DdSketchBuilder;
+use datasketches::ddsketch::DdSketchDeserializer;
 use datasketches::ddsketch::MappingKind;
 use datasketches::ddsketch::StoreKind;
 use datasketches::error::ErrorKind;
 
-use crate::assert_deserialize_from_frames;
+use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
 const N_STD: [u64; 8] = [0, 1, 10, 100, 1_000, 10_000, 100_000, 1_000_000];
@@ -148,11 +149,15 @@ fn native_round_trips_across_mappings_stores_collapse_states_and_large_weights()
                     sketch.quantiles(&[0.0, 0.25, 0.5, 0.75, 1.0]).unwrap()
                 );
 
-                // Native images are rejected by `deserialize_compat` without heuristic fallback.
+                // Native images are rejected by `DdSketchDeserializer::compat` without heuristic
+                // fallback.
                 assert_eq!(
-                    DdSketch::<u64>::deserialize_compat(&bytes, StoreKind::default())
-                        .unwrap_err()
-                        .kind(),
+                    DdSketch::<u64>::deserialize_with(
+                        &bytes,
+                        DdSketchDeserializer::compat(StoreKind::default())
+                    )
+                    .unwrap_err()
+                    .kind(),
                     ErrorKind::InvalidData
                 );
             }
@@ -534,7 +539,11 @@ fn compat_round_trips_across_mappings_stores_and_weight_boundaries() {
                 );
 
                 for dst_store in stores {
-                    let decoded = DdSketch::deserialize_compat(&compat_bytes, dst_store).unwrap();
+                    let decoded = DdSketch::deserialize_with(
+                        &compat_bytes,
+                        DdSketchDeserializer::compat(dst_store),
+                    )
+                    .unwrap();
                     assert_eq!(decoded.mapping_kind(), mapping);
                     assert_eq!(decoded.store_kind(), dst_store);
                     assert_eq!(decoded.total_weight(), sketch.total_weight());
@@ -624,7 +633,11 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
     wire.push(0x02); // count[0] = 1
     wire.push(0x03); // count[1] = 2
 
-    let decoded = DdSketch::<u64>::deserialize_compat(&wire, StoreKind::default()).unwrap();
+    let decoded = DdSketch::<u64>::deserialize_with(
+        &wire,
+        DdSketchDeserializer::compat(StoreKind::default()),
+    )
+    .unwrap();
     assert_eq!(decoded.mapping_kind(), MappingKind::Logarithmic);
     assert_eq!(decoded.store_kind(), StoreKind::default());
     assert_eq!(decoded.total_weight(), 9);
@@ -636,16 +649,18 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
     assert_eq!(decoded.quantile(0.0).unwrap(), Some(-1.5));
     assert_eq!(decoded.quantile(1.0).unwrap(), Some(20.0));
 
-    let reencoded = DdSketch::<u64>::deserialize_compat(
+    let reencoded = DdSketch::<u64>::deserialize_with(
         &decoded.serialize_compat().unwrap(),
-        StoreKind::default(),
+        DdSketchDeserializer::compat(StoreKind::default()),
     )
     .unwrap();
     assert_eq!(reencoded.min_value(), Some(-1.5));
     assert_eq!(reencoded.max_value(), Some(20.0));
     assert_eq!(reencoded.sum(), Some(12.5));
 
-    let decoded_sparse = DdSketch::<u64>::deserialize_compat(&wire, StoreKind::Sparse).unwrap();
+    let decoded_sparse =
+        DdSketch::<u64>::deserialize_with(&wire, DdSketchDeserializer::compat(StoreKind::Sparse))
+            .unwrap();
     assert_eq!(decoded_sparse.store_kind(), StoreKind::Sparse);
     assert_eq!(
         decoded_sparse.iter().collect::<Vec<_>>(),
@@ -662,8 +677,11 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
     go_linear_wire.extend_from_slice(&go_linear_gamma.to_le_bytes());
     go_linear_wire.extend_from_slice(&go_linear_offset.to_le_bytes());
     go_linear_wire.extend_from_slice(&[0x09, 0x01, 0x64]); // 1 pos bin at index 50
-    let go_linear =
-        DdSketch::<u64>::deserialize_compat(&go_linear_wire, StoreKind::default()).unwrap();
+    let go_linear = DdSketch::<u64>::deserialize_with(
+        &go_linear_wire,
+        DdSketchDeserializer::compat(StoreKind::default()),
+    )
+    .unwrap();
     assert_eq!(go_linear.min_value(), None);
     assert_eq!(go_linear.max_value(), None);
     assert_eq!(go_linear.sum(), None);
@@ -684,27 +702,36 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
     let mut count_mismatch = wire.clone();
     count_mismatch[1..3].copy_from_slice(&[0x82, 0x40]); // FlagCount = 8 != total_weight 9
     assert_eq!(
-        DdSketch::<u64>::deserialize_compat(&count_mismatch, StoreKind::default())
-            .unwrap_err()
-            .kind(),
+        DdSketch::<u64>::deserialize_with(
+            &count_mismatch,
+            DdSketchDeserializer::compat(StoreKind::default())
+        )
+        .unwrap_err()
+        .kind(),
         ErrorKind::InvalidData
     );
 
     let mut inverted_bounds = wire.clone();
     inverted_bounds[13..21].copy_from_slice(&50.0_f64.to_le_bytes()); // min = 50 > max = 20
     assert_eq!(
-        DdSketch::<u64>::deserialize_compat(&inverted_bounds, StoreKind::default())
-            .unwrap_err()
-            .kind(),
+        DdSketch::<u64>::deserialize_with(
+            &inverted_bounds,
+            DdSketchDeserializer::compat(StoreKind::default())
+        )
+        .unwrap_err()
+        .kind(),
         ErrorKind::InvalidData
     );
 
     let mut nan_min = wire.clone();
     nan_min[13..21].copy_from_slice(&f64::NAN.to_le_bytes());
     assert_eq!(
-        DdSketch::<u64>::deserialize_compat(&nan_min, StoreKind::default())
-            .unwrap_err()
-            .kind(),
+        DdSketch::<u64>::deserialize_with(
+            &nan_min,
+            DdSketchDeserializer::compat(StoreKind::default())
+        )
+        .unwrap_err()
+        .kind(),
         ErrorKind::InvalidData
     );
 
@@ -725,9 +752,12 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
         compat[12..20].copy_from_slice(&max.to_le_bytes());
         compat[21..29].copy_from_slice(&sum.to_le_bytes());
         assert_eq!(
-            DdSketch::<u64>::deserialize_compat(&compat, StoreKind::default())
-                .unwrap_err()
-                .kind(),
+            DdSketch::<u64>::deserialize_with(
+                &compat,
+                DdSketchDeserializer::compat(StoreKind::default())
+            )
+            .unwrap_err()
+            .kind(),
             ErrorKind::InvalidData
         );
     }
@@ -735,7 +765,11 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
     // Non-finite sums (such as `NaN` from reference Kahan overflow) round-trip across both codecs.
     let mut nan_sum = pos_only.serialize_compat().unwrap();
     nan_sum[21..29].copy_from_slice(&f64::NAN.to_le_bytes());
-    let nan_sk = DdSketch::<u64>::deserialize_compat(&nan_sum, StoreKind::default()).unwrap();
+    let nan_sk = DdSketch::<u64>::deserialize_with(
+        &nan_sum,
+        DdSketchDeserializer::compat(StoreKind::default()),
+    )
+    .unwrap();
     let nan_rt = DdSketch::<u64>::deserialize(&nan_sk.serialize()).unwrap();
     assert!(nan_rt.sum().unwrap().is_nan());
 
@@ -747,8 +781,11 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
         java_zero_wire.push(flag);
         java_zero_wire.extend_from_slice(&0.5_f64.to_le_bytes());
     }
-    let java_zero =
-        DdSketch::<u64>::deserialize_compat(&java_zero_wire, StoreKind::default()).unwrap();
+    let java_zero = DdSketch::<u64>::deserialize_with(
+        &java_zero_wire,
+        DdSketchDeserializer::compat(StoreKind::default()),
+    )
+    .unwrap();
     assert_eq!(java_zero.quantile(0.5).unwrap(), Some(0.5));
     let java_rt = DdSketch::<u64>::deserialize(&java_zero.serialize()).unwrap();
     assert_eq!((java_rt.zero_weight(), java_rt.min_value()), (1, Some(0.5)));
@@ -758,8 +795,11 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
         w.extend_from_slice(&[0x09, 0x01, 0x64]); // 1 pos bin at index 50
         w
     };
-    let go_cubic =
-        DdSketch::<u64>::deserialize_compat(&go_cubic_wire, StoreKind::default()).unwrap();
+    let go_cubic = DdSketch::<u64>::deserialize_with(
+        &go_cubic_wire,
+        DdSketchDeserializer::compat(StoreKind::default()),
+    )
+    .unwrap();
     let mut rust_cubic = DdSketchBuilder::new(0.01)
         .mapping(MappingKind::Cubic)
         .build::<u64>()
@@ -770,8 +810,11 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
 
     // Merging a compatible peer whose `zero_threshold` is 1 ULP larger after recording
     // `src.zero_threshold()` preserves `zero_weight` and `min_value` across both codecs.
-    let mut go_cubic_zero =
-        DdSketch::<u64>::deserialize_compat(&go_cubic_wire[..17], StoreKind::default()).unwrap();
+    let mut go_cubic_zero = DdSketch::<u64>::deserialize_with(
+        &go_cubic_wire[..17],
+        DdSketchDeserializer::compat(StoreKind::default()),
+    )
+    .unwrap();
     let mut rust_cubic_dst = DdSketch::<u64>::new(0.01).unwrap();
     let src_zt = go_cubic_zero.zero_threshold();
     assert!(src_zt > rust_cubic_dst.zero_threshold());
@@ -780,7 +823,11 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
     let merged_compat = rust_cubic_dst.serialize_compat().unwrap();
     for rt in [
         DdSketch::<u64>::deserialize(&rust_cubic_dst.serialize()).unwrap(),
-        DdSketch::<u64>::deserialize_compat(&merged_compat, StoreKind::default()).unwrap(),
+        DdSketch::<u64>::deserialize_with(
+            &merged_compat,
+            DdSketchDeserializer::compat(StoreKind::default()),
+        )
+        .unwrap(),
     ] {
         assert_eq!((rt.zero_weight(), rt.min_value()), (1, Some(src_zt)));
     }
@@ -791,8 +838,11 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
     // must succeed even with `f64::MAX` populated.
     let go_tight_gamma = ((1.0 + 1e-6_f64) / (1.0 - 1e-6_f64)).powf(std::f64::consts::LN_2);
     let go_tight_header = compat_mapping_header(0x06, go_tight_gamma, 1.0 / go_tight_gamma.log2());
-    let mut go_tight =
-        DdSketch::<u64>::deserialize_compat(&go_tight_header, StoreKind::Sparse).unwrap();
+    let mut go_tight = DdSketch::<u64>::deserialize_with(
+        &go_tight_header,
+        DdSketchDeserializer::compat(StoreKind::Sparse),
+    )
+    .unwrap();
     go_tight.update(1.0);
     go_tight.update(f64::MAX);
 
@@ -816,7 +866,11 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
         ]
         .concat(),
     ] {
-        let joined = DdSketch::<u64>::deserialize_compat(&concat, StoreKind::Sparse).unwrap();
+        let joined = DdSketch::<u64>::deserialize_with(
+            &concat,
+            DdSketchDeserializer::compat(StoreKind::Sparse),
+        )
+        .unwrap();
         assert_eq!(joined.total_weight(), 2);
     }
 
@@ -833,17 +887,27 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
     let mut go_extreme_wire = compat_mapping_header(0x0e, 1.000_001_998_444_339_6, 0.0);
     go_extreme_wire.extend_from_slice(&[0x09, 0x01]);
     encode_test_varint(&mut go_extreme_wire, -354_474_284);
-    let go_extreme =
-        DdSketch::<u64>::deserialize_compat(&go_extreme_wire, StoreKind::Sparse).unwrap();
+    let go_extreme = DdSketch::<u64>::deserialize_with(
+        &go_extreme_wire,
+        DdSketchDeserializer::compat(StoreKind::Sparse),
+    )
+    .unwrap();
     let go_extreme_rt = DdSketch::<u64>::deserialize(&go_extreme.serialize()).unwrap();
     assert_eq!(go_extreme_rt.total_weight(), 1);
 
     // Coarse `gamma = 19.0` with `offset = 5e-11` exceeds the `1e-10` scaled drift bound.
     let coarse_a_hdr = compat_mapping_header(0x02, 19.0, 0.0);
     let coarse_b_hdr = compat_mapping_header(0x02, 19.0, 5e-11);
-    let mut coarse_a =
-        DdSketch::<u64>::deserialize_compat(&coarse_a_hdr, StoreKind::Sparse).unwrap();
-    let coarse_b = DdSketch::<u64>::deserialize_compat(&coarse_b_hdr, StoreKind::Sparse).unwrap();
+    let mut coarse_a = DdSketch::<u64>::deserialize_with(
+        &coarse_a_hdr,
+        DdSketchDeserializer::compat(StoreKind::Sparse),
+    )
+    .unwrap();
+    let coarse_b = DdSketch::<u64>::deserialize_with(
+        &coarse_b_hdr,
+        DdSketchDeserializer::compat(StoreKind::Sparse),
+    )
+    .unwrap();
     assert_eq!(
         coarse_a.merge(&coarse_b).unwrap_err().kind(),
         ErrorKind::InvalidArgument
@@ -852,7 +916,11 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
     // Headers whose `f64::MAX` raw coordinate (`2_147_483_647.5`) floors to `i32::MAX` are valid.
     for flag in [0x02_u8, 0x06, 0x0e] {
         let hdr = compat_mapping_header(flag, 2.0, 2_147_482_623.5);
-        let mut s = DdSketch::<u64>::deserialize_compat(&hdr, StoreKind::Sparse).unwrap();
+        let mut s = DdSketch::<u64>::deserialize_with(
+            &hdr,
+            DdSketchDeserializer::compat(StoreKind::Sparse),
+        )
+        .unwrap();
         s.update(f64::MAX);
         let rt = DdSketch::<u64>::deserialize(&s.serialize()).unwrap();
         assert_eq!(rt.total_weight(), 1);
@@ -860,9 +928,12 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
 
     // Missing index mapping (only ZeroCount = 1).
     assert_eq!(
-        DdSketch::<u64>::deserialize_compat(&[0x04, 0x02], StoreKind::default())
-            .unwrap_err()
-            .kind(),
+        DdSketch::<u64>::deserialize_with(
+            &[0x04, 0x02],
+            DdSketchDeserializer::compat(StoreKind::default())
+        )
+        .unwrap_err()
+        .kind(),
         ErrorKind::InvalidData
     );
 
@@ -871,9 +942,12 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
     quadratic.extend_from_slice(&gamma.to_le_bytes());
     quadratic.extend_from_slice(&0.0_f64.to_le_bytes());
     assert_eq!(
-        DdSketch::<u64>::deserialize_compat(&quadratic, StoreKind::default())
-            .unwrap_err()
-            .kind(),
+        DdSketch::<u64>::deserialize_with(
+            &quadratic,
+            DdSketchDeserializer::compat(StoreKind::default())
+        )
+        .unwrap_err()
+        .kind(),
         ErrorKind::InvalidData
     );
 
@@ -886,18 +960,24 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
     conflicting.extend_from_slice(&((1.0 + 0.05_f64) / (1.0 - 0.05_f64)).to_le_bytes());
     conflicting.extend_from_slice(&0.0_f64.to_le_bytes());
     assert_eq!(
-        DdSketch::<u64>::deserialize_compat(&conflicting, StoreKind::default())
-            .unwrap_err()
-            .kind(),
+        DdSketch::<u64>::deserialize_with(
+            &conflicting,
+            DdSketchDeserializer::compat(StoreKind::default())
+        )
+        .unwrap_err()
+        .kind(),
         ErrorKind::InvalidData
     );
 
     // Strict prefixes of an empty 17-byte compat image fail with InvalidData.
     for end in 0..base_ref.len() {
         assert_eq!(
-            DdSketch::<u64>::deserialize_compat(&base_ref[..end], StoreKind::default())
-                .unwrap_err()
-                .kind(),
+            DdSketch::<u64>::deserialize_with(
+                &base_ref[..end],
+                DdSketchDeserializer::compat(StoreKind::default())
+            )
+            .unwrap_err()
+            .kind(),
             ErrorKind::InvalidData
         );
     }
@@ -908,9 +988,12 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
         img.extend_from_slice(&bad_gamma.to_le_bytes());
         img.extend_from_slice(&0.0_f64.to_le_bytes());
         assert_eq!(
-            DdSketch::<u64>::deserialize_compat(&img, StoreKind::default())
-                .unwrap_err()
-                .kind(),
+            DdSketch::<u64>::deserialize_with(
+                &img,
+                DdSketchDeserializer::compat(StoreKind::default())
+            )
+            .unwrap_err()
+            .kind(),
             ErrorKind::InvalidData,
             "bad_gamma={bad_gamma}"
         );
@@ -925,9 +1008,12 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
         img.push(0x04);
         img.extend_from_slice(bad_varfloat);
         assert_eq!(
-            DdSketch::<u64>::deserialize_compat(&img, StoreKind::default())
-                .unwrap_err()
-                .kind(),
+            DdSketch::<u64>::deserialize_with(
+                &img,
+                DdSketchDeserializer::compat(StoreKind::default())
+            )
+            .unwrap_err()
+            .kind(),
             ErrorKind::InvalidData
         );
     }
@@ -936,9 +1022,12 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
     let mut i32_overflow = base_ref.clone();
     i32_overflow.extend_from_slice(&[0x09, 0x01, 0x80, 0x80, 0x80, 0x80, 0x10]);
     assert_eq!(
-        DdSketch::<u64>::deserialize_compat(&i32_overflow, StoreKind::default())
-            .unwrap_err()
-            .kind(),
+        DdSketch::<u64>::deserialize_with(
+            &i32_overflow,
+            DdSketchDeserializer::compat(StoreKind::default())
+        )
+        .unwrap_err()
+        .kind(),
         ErrorKind::InvalidData
     );
 
@@ -949,9 +1038,12 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
         out_of_domain_ref.extend_from_slice(&[0x09, 0x01]);
         encode_test_varint(&mut out_of_domain_ref, bad_idx);
         assert_eq!(
-            DdSketch::<u64>::deserialize_compat(&out_of_domain_ref, StoreKind::Sparse)
-                .unwrap_err()
-                .kind(),
+            DdSketch::<u64>::deserialize_with(
+                &out_of_domain_ref,
+                DdSketchDeserializer::compat(StoreKind::Sparse)
+            )
+            .unwrap_err()
+            .kind(),
             ErrorKind::InvalidData
         );
     }
@@ -963,9 +1055,12 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
     dup_contig_overflow.extend_from_slice(&[0x0d, 0x01, 0x0a, 0x02, 0x7e]);
     for store in [StoreKind::default(), StoreKind::Sparse] {
         assert_eq!(
-            DdSketch::<u64>::deserialize_compat(&dup_contig_overflow, store)
-                .unwrap_err()
-                .kind(),
+            DdSketch::<u64>::deserialize_with(
+                &dup_contig_overflow,
+                DdSketchDeserializer::compat(store)
+            )
+            .unwrap_err()
+            .kind(),
             ErrorKind::InvalidData
         );
     }
@@ -989,12 +1084,17 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
 
     for (img, expected_weight) in [(&wide_ref, 2_u64), (&combined_wide_ref, 4_u64)] {
         assert_eq!(
-            DdSketch::<u64>::deserialize_compat(img, StoreKind::UnboundedDense)
-                .unwrap_err()
-                .kind(),
+            DdSketch::<u64>::deserialize_with(
+                img,
+                DdSketchDeserializer::compat(StoreKind::UnboundedDense)
+            )
+            .unwrap_err()
+            .kind(),
             ErrorKind::InvalidData
         );
-        let sparse = DdSketch::<u64>::deserialize_compat(img, StoreKind::Sparse).unwrap();
+        let sparse =
+            DdSketch::<u64>::deserialize_with(img, DdSketchDeserializer::compat(StoreKind::Sparse))
+                .unwrap();
         assert_eq!(sparse.total_weight(), expected_weight);
         assert_eq!(sparse.num_retained(), expected_weight as usize);
         if expected_weight == 2 {
@@ -1003,11 +1103,12 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
         }
     }
 
-    // Invalid StoreKind passed to deserialize_compat returns InvalidArgument even on empty bytes.
+    // Invalid StoreKind passed to DdSketchDeserializer::compat returns InvalidArgument even on
+    // empty bytes.
     assert_eq!(
-        DdSketch::<u64>::deserialize_compat(
+        DdSketch::<u64>::deserialize_with(
             &[],
-            StoreKind::CollapsingLowestDense { max_num_bins: 0 }
+            DdSketchDeserializer::compat(StoreKind::CollapsingLowestDense { max_num_bins: 0 })
         )
         .unwrap_err()
         .kind(),
@@ -1025,7 +1126,7 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
     for img in [&bins_without_mapping, &bins_before_incompatible_mapping] {
         for store in [StoreKind::UnboundedDense, StoreKind::Sparse] {
             assert_eq!(
-                DdSketch::<u64>::deserialize_compat(img, store)
+                DdSketch::<u64>::deserialize_with(img, DdSketchDeserializer::compat(store))
                     .unwrap_err()
                     .kind(),
                 ErrorKind::InvalidData
@@ -1062,8 +1163,11 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
             expected.update_with_weight(v, (i as u64 % 5) + 1);
         }
 
-        let mut decoded_narrow =
-            DdSketch::deserialize_compat(&wide_compat_bytes, narrow_store).unwrap();
+        let mut decoded_narrow = DdSketch::deserialize_with(
+            &wide_compat_bytes,
+            DdSketchDeserializer::compat(narrow_store),
+        )
+        .unwrap();
         assert_eq!(
             decoded_narrow.iter().collect::<Vec<_>>(),
             expected.iter().collect::<Vec<_>>()
@@ -1159,22 +1263,27 @@ fn fractional_native_and_compat_round_trips_and_validation() {
                 assert_eq!(decoded_bins, expected_bins);
 
                 // Native `f64` images are rejected by `DdSketch::<u64>::deserialize` and
-                // `deserialize_compat`.
+                // `DdSketchDeserializer::compat`.
                 assert_eq!(
                     DdSketch::<u64>::deserialize(&bytes).unwrap_err().kind(),
                     ErrorKind::InvalidData
                 );
                 assert_eq!(
-                    DdSketch::<f64>::deserialize_compat(&bytes, StoreKind::default())
-                        .unwrap_err()
-                        .kind(),
+                    DdSketch::<f64>::deserialize_with(
+                        &bytes,
+                        DdSketchDeserializer::compat(StoreKind::default())
+                    )
+                    .unwrap_err()
+                    .kind(),
                     ErrorKind::InvalidData
                 );
             }
 
             // Compat round-trip preserves fractional weights (including weights above `2^53`).
             let compat = fractional.serialize_compat().unwrap();
-            let decoded_compat = DdSketch::<f64>::deserialize_compat(&compat, store).unwrap();
+            let decoded_compat =
+                DdSketch::<f64>::deserialize_with(&compat, DdSketchDeserializer::compat(store))
+                    .unwrap();
             assert_eq!(decoded_compat.mapping_kind(), mapping);
             assert_eq!(decoded_compat.min_value(), fractional.min_value());
             assert_eq!(decoded_compat.max_value(), fractional.max_value());
@@ -1227,7 +1336,8 @@ fn fractional_native_and_compat_round_trips_and_validation() {
 
     // Compat `varfloat64` rounds weights `<= 2^-53` to `0.0`:
     // 1. Mixed sketches where a tiny weight on another sign or zero rounds to `0.0` still
-    //    round-trip through `serialize_compat` / `deserialize_compat` with intact exact bounds.
+    //    round-trip through `serialize_compat` / `DdSketchDeserializer::compat` with intact exact
+    //    bounds.
     for (major, minor, expected_min, expected_max) in [
         ((10.0, 1.0), (-5.0, 1e-20), -5.0, 10.0),
         ((10.0, 1.0), (0.0, 1e-20), 0.0, 10.0),
@@ -1237,7 +1347,11 @@ fn fractional_native_and_compat_round_trips_and_validation() {
         mixed.update_with_weight(major.0, major.1);
         mixed.update_with_weight(minor.0, minor.1);
         let compat = mixed.serialize_compat().unwrap();
-        let decoded = DdSketch::<f64>::deserialize_compat(&compat, StoreKind::default()).unwrap();
+        let decoded = DdSketch::<f64>::deserialize_with(
+            &compat,
+            DdSketchDeserializer::compat(StoreKind::default()),
+        )
+        .unwrap();
         assert_eq!(decoded.total_weight(), 1.0);
         assert_eq!(decoded.min_value(), Some(expected_min));
         assert_eq!(decoded.max_value(), Some(expected_max));
@@ -1282,9 +1396,12 @@ fn fractional_native_and_compat_round_trips_and_validation() {
     bad_max[min_pos..min_pos + 8].copy_from_slice(&(-2.0_f64).to_le_bytes());
     bad_max[min_pos + 9..min_pos + 17].copy_from_slice(&(-1.0_f64).to_le_bytes());
     assert_eq!(
-        DdSketch::<f64>::deserialize_compat(&bad_max, StoreKind::default())
-            .unwrap_err()
-            .kind(),
+        DdSketch::<f64>::deserialize_with(
+            &bad_max,
+            DdSketchDeserializer::compat(StoreKind::default())
+        )
+        .unwrap_err()
+        .kind(),
         ErrorKind::InvalidData
     );
 }
@@ -1433,7 +1550,9 @@ fn reference_fixtures_from_go_and_java_decode_query_merge_and_reencode() {
             let bytes = fs::read(serialization_test_data("reference_files", &filename)).unwrap();
 
             for store in [StoreKind::default(), StoreKind::Sparse] {
-                let decoded_f64 = DdSketch::<f64>::deserialize_compat(&bytes, store).unwrap();
+                let decoded_f64 =
+                    DdSketch::<f64>::deserialize_with(&bytes, DdSketchDeserializer::compat(store))
+                        .unwrap();
                 assert_eq!(decoded_f64.mapping_kind(), case.mapping, "{filename}");
                 assert_eq!(decoded_f64.store_kind(), store, "{filename}");
                 assert!(
@@ -1473,7 +1592,11 @@ fn reference_fixtures_from_go_and_java_decode_query_merge_and_reencode() {
                 // Re-encode to compat bytes and verify round-trip preserves summary presence and
                 // quantiles.
                 let reencoded = decoded_f64.serialize_compat().unwrap();
-                let rt = DdSketch::<f64>::deserialize_compat(&reencoded, store).unwrap();
+                let rt = DdSketch::<f64>::deserialize_with(
+                    &reencoded,
+                    DdSketchDeserializer::compat(store),
+                )
+                .unwrap();
                 assert_eq!(rt.min_value(), decoded_f64.min_value(), "{filename}");
                 assert_eq!(rt.max_value(), decoded_f64.max_value(), "{filename}");
                 assert_eq!(
@@ -1502,7 +1625,11 @@ fn reference_fixtures_from_go_and_java_decode_query_merge_and_reencode() {
                 // Integer-weight fixtures also decode with `DdSketch<u64>`, while fractional-weight
                 // fixtures are rejected by `DdSketch<u64>`.
                 if case.integer_weights {
-                    let decoded_u64 = DdSketch::<u64>::deserialize_compat(&bytes, store).unwrap();
+                    let decoded_u64 = DdSketch::<u64>::deserialize_with(
+                        &bytes,
+                        DdSketchDeserializer::compat(store),
+                    )
+                    .unwrap();
                     assert_eq!(
                         decoded_u64.total_weight(),
                         case.expected_total as u64,
@@ -1515,9 +1642,12 @@ fn reference_fixtures_from_go_and_java_decode_query_merge_and_reencode() {
                     );
                 } else {
                     assert_eq!(
-                        DdSketch::<u64>::deserialize_compat(&bytes, store)
-                            .unwrap_err()
-                            .kind(),
+                        DdSketch::<u64>::deserialize_with(
+                            &bytes,
+                            DdSketchDeserializer::compat(store)
+                        )
+                        .unwrap_err()
+                        .kind(),
                         ErrorKind::InvalidData,
                         "{filename} should be rejected by u64 decoder"
                     );
@@ -1548,16 +1678,16 @@ fn encode_test_varint(out: &mut Vec<u8>, v: i64) {
 }
 
 #[test]
-fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
     let mut sketch = DdSketch::<u64>::default();
     let empty = sketch.serialize();
     sketch.update(3.5);
     let populated = sketch.serialize();
-    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+    let (decoded_first, decoded_second) = assert_deserialize_frames(
         &empty,
         &populated,
-        DdSketch::<u64>::deserialize_from,
-        DdSketch::<u64>::deserialize_from,
+        DdSketch::<u64>::deserialize_frame,
+        DdSketch::<u64>::deserialize_frame,
     );
     assert!(decoded_first.is_empty());
     assert_eq!(decoded_second.total_weight(), 1);

@@ -19,12 +19,15 @@ use std::cmp::Ordering;
 use std::fmt;
 use std::num::NonZeroU64;
 
+use crate::codec::Deserializer;
+use crate::codec::FrameDeserializer;
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
+use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::error::Error;
 
@@ -407,7 +410,7 @@ impl TDigestMut {
         Ok(self.view().quantiles(ranks))
     }
 
-    /// Serializes this mutable t-digest to bytes in double precision.
+    /// Serializes this t-digest into bytes in double precision.
     ///
     /// The serialized data can be read by other DataSketches implementations.
     ///
@@ -436,16 +439,19 @@ impl TDigestMut {
 
     /// Deserializes a mutable t-digest from the standard double-precision format.
     ///
-    /// Also accepts data serialized by other DataSketches implementations.
+    /// The input slice must contain exactly one serialized image in double precision or the
+    /// auto-detected [reference implementation](https://github.com/tdunning/t-digest) format. Use
+    /// [`Self::deserialize_frame`] to decode a single frame from a concatenated or padded buffer,
+    /// or [`Self::deserialize_with`] and [`Self::deserialize_frame_with`] with
+    /// [`TDigestDeserializer::f32`] for compact DataSketches C++ `tdigest<float>` images.
     ///
-    /// The format of the [reference implementation](https://github.com/tdunning/t-digest) is
-    /// auto-detected. Use [`deserialize_f32()`](Self::deserialize_f32) for the compact
-    /// DataSketches C++ `tdigest<float>` format.
+    /// Also accepts data serialized by other DataSketches implementations.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is truncated, has an unsupported format, or contains
-    /// invalid extrema, centroids, or weights.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the digest's invariants, or contains trailing bytes. The
+    /// format must be supported and the extrema, centroids, and weights must be valid.
     ///
     /// # Examples
     ///
@@ -460,51 +466,66 @@ impl TDigestMut {
     /// assert_eq!(decoded.max_value(), Some(2.0));
     /// ```
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_from(&mut cursor)?;
-        ensure_consumed(&cursor, "TDigest")?;
-        Ok(sketch)
+        Self::deserialize_with(bytes, TDigestDeserializer::f64())
     }
 
-    /// Deserializes one t-digest from `input`, advancing past it on success.
+    /// Deserializes a complete t-digest from `bytes` using the supplied [`Deserializer`].
+    ///
+    /// # Deserializers
+    ///
+    /// * [`TDigestDeserializer`] decodes the whole slice and rejects trailing bytes.
+    ///   [`TDigestDeserializer::f64`] reads double-precision or auto-detected reference images.
+    ///   [`TDigestDeserializer::f32`] reads compact DataSketches C++ `tdigest<float>` images.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let mut cursor = *input;
-        let sketch = Self::deserialize_impl(&mut cursor, false)?;
-        *input = cursor;
-        Ok(sketch)
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
+    /// malformed, violates the digest's invariants, or contains trailing bytes. The format must be
+    /// supported and the extrema, centroids, and weights must be valid.
+    pub fn deserialize_with<D: Deserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
+    ) -> Result<Self, Error> {
+        deserializer.deserialize(bytes)
     }
 
-    /// Deserializes a mutable t-digest from the compact single-precision DataSketches format.
+    /// Deserializes one self-delimiting t-digest frame from the front of `bytes` in double
+    /// precision or the auto-detected reference format, returning the decoded digest and the
+    /// remaining unread bytes.
     ///
-    /// Accepts data serialized by `tdigest<float>` in DataSketches C++. This format stores centroid
-    /// means and weights as `(f32, u32)`. Its header does not identify the scalar width, so callers
-    /// must select this entry point explicitly.
+    /// Use [`Self::deserialize_frame_with`] with [`TDigestDeserializer::f32`] for compact
+    /// DataSketches C++ `tdigest<float>` frames.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is truncated, has an unsupported format, or contains
-    /// invalid extrema, centroids, or weights.
-    pub fn deserialize_f32(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_f32_from(&mut cursor)?;
-        ensure_consumed(&cursor, "TDigest")?;
-        Ok(sketch)
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the digest's invariants. The format must be
+    /// supported and the extrema, centroids, and weights must be valid.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        Self::deserialize_frame_with(bytes, TDigestDeserializer::f64())
     }
 
-    /// Deserializes one single-precision t-digest from `input`, advancing past it on success.
+    /// Deserializes one self-delimiting t-digest frame from the front of `bytes` using the supplied
+    /// [`FrameDeserializer`], returning the decoded digest and the remaining unread bytes.
+    ///
+    /// # Deserializers
+    ///
+    /// * [`TDigestDeserializer`] returns `(digest, remaining)` after decoding one leading frame.
+    ///   [`TDigestDeserializer::f64`] reads double-precision or auto-detected reference images.
+    ///   [`TDigestDeserializer::f32`] reads compact DataSketches C++ `tdigest<float>` images.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_f32_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let mut cursor = *input;
-        let sketch = Self::deserialize_impl(&mut cursor, true)?;
-        *input = cursor;
-        Ok(sketch)
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
+    /// truncated, malformed, or violates the digest's invariants. The format must be supported and
+    /// the extrema, centroids, and weights must be valid.
+    pub fn deserialize_frame_with<D: FrameDeserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
+    ) -> Result<(Self, &[u8]), Error> {
+        deserializer.deserialize_frame(bytes)
     }
 
     /// Returns an estimate of the sketch's memory usage in bytes.
@@ -708,7 +729,7 @@ impl TDigest {
         self.centroids.len()
     }
 
-    /// Serializes this immutable t-digest to bytes in double precision.
+    /// Serializes this t-digest into bytes in double precision.
     ///
     /// The serialized data can be read by other DataSketches implementations.
     ///
@@ -738,47 +759,82 @@ impl TDigest {
 
     /// Deserializes an immutable t-digest from the standard double-precision format.
     ///
+    /// The input slice must contain exactly one serialized image in double precision or the
+    /// auto-detected [reference implementation](https://github.com/tdunning/t-digest) format. Use
+    /// [`Self::deserialize_frame`] to decode a single frame from a concatenated or padded buffer,
+    /// or [`Self::deserialize_with`] and [`Self::deserialize_frame_with`] with
+    /// [`TDigestDeserializer::f32`] for compact DataSketches C++ `tdigest<float>` images.
+    ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
-    /// The format of the [reference implementation](https://github.com/tdunning/t-digest) is
-    /// auto-detected. Use [`deserialize_f32()`](Self::deserialize_f32) for the compact
-    /// DataSketches C++ `tdigest<float>` format.
-    ///
     /// # Errors
     ///
-    /// Returns `InvalidData` under the same conditions as [`TDigestMut::deserialize`].
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the digest's invariants, or contains trailing bytes. The
+    /// format must be supported and the extrema, centroids, and weights must be valid.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        Ok(TDigestMut::deserialize(bytes)?.freeze())
+        Self::deserialize_with(bytes, TDigestDeserializer::f64())
     }
 
-    /// Deserializes one t-digest from `input`, advancing past it on success.
+    /// Deserializes a complete t-digest from `bytes` using the supplied [`Deserializer`].
+    ///
+    /// The built-in deserializer freezes the decoded image into an immutable [`TDigest`].
+    ///
+    /// # Deserializers
+    ///
+    /// * [`TDigestDeserializer`] decodes the whole slice and rejects trailing bytes.
+    ///   [`TDigestDeserializer::f64`] reads double-precision or auto-detected reference images.
+    ///   [`TDigestDeserializer::f32`] reads compact DataSketches C++ `tdigest<float>` images.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        TDigestMut::deserialize_from(input).map(TDigestMut::freeze)
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
+    /// malformed, violates the digest's invariants, or contains trailing bytes. The format must be
+    /// supported and the extrema, centroids, and weights must be valid.
+    pub fn deserialize_with<D: Deserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
+    ) -> Result<Self, Error> {
+        deserializer.deserialize(bytes)
     }
 
-    /// Deserializes an immutable t-digest from the compact single-precision DataSketches format.
+    /// Deserializes one self-delimiting t-digest frame from the front of `bytes` in double
+    /// precision or the auto-detected reference format, returning the decoded digest and the
+    /// remaining unread bytes.
     ///
-    /// Accepts data serialized by `tdigest<float>` in DataSketches C++; see
-    /// [`TDigestMut::deserialize_f32`] for the encoding details.
+    /// Use [`Self::deserialize_frame_with`] with [`TDigestDeserializer::f32`] for compact
+    /// DataSketches C++ `tdigest<float>` frames.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` under the same conditions as [`TDigestMut::deserialize_f32`].
-    pub fn deserialize_f32(bytes: &[u8]) -> Result<Self, Error> {
-        Ok(TDigestMut::deserialize_f32(bytes)?.freeze())
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the digest's invariants. The format must be
+    /// supported and the extrema, centroids, and weights must be valid.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        Self::deserialize_frame_with(bytes, TDigestDeserializer::f64())
     }
 
-    /// Deserializes one single-precision t-digest from `input`, advancing past it on success.
+    /// Deserializes one self-delimiting t-digest frame from the front of `bytes` using the supplied
+    /// [`FrameDeserializer`], returning the decoded digest and the remaining unread bytes.
+    ///
+    /// # Deserializers
+    ///
+    /// * [`TDigestDeserializer`] returns `(digest, remaining)` after decoding one leading frame.
+    ///   [`TDigestDeserializer::f64`] reads double-precision or auto-detected reference images.
+    ///   [`TDigestDeserializer::f32`] reads compact DataSketches C++ `tdigest<float>` images.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_f32_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        TDigestMut::deserialize_f32_from(input).map(TDigestMut::freeze)
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
+    /// truncated, malformed, or violates the digest's invariants. The format must be supported and
+    /// the extrema, centroids, and weights must be valid.
+    pub fn deserialize_frame_with<D: FrameDeserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
+    ) -> Result<(Self, &[u8]), Error> {
+        deserializer.deserialize_frame(bytes)
     }
 
     /// Returns an approximation to the Cumulative Distribution Function (CDF), which is the
@@ -2358,6 +2414,64 @@ impl TDigestMut {
             }
             ty => Err(Error::deserial(format!("unknown TDigest compat type {ty}"))),
         }
+    }
+}
+
+/// A deserializer for DataSketches and reference implementation t-digest images.
+///
+/// It implements [`Deserializer`] and [`FrameDeserializer`] for [`TDigest`] and [`TDigestMut`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TDigestDeserializer {
+    is_f32: bool,
+}
+
+impl Default for TDigestDeserializer {
+    fn default() -> Self {
+        Self::f64()
+    }
+}
+
+impl TDigestDeserializer {
+    /// Creates a deserializer for double-precision DataSketches images and auto-detected reference
+    /// images.
+    pub fn f64() -> Self {
+        Self { is_f32: false }
+    }
+
+    /// Creates a deserializer for compact DataSketches C++ `tdigest<float>` images, which encode
+    /// centroid means and weights as `(f32, u32)`.
+    pub fn f32() -> Self {
+        Self { is_f32: true }
+    }
+}
+
+impl Deserializer<TDigestMut> for TDigestDeserializer {
+    fn deserialize(self, bytes: &[u8]) -> Result<TDigestMut, Error> {
+        let mut cursor = SketchSlice::new(bytes);
+        let digest = TDigestMut::deserialize_impl(&mut cursor, self.is_f32)?;
+        ensure_consumed(&cursor, "TDigest")?;
+        Ok(digest)
+    }
+}
+
+impl FrameDeserializer<TDigestMut> for TDigestDeserializer {
+    fn deserialize_frame(self, bytes: &[u8]) -> Result<(TDigestMut, &[u8]), Error> {
+        decode_frame(bytes, |cursor| {
+            TDigestMut::deserialize_impl(cursor, self.is_f32)
+        })
+    }
+}
+
+impl Deserializer<TDigest> for TDigestDeserializer {
+    fn deserialize(self, bytes: &[u8]) -> Result<TDigest, Error> {
+        TDigestMut::deserialize_with(bytes, self).map(TDigestMut::freeze)
+    }
+}
+
+impl FrameDeserializer<TDigest> for TDigestDeserializer {
+    fn deserialize_frame(self, bytes: &[u8]) -> Result<(TDigest, &[u8]), Error> {
+        let (digest, remaining) = TDigestMut::deserialize_frame_with(bytes, self)?;
+        Ok((digest.freeze(), remaining))
     }
 }
 

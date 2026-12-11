@@ -17,33 +17,25 @@
 
 use std::path::PathBuf;
 
-use datasketches::codec::SketchSlice;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
 
-pub fn assert_deserialize_from_frames<T, U>(
+pub fn assert_deserialize_frames<T, U>(
     first: &[u8],
     second: &[u8],
-    decode_first: impl Fn(&mut SketchSlice<'_>) -> Result<T, Error>,
-    decode_second: impl Fn(&mut SketchSlice<'_>) -> Result<U, Error>,
+    decode_first: impl for<'a> Fn(&'a [u8]) -> Result<(T, &'a [u8]), Error>,
+    decode_second: impl for<'a> Fn(&'a [u8]) -> Result<(U, &'a [u8]), Error>,
 ) -> (T, U) {
     let buf = [first, second].concat();
-    let mut cursor = SketchSlice::new(&buf);
-    let decoded_first = decode_first(&mut cursor).unwrap();
-    assert_eq!(cursor.position(), first.len());
-    assert_eq!(cursor.remaining(), second);
-    let decoded_second = decode_second(&mut cursor).unwrap();
-    assert_eq!(cursor.position(), buf.len());
-    assert!(cursor.is_empty());
+    let (decoded_first, rest) = decode_first(&buf).unwrap();
+    assert_eq!(rest, second);
+    let (decoded_second, rest) = decode_second(rest).unwrap();
+    assert!(rest.is_empty());
 
-    let mut cursor = SketchSlice::new(&buf[..buf.len() - 1]);
-    cursor.advance(first.len());
-    let error = decode_second(&mut cursor)
+    let error = decode_second(&second[..second.len() - 1])
         .err()
         .expect("truncated frame decoded");
     assert_eq!(error.kind(), ErrorKind::InvalidData);
-    assert_eq!(cursor.position(), first.len());
-    assert_eq!(cursor.remaining(), &second[..second.len() - 1]);
     (decoded_first, decoded_second)
 }
 

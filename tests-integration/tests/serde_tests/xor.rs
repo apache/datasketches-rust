@@ -22,7 +22,7 @@ use datasketches::xor::XorFilter;
 use datasketches::xor::XorFilterBuilder;
 use datasketches::xor::XorFilterType;
 
-use crate::assert_deserialize_from_frames;
+use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
 // Generated from datasketches-java commit 1ed3eab435a4767d672ce5797eb53f66b14d78bb.
@@ -248,7 +248,7 @@ fn rust_snapshots_round_trip() {
 }
 
 #[test]
-fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
     let hashes: Vec<_> = (0..100_u64).collect();
     let first = XorFilter::from_hashes(&hashes, XorFilterType::Xor8)
         .unwrap()
@@ -261,11 +261,11 @@ fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
         XorFilter::deserialize(&bytes).unwrap_err().kind(),
         ErrorKind::InvalidData
     );
-    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+    let (decoded_first, decoded_second) = assert_deserialize_frames(
         &first,
         &second,
-        XorFilter::deserialize_from,
-        XorFilter::deserialize_from,
+        XorFilter::deserialize_frame,
+        XorFilter::deserialize_frame,
     );
     assert_eq!(decoded_first.filter_type(), XorFilterType::Xor8);
     assert_eq!(decoded_second.filter_type(), XorFilterType::Xor32);

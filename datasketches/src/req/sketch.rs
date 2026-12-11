@@ -23,6 +23,7 @@ use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::insufficient_data;
+use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::common::NumStdDev;
 use crate::common::SearchCriteria;
@@ -574,7 +575,7 @@ where
         size
     }
 
-    /// Serializes the sketch using the REQ wire format.
+    /// Serializes this sketch into bytes in the REQ wire format.
     ///
     /// The serialized data can be read by other DataSketches implementations when both
     /// sides use the same [`ReqValue`] item encoding.
@@ -627,36 +628,41 @@ where
 
     /// Deserializes a sketch from bytes in the REQ wire format.
     ///
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer.
+    ///
     /// Also accepts data serialized by other DataSketches implementations when both
     /// sides use the same [`ReqValue`] item encoding.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the input is truncated, has trailing bytes, or
-    /// contains an inconsistent REQ serialized state.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. The
+    /// serialized REQ state must be internally consistent. Errors from
+    /// [`ReqValue::deserialize_value`] are propagated.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error>
     where
         T: ReqValue,
     {
         let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_from(&mut cursor)?;
+        let sketch = ReqSketch::decode(&mut cursor)?;
         ensure_consumed(&cursor, "REQ")?;
         Ok(sketch)
     }
 
-    /// Deserializes one sketch from `input`, advancing past it on success.
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the
+    /// decoded sketch and the remaining unread bytes.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error>
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the sketch's invariants. Errors from
+    /// [`ReqValue::deserialize_value`] are propagated.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error>
     where
         T: ReqValue,
     {
-        let mut cursor = *input;
-        let sketch = Self::decode(&mut cursor)?;
-        *input = cursor;
-        Ok(sketch)
+        decode_frame(bytes, Self::decode)
     }
 
     fn decode(cursor: &mut SketchSlice<'_>) -> Result<Self, Error>

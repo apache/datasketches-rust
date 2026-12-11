@@ -27,6 +27,7 @@ use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
+use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::error::Error;
 use crate::frequencies::FrequentItemValue;
@@ -774,7 +775,7 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
 }
 
 impl<T: FrequentItemValue> FrequentItemsSketch<T> {
-    /// Serializes this sketch into a byte vector.
+    /// Serializes this sketch into bytes.
     ///
     /// The serialized data can be read by other DataSketches implementations when both
     /// sides use the same [`FrequentItemValue`] item encoding.
@@ -811,13 +812,18 @@ impl<T: FrequentItemValue> FrequentItemsSketch<T> {
 
     /// Deserializes a sketch from bytes.
     ///
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer.
+    ///
     /// Also accepts data serialized by other DataSketches implementations when both
     /// sides use the same [`FrequentItemValue`] item encoding.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is truncated, its metadata is inconsistent, or an item
-    /// cannot be decoded by `T`.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. Item
+    /// metadata must be consistent with the payload. Errors from
+    /// [`FrequentItemValue::deserialize_value`] are propagated.
     ///
     /// # Examples
     ///
@@ -847,20 +853,20 @@ impl<T: FrequentItemValue> FrequentItemsSketch<T> {
     /// ```
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_from(&mut cursor)?;
+        let sketch = FrequentItemsSketch::deserialize_inner(&mut cursor)?;
         ensure_consumed(&cursor, "FrequentItems")?;
         Ok(sketch)
     }
 
-    /// Deserializes one sketch from `input`, advancing past it on success.
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the
+    /// decoded sketch and the remaining unread bytes.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let mut cursor = *input;
-        let sketch = Self::deserialize_inner(&mut cursor)?;
-        *input = cursor;
-        Ok(sketch)
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the sketch's invariants. Errors from
+    /// [`FrequentItemValue::deserialize_value`] are propagated.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        decode_frame(bytes, Self::deserialize_inner)
     }
 }

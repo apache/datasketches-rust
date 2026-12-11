@@ -25,10 +25,14 @@ use std::hash::Hash;
 use std::iter::FusedIterator;
 use std::slice;
 
+use crate::codec::Deserializer;
+use crate::codec::FrameDeserializer;
+use crate::codec::SeededDeserializer;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in_range;
 use crate::codec::assert::insufficient_data;
+use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::common::NumStdDev;
 use crate::common::ResizeFactor;
@@ -584,16 +588,16 @@ impl CompactThetaSketch {
         .expect("compact theta should always be valid")
     }
 
-    /// Serializes this sketch in compressed form if applicable.
+    /// Serializes this sketch into bytes in compressed form when possible.
+    ///
+    /// Falls back to [`Self::serialize`] when compression is not applicable.
     ///
     /// The serialized data can be read by other DataSketches implementations.
-    ///
-    /// Falls back to [`serialize`](Self::serialize) when compression is not applicable.
     pub fn serialize_compressed(&self) -> Vec<u8> {
         serialization::serialize_compact_compressed(&self.compact_state)
     }
 
-    /// Serializes this sketch into the uncompressed compact Theta format.
+    /// Serializes this sketch into bytes in the uncompressed compact Theta format.
     ///
     /// The serialized data can be read by other DataSketches implementations.
     ///
@@ -602,61 +606,84 @@ impl CompactThetaSketch {
         serialization::serialize_compact_uncompressed(&self.compact_state)
     }
 
-    /// Deserializes a compact Theta sketch using the default seed.
+    /// Deserializes a compact Theta sketch using the default hash seed.
+    ///
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer, or [`Self::deserialize_with`]
+    /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
+    /// seed.
     ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is malformed or a non-empty image's seed hash does not
-    /// match the default seed.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. Any seed
+    /// hash validated by the format must match the default seed hash.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        Self::deserialize_with_seed(bytes, DEFAULT_UPDATE_SEED)
+        Self::deserialize_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
     }
 
-    /// Deserializes a compact Theta sketch using `seed`.
+    /// Deserializes a complete sketch from `bytes` using the supplied [`Deserializer`].
     ///
-    /// Also accepts data serialized by other DataSketches implementations.
+    /// # Deserializers
     ///
-    /// Empty sketches use the hash of `seed` regardless of the stored seed hash, except legacy
-    /// 3-long v3 empty images, which validate their stored seed hash.
+    /// * [`SeededDeserializer`] decodes the complete slice with the supplied hash seed and rejects
+    ///   trailing bytes.
+    ///
+    /// Empty sketches use the supplied seed hash, except legacy 3-long v3 empty images,
+    /// which validate the stored hash. A v3 single-item sketch also validates its stored hash.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is malformed, a non-empty image's seed hash does not
-    /// match `seed`, or `seed` itself computes to the reserved zero seed hash.
-    pub fn deserialize_with_seed(bytes: &[u8], seed: u64) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_from_with_seed(&mut cursor, seed)?;
-        ensure_consumed(&cursor, "Theta")?;
-        Ok(sketch)
-    }
-
-    /// Deserializes one sketch from `input`, advancing past it on success.
-    ///
-    /// # Errors
-    ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let mut cursor = *input;
-        let sketch = Self::deserialize_inner(&mut cursor, DEFAULT_UPDATE_SEED)?;
-        *input = cursor;
-        Ok(sketch)
-    }
-
-    /// Deserializes one sketch from `input`, using `seed`, advancing past it on success.
-    ///
-    /// # Errors
-    ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from_with_seed(
-        input: &mut SketchSlice<'_>,
-        seed: u64,
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
+    /// malformed, violates the sketch's invariants, or contains trailing bytes. The supplied seed's
+    /// 16-bit hash must be nonzero and match any seed hash validated by the format.
+    pub fn deserialize_with<D: Deserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
     ) -> Result<Self, Error> {
-        let mut cursor = *input;
-        let sketch = Self::deserialize_inner(&mut cursor, seed)?;
-        *input = cursor;
-        Ok(sketch)
+        deserializer.deserialize(bytes)
+    }
+
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes` using the default
+    /// hash seed, returning the decoded sketch and the remaining unread bytes.
+    ///
+    /// Use [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
+    /// seed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the sketch's invariants. Any seed hash validated
+    /// by the format must match the default seed hash.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        Self::deserialize_frame_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
+    }
+
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes` using the supplied
+    /// [`FrameDeserializer`], returning the decoded sketch and the remaining unread bytes.
+    ///
+    /// # Deserializers
+    ///
+    /// * [`SeededDeserializer`] decodes one leading frame with the supplied hash seed and returns
+    ///   `(sketch, remaining)`.
+    ///
+    /// Empty sketches use the supplied seed hash, except legacy 3-long v3 empty images,
+    /// which validate the stored hash. A v3 single-item sketch also validates its stored hash.
+    ///
+    /// # Errors
+    ///
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
+    /// truncated, malformed, or violates the sketch's invariants. The supplied seed's 16-bit hash
+    /// must be nonzero and match any seed hash validated by the format.
+    pub fn deserialize_frame_with<D: FrameDeserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
+    ) -> Result<(Self, &[u8]), Error> {
+        deserializer.deserialize_frame(bytes)
     }
 
     fn deserialize_inner(cursor: &mut SketchSlice<'_>, seed: u64) -> Result<Self, Error> {
@@ -974,6 +1001,23 @@ impl CompactThetaSketch {
     /// Returns an estimate of the sketch's memory usage in bytes.
     pub fn estimated_size(&self) -> usize {
         self.compact_state.retained_entries_capacity() * size_of::<u64>()
+    }
+}
+
+impl Deserializer<CompactThetaSketch> for SeededDeserializer {
+    fn deserialize(self, bytes: &[u8]) -> Result<CompactThetaSketch, Error> {
+        let mut cursor = SketchSlice::new(bytes);
+        let sketch = CompactThetaSketch::deserialize_inner(&mut cursor, self.seed())?;
+        ensure_consumed(&cursor, "Theta")?;
+        Ok(sketch)
+    }
+}
+
+impl FrameDeserializer<CompactThetaSketch> for SeededDeserializer {
+    fn deserialize_frame(self, bytes: &[u8]) -> Result<(CompactThetaSketch, &[u8]), Error> {
+        decode_frame(bytes, |cursor| {
+            CompactThetaSketch::deserialize_inner(cursor, self.seed())
+        })
     }
 }
 
