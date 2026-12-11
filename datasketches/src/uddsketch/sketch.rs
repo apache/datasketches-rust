@@ -18,7 +18,6 @@
 use std::fmt;
 
 use crate::codec::BytesReader;
-use crate::codec::assert::ensure_consumed;
 use crate::error::Error;
 use crate::uddsketch::DEFAULT_ALPHA;
 use crate::uddsketch::DEFAULT_MAX_BUCKETS;
@@ -438,10 +437,7 @@ impl UddSketch {
     /// header must be supported and buckets must satisfy ordering, count, budget, and extrema
     /// invariants.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = BytesReader::new(bytes);
-        let sketch = deserialize_sketch(&mut cursor)?;
-        ensure_consumed(&cursor, "UDDSketch")?;
-        Ok(sketch)
+        BytesReader::decode_complete(bytes, "UDDSketch", deserialize_sketch)
     }
 
     /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the

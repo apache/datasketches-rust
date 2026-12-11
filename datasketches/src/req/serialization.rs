@@ -17,7 +17,7 @@
 
 //! REQ sketch wire format — constants and helpers shared by sketch + compactor serdes.
 
-use crate::codec::assert::ensure_preamble_longs_in;
+use crate::codec::assert::ensure_preamble_ints_is;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::error::Error;
 use crate::req::INITIAL_SECTIONS_PER_COMPACTOR;
@@ -95,5 +95,5 @@ pub fn check_preamble_ints(actual: u8, num_levels: u8) -> Result<(), Error> {
     } else {
         PREAMBLE_INTS_EXACT
     };
-    ensure_preamble_longs_in(&[expected], actual)
+    ensure_preamble_ints_is(expected, actual)
 }

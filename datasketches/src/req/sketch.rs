@@ -21,7 +21,6 @@ use std::fmt;
 
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
-use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
 use crate::common::NumStdDev;
@@ -643,10 +642,7 @@ where
     where
         T: ReqValue,
     {
-        let mut cursor = BytesReader::new(bytes);
-        let sketch = ReqSketch::decode(&mut cursor)?;
-        ensure_consumed(&cursor, "REQ")?;
-        Ok(sketch)
+        BytesReader::decode_complete(bytes, "REQ", Self::decode)
     }
 
     /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the

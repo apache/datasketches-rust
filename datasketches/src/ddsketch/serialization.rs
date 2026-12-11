@@ -718,12 +718,12 @@ fn decode_native_store<W: DdSketchWeight>(
                 ));
             }
             let first_index = decode_varint64(cursor, "first_index")?;
-            if num_bins > (cursor.remaining().len() / W::NATIVE_MIN_BYTES) as u64 {
+            if num_bins > (cursor.len() / W::NATIVE_MIN_BYTES) as u64 {
                 return Err(Error::insufficient_data_of(
                     "contiguous_bins",
                     format!(
                         "declared {num_bins} bins exceeds remaining {} bytes",
-                        cursor.remaining().len()
+                        cursor.len()
                     ),
                 ));
             }
@@ -760,12 +760,12 @@ fn decode_native_store<W: DdSketchWeight>(
                     "DDSketch delta store block must have num_bins >= 1",
                 ));
             }
-            if num_bins > cursor.remaining().len() as u64 {
+            if num_bins > cursor.len() as u64 {
                 return Err(Error::insufficient_data_of(
                     "store_bins",
                     format!(
                         "declared {num_bins} bins exceeds remaining {} bytes",
-                        cursor.remaining().len()
+                        cursor.len()
                     ),
                 ));
             }
@@ -820,12 +820,12 @@ fn decode_native_store<W: DdSketchWeight>(
                 ));
             }
             let min_entry_bytes = 1 + W::NATIVE_MIN_BYTES;
-            if num_bins > (cursor.remaining().len() / min_entry_bytes) as u64 {
+            if num_bins > (cursor.len() / min_entry_bytes) as u64 {
                 return Err(Error::insufficient_data_of(
                     "store_bins",
                     format!(
                         "declared {num_bins} bins exceeds remaining {} bytes",
-                        cursor.remaining().len()
+                        cursor.len()
                     ),
                 ));
             }
@@ -1085,7 +1085,7 @@ fn scan_datadog_stream<W: DdSketchWeight>(
     let mut summary_max = f64::NEG_INFINITY;
 
     let mut cursor = BytesReader::new(bytes);
-    while !cursor.remaining().is_empty() {
+    while !cursor.is_empty() {
         let flag = cursor.read_u8().map_err(insufficient_data("flag"))?;
         let flag_type = flag & DD_FLAG_TYPE_MASK;
         let subflag = flag & !DD_FLAG_TYPE_MASK;
@@ -1303,12 +1303,12 @@ fn scan_datadog_store_block<W: DdSketchWeight>(
     match subflag {
         DD_SUBFLAG_BINS_DELTAS_AND_COUNTS => {
             let num_bins = decode_uvarint64(cursor, "num_bins")?;
-            if num_bins > (cursor.remaining().len() / 2) as u64 {
+            if num_bins > (cursor.len() / 2) as u64 {
                 return Err(Error::insufficient_data_of(
                     "store_bins",
                     format!(
                         "declared {num_bins} bins exceeds remaining {} bytes",
-                        cursor.remaining().len()
+                        cursor.len()
                     ),
                 ));
             }
@@ -1333,12 +1333,12 @@ fn scan_datadog_store_block<W: DdSketchWeight>(
         }
         DD_SUBFLAG_BINS_INDEX_DELTAS => {
             let num_bins = decode_uvarint64(cursor, "num_bins")?;
-            if num_bins > cursor.remaining().len() as u64 {
+            if num_bins > cursor.len() as u64 {
                 return Err(Error::insufficient_data_of(
                     "store_bins",
                     format!(
                         "declared {num_bins} bins exceeds remaining {} bytes",
-                        cursor.remaining().len()
+                        cursor.len()
                     ),
                 ));
             }
@@ -1359,12 +1359,12 @@ fn scan_datadog_store_block<W: DdSketchWeight>(
             let num_bins = decode_uvarint64(cursor, "num_bins")?;
             let first_index = decode_varint64(cursor, "first_index")?;
             let index_delta = decode_varint64(cursor, "index_delta")?;
-            if num_bins > cursor.remaining().len() as u64 {
+            if num_bins > cursor.len() as u64 {
                 return Err(Error::insufficient_data_of(
                     "contiguous_bins",
                     format!(
                         "declared {num_bins} bins exceeds remaining {} bytes",
-                        cursor.remaining().len()
+                        cursor.len()
                     ),
                 ));
             }
@@ -1526,7 +1526,7 @@ mod tests {
             assert_eq!(varfloat64_size(val), expected.len(), "size({val})");
             let mut slice = BytesReader::new(&bytes);
             assert_eq!(decode_varfloat64(&mut slice, "test").unwrap(), val);
-            assert!(slice.remaining().is_empty());
+            assert!(slice.is_empty());
         }
     }
 }

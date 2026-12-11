@@ -22,7 +22,7 @@ use crate::codec::BytesReader;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
-use crate::codec::assert::ensure_consumed;
+use crate::codec::assert::insufficient_data;
 use crate::common::NumStdDev;
 use crate::common::inv_pow2::inv_pow2;
 use crate::cpc::DEFAULT_LG_K;
@@ -662,45 +662,13 @@ impl CpcSketch {
         };
         let CompressedPreamble {
             lg_k,
+            flavor,
             num_coupons,
             table_num_entries,
             table_data_words,
             window_data_words,
             ..
         } = preamble;
-
-        // The coupon space of a sketch has `k * 64` cells (`k` rows of 64 columns each), so a
-        // valid sketch can never report more coupons than that. Rejecting larger values keeps the
-        // flavor arithmetic below from overflowing on corrupt input.
-        if (num_coupons as u64) > 64 * (1u64 << lg_k) {
-            return Err(Error::deserial(format!(
-                "num_coupons ({}) exceeds coupon space for lg_k = {}",
-                num_coupons, lg_k
-            )));
-        }
-
-        // A valid sketch stores a sliding window exactly for the pinned and sliding flavors, and
-        // stores its coupons in the surprising-value table for the sparse and hybrid flavors. The
-        // flavor is fully determined by `lg_k` and `num_coupons`, so the flags must agree with it.
-        let flavor = determine_flavor(lg_k, num_coupons);
-        let window_expected = matches!(flavor, Flavor::Pinned | Flavor::Sliding);
-        if preamble.has_window != window_expected {
-            return Err(Error::deserial(format!(
-                "sliding-window flag ({}) is inconsistent with the {:?} flavor",
-                preamble.has_window, flavor
-            )));
-        }
-        if matches!(flavor, Flavor::Empty) && preamble.has_table {
-            return Err(Error::deserial(
-                "table flag must be unset for the Empty flavor",
-            ));
-        }
-        if matches!(flavor, Flavor::Sparse | Flavor::Hybrid) && !preamble.has_table {
-            return Err(Error::deserial(format!(
-                "table flag is unset but required for the {:?} flavor",
-                flavor
-            )));
-        }
 
         // The number of stored table entries can never exceed the number of coupons.
         if table_num_entries > num_coupons {
@@ -720,7 +688,9 @@ impl CpcSketch {
             )));
         }
         let k = 1 << lg_k;
-        if preamble.has_window && window_data_words.saturating_mul(32) < k {
+        if matches!(flavor, Flavor::Pinned | Flavor::Sliding)
+            && window_data_words.saturating_mul(32) < k
+        {
             return Err(Error::deserial(format!(
                 "window data ({} words) is too short for lg_k = {lg_k}",
                 window_data_words
@@ -736,14 +706,9 @@ impl CpcSketch {
         let payload_bytes = window_data_bytes
             .checked_add(table_data_bytes)
             .ok_or_else(|| Error::deserial("CPC payload length overflows"))?;
-        let available_bytes = cursor.remaining().len();
-        if available_bytes < payload_bytes {
-            return Err(Error::insufficient_data_of(
-                "CPC compressed payload",
-                format_args!("expected {payload_bytes} bytes, got {available_bytes}"),
-            ));
-        }
-        let payload = &cursor.remaining()[..payload_bytes];
+        let payload = cursor
+            .read_slice(payload_bytes)
+            .map_err(insufficient_data("CPC compressed payload"))?;
         // The payload stores the window before the table, reversing the preamble length order.
         let (window_data, table_data) = payload.split_at(window_data_bytes);
         let (table, window) = match flavor {
@@ -821,7 +786,6 @@ impl CpcSketch {
                 (table, window)
             }
         };
-        cursor.advance(payload_bytes);
         Ok(CpcSketch {
             lg_k,
             seed,
@@ -841,10 +805,9 @@ impl CpcSketch {
 
 impl Deserializer<CpcSketch> for SeededDeserializer {
     fn deserialize(self, bytes: &[u8]) -> Result<CpcSketch, Error> {
-        let mut cursor = BytesReader::new(bytes);
-        let sketch = CpcSketch::deserialize_inner(&mut cursor, self.seed())?;
-        ensure_consumed(&cursor, "CPC")?;
-        Ok(sketch)
+        BytesReader::decode_complete(bytes, "CPC", |cursor| {
+            CpcSketch::deserialize_inner(cursor, self.seed())
+        })
     }
 }
 

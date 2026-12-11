@@ -21,7 +21,6 @@ use std::hash::Hasher;
 
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
-use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -32,9 +31,11 @@ use crate::hash::DEFAULT_UPDATE_SEED;
 use crate::hash::XxHash64;
 
 const SERIAL_VERSION: u8 = 1;
+const PREAMBLE_LONGS_EMPTY: u8 = 3;
+const PREAMBLE_LONGS_NONEMPTY: u8 = 4;
 const EMPTY_FLAG_MASK: u8 = 1 << 2;
 const MIN_NUM_BITS: u64 = 1;
-const MAX_WORDS: u64 = i32::MAX as u64 - Family::BLOOMFILTER.max_pre_longs as u64;
+const MAX_WORDS: u64 = i32::MAX as u64 - PREAMBLE_LONGS_NONEMPTY as u64;
 const MAX_NUM_BITS: u64 = MAX_WORDS * 64;
 const MAX_ALLOCATABLE_WORDS: u64 = (isize::MAX as usize / size_of::<u64>()) as u64;
 const MIN_NUM_HASHES: u16 = 1;
@@ -320,9 +321,9 @@ impl BloomFilter {
     pub fn serialize(&self) -> Vec<u8> {
         let is_empty = self.is_empty();
         let preamble_longs = if is_empty {
-            Family::BLOOMFILTER.min_pre_longs
+            PREAMBLE_LONGS_EMPTY
         } else {
-            Family::BLOOMFILTER.max_pre_longs
+            PREAMBLE_LONGS_NONEMPTY
         };
         let payload_bytes = if is_empty {
             0
@@ -357,10 +358,9 @@ impl BloomFilter {
     /// truncated, malformed, violates the filter's invariants, or contains trailing bytes. The
     /// header, bit count, and payload must stay within supported limits.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = BytesReader::new(bytes);
-        let sketch = Self::deserialize_inner(&mut cursor, true)?;
-        ensure_consumed(&cursor, "Bloom filter")?;
-        Ok(sketch)
+        BytesReader::decode_complete(bytes, "Bloom filter", |cursor| {
+            Self::deserialize_inner(cursor, true)
+        })
     }
 
     /// Deserializes one self-delimiting filter frame from the front of `bytes`, returning the
@@ -388,9 +388,9 @@ impl BloomFilter {
         ensure_serial_version_is(SERIAL_VERSION, serial_version)?;
         let is_empty = (flags & EMPTY_FLAG_MASK) != 0;
         let expected_preamble_longs = if is_empty {
-            Family::BLOOMFILTER.min_pre_longs
+            PREAMBLE_LONGS_EMPTY
         } else {
-            Family::BLOOMFILTER.max_pre_longs
+            PREAMBLE_LONGS_NONEMPTY
         };
         ensure_preamble_longs_in(&[expected_preamble_longs], preamble_longs)?;
 
@@ -506,46 +506,40 @@ impl BitArray {
 
         if is_empty {
             if require_eof {
-                ensure_consumed(cursor, "Bloom filter")?;
+                cursor.ensure_consumed("Bloom filter")?;
             }
-        } else {
-            let payload_bytes = num_words
-                .checked_add(1)
-                .and_then(|words| words.checked_mul(size_of::<u64>() as u64))
-                .and_then(|bytes| usize::try_from(bytes).ok())
-                .ok_or_else(|| Error::deserial("Bloom filter payload length overflows"))?;
-            let available_bytes = cursor.remaining().len();
-            if available_bytes < payload_bytes {
-                return Err(Error::insufficient_data_of(
-                    "Bloom filter payload",
-                    format_args!("expected {payload_bytes} bytes, got {available_bytes}"),
-                ));
-            }
+            return Ok(Self::from_words(
+                0,
+                vec![0_u64; word_len].into_boxed_slice(),
+            ));
         }
 
-        let mut words = vec![0_u64; word_len].into_boxed_slice();
-        let bits_used = if is_empty {
-            0
-        } else {
-            let serialized_num_bits_set = cursor
-                .read_u64_le()
-                .map_err(insufficient_data("num_bits_set"))?;
-            let mut ones = 0_u64;
-            for word in &mut words {
-                *word = cursor
-                    .read_u64_le()
-                    .map_err(insufficient_data("bit_array"))?;
+        let payload_bytes = num_words
+            .checked_add(1)
+            .and_then(|words| words.checked_mul(size_of::<u64>() as u64))
+            .and_then(|bytes| usize::try_from(bytes).ok())
+            .ok_or_else(|| Error::deserial("Bloom filter payload length overflows"))?;
+        let payload = cursor
+            .read_slice(payload_bytes)
+            .map_err(insufficient_data("Bloom filter payload"))?;
+        let (bits_set_bytes, word_bytes) = payload.split_at(size_of::<u64>());
+        let serialized_num_bits_set = u64::from_le_bytes(bits_set_bytes.try_into().unwrap());
+        let mut ones = 0_u64;
+        let words: Box<[u64]> = word_bytes
+            .chunks_exact(size_of::<u64>())
+            .map(|chunk| {
+                let word = u64::from_le_bytes(chunk.try_into().unwrap());
                 ones += u64::from(word.count_ones());
-            }
-            if serialized_num_bits_set != u64::MAX && serialized_num_bits_set != ones {
-                return Err(Error::deserial(format!(
-                    "invalid num_bits_set: expected {ones}, got {serialized_num_bits_set}"
-                )));
-            }
-            ones
-        };
+                word
+            })
+            .collect();
+        if serialized_num_bits_set != u64::MAX && serialized_num_bits_set != ones {
+            return Err(Error::deserial(format!(
+                "invalid num_bits_set: expected {ones}, got {serialized_num_bits_set}"
+            )));
+        }
 
-        Ok(Self::from_words(bits_used, words))
+        Ok(Self::from_words(ones, words))
     }
 
     fn serialize(&self, bytes: &mut BytesWriter) {

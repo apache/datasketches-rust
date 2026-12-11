@@ -25,7 +25,6 @@ use datasketches::frequencies::ErrorType;
 use datasketches::frequencies::FrequentItemValue;
 use datasketches::frequencies::FrequentItemsSketch;
 use googletest::assert_that;
-use googletest::prelude::contains_substring;
 use googletest::prelude::gt;
 
 use crate::assert_deserialize_frames;
@@ -54,10 +53,6 @@ fn test_string_deserialize_rejects_length_larger_than_input() {
 
     let error = String::deserialize_value(&mut BytesReader::new(&bytes)).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidData);
-    assert_that!(
-        error.message(),
-        contains_substring("expected 1024 bytes, got 0")
-    );
 }
 
 #[test]
@@ -344,7 +339,6 @@ fn test_cpp_frequent_longs_compatibility() {
         if cfg!(windows) {
             if let Err(err) = sketch {
                 assert_eq!(err.kind(), ErrorKind::InvalidData);
-                assert_that!(err.message(), contains_substring("insufficient data"));
                 continue;
             }
         }

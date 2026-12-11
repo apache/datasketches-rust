@@ -27,7 +27,6 @@ use crate::codec::BytesReader;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
-use crate::codec::assert::ensure_consumed;
 use crate::common::NumStdDev;
 use crate::common::ResizeFactor;
 use crate::error::Error;
@@ -646,10 +645,9 @@ impl CompactArrayOfDoublesSketch {
 
 impl Deserializer<CompactArrayOfDoublesSketch> for SeededDeserializer {
     fn deserialize(self, bytes: &[u8]) -> Result<CompactArrayOfDoublesSketch, Error> {
-        let mut cursor = BytesReader::new(bytes);
-        let sketch = CompactArrayOfDoublesSketch::deserialize_inner(&mut cursor, self.seed())?;
-        ensure_consumed(&cursor, "ArrayOfDoubles")?;
-        Ok(sketch)
+        BytesReader::decode_complete(bytes, "ArrayOfDoubles", |cursor| {
+            CompactArrayOfDoublesSketch::deserialize_inner(cursor, self.seed())
+        })
     }
 }
 

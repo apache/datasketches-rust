@@ -17,6 +17,7 @@
 
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
+use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
 use crate::error::Error;
 use crate::hll::Coupon;
@@ -87,22 +88,18 @@ impl List {
         }
         let read_count = if compact { coupon_count } else { LIST_CAPACITY };
         let required_bytes = read_count * size_of::<u32>();
-        let available_bytes = cursor.remaining().len();
-        if available_bytes < required_bytes {
-            return Err(Error::insufficient_data_of(
-                "HLL LIST mode coupons",
-                format_args!("expected {required_bytes} bytes, got {available_bytes}"),
-            ));
-        }
+        let payload = cursor
+            .read_slice(required_bytes)
+            .map_err(insufficient_data("HLL LIST mode coupons"))?;
 
         // Compact images omit empty slots. Restore the full capacity so future updates
         // can insert into an empty slot before the list promotes.
         let mut coupons = [Coupon::EMPTY; LIST_CAPACITY];
-        for (i, coupon) in coupons.iter_mut().take(read_count).enumerate() {
-            let raw = cursor.read_u32_le().map_err(|error| {
-                Error::insufficient_data_of("HLL LIST mode coupon", error).with_context("index", i)
-            })?;
-            *coupon = Coupon(raw);
+        for (coupon, chunk) in coupons
+            .iter_mut()
+            .zip(payload.chunks_exact(size_of::<u32>()))
+        {
+            *coupon = Coupon(u32::from_le_bytes(chunk.try_into().unwrap()));
             if empty && !coupon.is_empty() {
                 return Err(Error::deserial("empty HLL LIST contains an occupied slot"));
             }

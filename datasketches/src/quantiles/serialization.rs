@@ -19,7 +19,6 @@ use std::iter;
 
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
-use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -29,8 +28,8 @@ use crate::quantiles::QuantilesSketch;
 use crate::quantiles::QuantilesValue;
 
 const SERIAL_VERSION: u8 = 3;
-const EMPTY_PREAMBLE_LONGS: u8 = Family::QUANTILES.min_pre_longs;
-const NONEMPTY_PREAMBLE_LONGS: u8 = Family::QUANTILES.max_pre_longs;
+const EMPTY_PREAMBLE_LONGS: u8 = 1;
+const NONEMPTY_PREAMBLE_LONGS: u8 = 2;
 const FLAG_READ_ONLY: u8 = 1 << 1;
 const FLAG_EMPTY: u8 = 1 << 2;
 const FLAG_COMPACT: u8 = 1 << 3;
@@ -129,10 +128,7 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
     /// [`QuantilesFloat<f64>`](crate::quantiles::QuantilesFloat) to read noncompact doubles written
     /// by DataSketches Java's `toByteArray()`.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = BytesReader::new(bytes);
-        let sketch = QuantilesSketch::decode(&mut cursor)?;
-        ensure_consumed(&cursor, "Classic Quantiles")?;
-        Ok(sketch)
+        BytesReader::decode_complete(bytes, "Classic Quantiles", Self::decode)
     }
 
     /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the
@@ -195,7 +191,7 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
             let base_count = (total_weight % base_capacity as u64) as usize;
             let occupied = total_weight / base_capacity as u64;
             let num_upper_levels = (u64::BITS - occupied.leading_zeros()) as usize;
-            let payload_bytes = input.remaining().len();
+            let payload_bytes = input.len();
             let base_slots = if compact {
                 let num_retained = base_count + occupied.count_ones() as usize * k;
                 let min_bytes = (num_retained + 2)
@@ -263,7 +259,9 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
                 }
                 if !compact {
                     let slots = if level == 0 { base_slots } else { k };
-                    input.advance((slots - size) * size_of::<f64>());
+                    input
+                        .read_slice((slots - size) * size_of::<f64>())
+                        .map_err(insufficient_data("Classic Quantiles padding"))?;
                 }
                 let ordered = level > 0 || flags & FLAG_ORDERED != 0;
                 if ordered && !items.is_sorted() {

@@ -19,10 +19,12 @@ All significant changes to this project will be documented in this file.
 
 ### Performance improvements
 
+* Speed up native `DdSketch::<u64>::deserialize` on populated sketches.
 * Speed up large weighted updates to populated KLL sketches and reduce temporary allocations.
 
 ### Bug fixes
 
+* `CpcWrapper::new` now validates CPC compressed preamble coupon counts and flavor flags consistently with `CpcSketch::deserialize`, rejecting corrupt images with contradictory empty/table/window flags or out-of-range coupon counts.
 * `TDigest` and `TDigestMut` deserializers now validate payload length before allocating centroid storage for reference compatibility images.
 
 ## v0.7.1 (2026-12-04)

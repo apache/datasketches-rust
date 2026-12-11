@@ -340,6 +340,46 @@ fn test_rust_compatibility() {
 }
 
 #[test]
+fn rejects_coupon_counts_inconsistent_with_compressed_preamble() {
+    const TABLE: u8 = 1 << 3;
+    const WINDOW: u8 = 1 << 4;
+
+    let assert_invalid = |bytes: &[u8]| {
+        assert_eq!(
+            CpcSketch::deserialize(bytes).unwrap_err().kind(),
+            ErrorKind::InvalidData
+        );
+        assert_eq!(
+            CpcWrapper::new(bytes).unwrap_err().kind(),
+            ErrorKind::InvalidData
+        );
+    };
+
+    let mut sketch = CpcSketch::new(4).unwrap();
+    for (flags, extra_bytes) in [(TABLE, 24), (WINDOW, 24), (TABLE | WINDOW, 32)] {
+        let mut bytes = sketch.serialize();
+        bytes[5] |= flags;
+        bytes.resize(bytes.len() + extra_bytes, 0);
+        assert_invalid(&bytes);
+    }
+
+    // Table-only and window-only images place the payload length and HIP values at the same
+    // offsets.
+    sketch.update(1);
+    let sparse = sketch.serialize();
+    for (num_coupons, flags) in [
+        (1u32, WINDOW),        // Sparse requires a table.
+        (8, TABLE),            // Pinned requires a window.
+        (64 * 16 + 1, WINDOW), // Exceeds the coupon space even with a sliding window.
+    ] {
+        let mut bytes = sparse.clone();
+        bytes[5] = (bytes[5] & !(TABLE | WINDOW)) | flags;
+        bytes[8..12].copy_from_slice(&num_coupons.to_le_bytes());
+        assert_invalid(&bytes);
+    }
+}
+
+#[test]
 fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
     let mut first = CpcSketch::new(8).unwrap().serialize();
     let mut sketch = CpcSketch::with_seed(8, 123).unwrap();
