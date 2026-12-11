@@ -15,8 +15,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -68,7 +68,7 @@ pub struct CompressedPreamble {
 }
 
 impl CompressedPreamble {
-    pub fn read(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
+    pub fn read(cursor: &mut BytesReader<'_>) -> Result<Self, Error> {
         let preamble_ints = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_ints"))?;
@@ -148,11 +148,11 @@ impl CompressedPreamble {
     }
 }
 
-fn read_u32(cursor: &mut SketchSlice<'_>, field: &'static str) -> Result<u32, Error> {
+fn read_u32(cursor: &mut BytesReader<'_>, field: &'static str) -> Result<u32, Error> {
     cursor.read_u32_le().map_err(insufficient_data(field))
 }
 
-fn read_hip(cursor: &mut SketchSlice<'_>, has_hip: bool) -> Result<Option<HipValues>, Error> {
+fn read_hip(cursor: &mut BytesReader<'_>, has_hip: bool) -> Result<Option<HipValues>, Error> {
     if !has_hip {
         return Ok(None);
     }
@@ -197,7 +197,7 @@ pub fn serialize_compressed<W, F>(
 ) -> Vec<u8>
 where
     W: IntoIterator<Item = u8>,
-    F: FnOnce(&mut SketchBytes) -> usize,
+    F: FnOnce(&mut BytesWriter) -> usize,
 {
     let has_hip = hip.is_some();
     let has_window = window.is_some();
@@ -215,7 +215,7 @@ where
         window_bytes + estimated_encoded_pair_bytes(table_num_entries, lg_k)
     };
 
-    let mut bytes = SketchBytes::with_capacity(header_bytes + payload_bytes);
+    let mut bytes = BytesWriter::with_capacity(header_bytes + payload_bytes);
     bytes.write_u8(preamble_ints);
     bytes.write_u8(SERIAL_VERSION);
     bytes.write_u8(Family::CPC.id);

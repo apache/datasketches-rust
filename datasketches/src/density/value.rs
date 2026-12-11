@@ -15,8 +15,9 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
+use crate::error::Error;
 
 /// Marker trait identifying the coordinate types supported by
 /// [`DensitySketch`](crate::density::DensitySketch).
@@ -27,16 +28,17 @@ pub trait DensityValue: private::DensityValue {}
 mod private {
     use std::fmt;
 
-    use crate::codec::SketchBytes;
-    use crate::codec::SketchSlice;
+    use crate::codec::BytesReader;
+    use crate::codec::BytesWriter;
+    use crate::error::Error;
 
     pub trait DensityValue: Copy + Send + Sync + fmt::Debug + 'static {
         const BYTE_LEN: usize;
 
         fn is_finite_val(self) -> bool;
         fn to_f64(self) -> f64;
-        fn write_le(self, buf: &mut SketchBytes);
-        fn read_le(cursor: &mut SketchSlice<'_>) -> std::io::Result<Self>;
+        fn write_le(self, buf: &mut BytesWriter);
+        fn read_le(cursor: &mut BytesReader<'_>) -> Result<Self, Error>;
     }
 }
 
@@ -56,12 +58,12 @@ macro_rules! impl_density_value {
             }
 
             #[inline]
-            fn write_le(self, buf: &mut SketchBytes) {
+            fn write_le(self, buf: &mut BytesWriter) {
                 buf.$write_fn(self);
             }
 
             #[inline]
-            fn read_le(cursor: &mut SketchSlice<'_>) -> std::io::Result<Self> {
+            fn read_le(cursor: &mut BytesReader<'_>) -> Result<Self, Error> {
                 cursor.$read_fn()
             }
         }

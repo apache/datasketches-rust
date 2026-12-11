@@ -19,11 +19,10 @@
 
 use std::fmt;
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::insufficient_data;
-use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::common::NumStdDev;
 use crate::common::SearchCriteria;
@@ -556,19 +555,19 @@ where
         }
         if self.is_estimation_mode() {
             size += 8; // n
-            size += T::serialize_size(self.min_item.as_ref().unwrap());
-            size += T::serialize_size(self.max_item.as_ref().unwrap());
+            size += self.min_item.as_ref().unwrap().serialized_size();
+            size += self.max_item.as_ref().unwrap().serialized_size();
         }
         if self.is_raw_items() {
             for item in self.compactors[0].iter() {
-                size += T::serialize_size(item);
+                size += item.serialized_size();
             }
         } else {
             for c in &self.compactors {
                 // 20-byte compactor preamble + items
                 size += 20;
                 for item in c.iter() {
-                    size += T::serialize_size(item);
+                    size += item.serialized_size();
                 }
             }
         }
@@ -583,7 +582,7 @@ where
     where
         T: ReqValue,
     {
-        let mut out = SketchBytes::with_capacity(self.serialized_size_bytes());
+        let mut out = BytesWriter::with_capacity(self.serialized_size_bytes());
         let preamble_ints = if self.is_estimation_mode() {
             PREAMBLE_INTS_ESTIMATION
         } else {
@@ -644,7 +643,7 @@ where
     where
         T: ReqValue,
     {
-        let mut cursor = SketchSlice::new(bytes);
+        let mut cursor = BytesReader::new(bytes);
         let sketch = ReqSketch::decode(&mut cursor)?;
         ensure_consumed(&cursor, "REQ")?;
         Ok(sketch)
@@ -662,10 +661,10 @@ where
     where
         T: ReqValue,
     {
-        decode_frame(bytes, Self::decode)
+        BytesReader::decode_frame(bytes, Self::decode)
     }
 
-    fn decode(cursor: &mut SketchSlice<'_>) -> Result<Self, Error>
+    fn decode(cursor: &mut BytesReader<'_>) -> Result<Self, Error>
     where
         T: ReqValue,
     {

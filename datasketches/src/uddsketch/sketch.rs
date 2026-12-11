@@ -17,9 +17,8 @@
 
 use std::fmt;
 
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
 use crate::codec::assert::ensure_consumed;
-use crate::codec::deserializer::decode_frame;
 use crate::error::Error;
 use crate::uddsketch::DEFAULT_ALPHA;
 use crate::uddsketch::DEFAULT_MAX_BUCKETS;
@@ -439,7 +438,7 @@ impl UddSketch {
     /// header must be supported and buckets must satisfy ordering, count, budget, and extrema
     /// invariants.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
+        let mut cursor = BytesReader::new(bytes);
         let sketch = deserialize_sketch(&mut cursor)?;
         ensure_consumed(&cursor, "UDDSketch")?;
         Ok(sketch)
@@ -453,7 +452,7 @@ impl UddSketch {
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
     /// frame is truncated, malformed, or violates the sketch's invariants.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        decode_frame(bytes, deserialize_sketch)
+        BytesReader::decode_frame(bytes, deserialize_sketch)
     }
 
     #[allow(clippy::too_many_arguments)]

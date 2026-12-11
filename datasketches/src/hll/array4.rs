@@ -15,8 +15,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::insufficient_data;
 use crate::common::NumStdDev;
 use crate::error::Error;
@@ -283,7 +283,7 @@ impl Array4 {
     }
 
     pub fn deserialize(
-        cursor: &mut SketchSlice<'_>,
+        cursor: &mut BytesReader<'_>,
         cur_min: u8,
         lg_config_k: u8,
         aux_format: AuxFormat,
@@ -403,7 +403,7 @@ impl Array4 {
 
         let aux_count = aux_entries.len() as u32;
         let total_size = HLL_PREAMBLE_SIZE + num_bytes + (aux_count as usize * COUPON_SIZE_BYTES);
-        let mut bytes = SketchBytes::with_capacity(total_size);
+        let mut bytes = BytesWriter::with_capacity(total_size);
 
         write_hll_preamble(
             &mut bytes,
@@ -415,7 +415,7 @@ impl Array4 {
             &self.estimator,
         );
 
-        bytes.write(&self.bytes);
+        bytes.write_slice(&self.bytes);
 
         for (slot, value) in aux_entries.iter().copied() {
             bytes.write_u32_le(Coupon::pack(slot, value).raw());

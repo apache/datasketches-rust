@@ -20,8 +20,8 @@ use std::collections::HashSet;
 use crate::aod::ArrayOfDoublesUnion;
 use crate::aod::CompactArrayOfDoublesSketch;
 use crate::aod::union::CompactUnionSlots;
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
 use crate::error::Error;
@@ -94,10 +94,10 @@ fn compact_header(
     theta: u64,
     num_values: u8,
     num_entries: usize,
-) -> SketchBytes {
+) -> BytesWriter {
     let payload_size =
         num_entries * (size_of::<u64>() + usize::from(num_values) * size_of::<f64>());
-    let mut bytes = SketchBytes::with_capacity(
+    let mut bytes = BytesWriter::with_capacity(
         HEADER_SIZE + if num_entries > 0 { 8 + payload_size } else { 0 },
     );
     bytes.write_u8(PREAMBLE_LONGS);
@@ -128,7 +128,7 @@ fn compact_header(
 }
 
 pub fn deserialize_compact(
-    cursor: &mut SketchSlice<'_>,
+    cursor: &mut BytesReader<'_>,
     seed: u64,
 ) -> Result<CompactArrayOfDoublesSketch, Error> {
     let expected_seed_hash = compute_seed_hash(seed, ErrorKind::InvalidData)?;

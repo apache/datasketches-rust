@@ -18,12 +18,12 @@
 use std::collections::Bound;
 use std::ops::RangeBounds;
 
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
 use crate::error::Error;
 
 /// Checks that the decoder consumed the entire sketch image.
-pub fn ensure_consumed(cursor: &SketchSlice<'_>, context: &str) -> Result<(), Error> {
-    let trailing = cursor.remaining().len();
+pub fn ensure_consumed(reader: &BytesReader<'_>, context: &str) -> Result<(), Error> {
+    let trailing = reader.len();
     if trailing != 0 {
         return Err(Error::deserial(format!(
             "expected end of {context} image, found {trailing} trailing bytes"
@@ -32,8 +32,8 @@ pub fn ensure_consumed(cursor: &SketchSlice<'_>, context: &str) -> Result<(), Er
     Ok(())
 }
 
-pub fn insufficient_data(tag: &'static str) -> impl FnOnce(std::io::Error) -> Error {
-    move |error| Error::insufficient_data_of(tag, error)
+pub fn insufficient_data(tag: &'static str) -> impl FnOnce(Error) -> Error {
+    move |error| Error::insufficient_data_of(tag, error.message())
 }
 
 pub fn ensure_serial_version_is(expected: u8, actual: u8) -> Result<(), Error> {

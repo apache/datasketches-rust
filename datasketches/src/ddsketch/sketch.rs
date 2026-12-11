@@ -17,22 +17,21 @@
 
 use std::fmt;
 
-use super::DEFAULT_RELATIVE_ACCURACY;
-use super::iter::DdSketchIter;
-use super::mapping::IndexMapping;
-use super::mapping::MappingKind;
-use super::serialization::deserialize_compat_sketch;
-use super::serialization::deserialize_native;
-use super::serialization::serialize_compat_sketch;
-use super::serialization::serialize_sketch;
-use super::store::Store;
-use super::store::StoreKind;
-use super::store::validate_store_kind;
-use super::weight::DdSketchWeight;
+use crate::codec::BytesReader;
 use crate::codec::Deserializer;
-use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
-use crate::codec::deserializer::decode_frame;
+use crate::ddsketch::DEFAULT_RELATIVE_ACCURACY;
+use crate::ddsketch::iter::DdSketchIter;
+use crate::ddsketch::mapping::IndexMapping;
+use crate::ddsketch::mapping::MappingKind;
+use crate::ddsketch::serialization::deserialize_compat_sketch;
+use crate::ddsketch::serialization::deserialize_native;
+use crate::ddsketch::serialization::serialize_compat_sketch;
+use crate::ddsketch::serialization::serialize_sketch;
+use crate::ddsketch::store::Store;
+use crate::ddsketch::store::StoreKind;
+use crate::ddsketch::store::validate_store_kind;
+use crate::ddsketch::weight::DdSketchWeight;
 use crate::error::Error;
 
 /// A deserializer for [`DdSketch`] images in the reference compatibility format.
@@ -841,7 +840,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// family, version, and flags must be supported, the weight type must match, and indices,
     /// stores, and weights must be within bounds.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
+        let mut cursor = BytesReader::new(bytes);
         let sketch = deserialize_native(&mut cursor)?;
         ensure_consumed(&cursor, "DDSketch")?;
         Ok(sketch)
@@ -882,7 +881,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// flags must be supported, the weight type must match, and indices, stores, and weights must
     /// be within bounds.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        decode_frame(bytes, deserialize_native)
+        BytesReader::decode_frame(bytes, deserialize_native)
     }
 
     /// Serializes this sketch into bytes in the reference compatibility format.

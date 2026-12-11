@@ -17,8 +17,8 @@
 
 use std::hash::Hash;
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::insufficient_data;
 use crate::error::Error;
 
@@ -35,57 +35,57 @@ pub const EMPTY_FLAG_MASK: u8 = 5;
 
 /// Trait for serializing and deserializing frequent item values.
 pub trait FrequentItemValue: Sized + Eq + Hash {
-    /// Returns the size in bytes required to serialize the given item.
-    fn serialize_size(item: &Self) -> usize;
-    /// Serializes the item into the given byte buffer.
-    fn serialize_value(&self, bytes: &mut SketchBytes);
-    /// Deserializes an item from the given byte cursor.
-    fn deserialize_value(cursor: &mut SketchSlice<'_>) -> Result<Self, Error>;
+    /// Returns the encoded size of this value in bytes.
+    fn serialized_size(&self) -> usize;
+
+    /// Appends the encoding of this value to `writer`.
+    fn serialize_value(&self, writer: &mut BytesWriter);
+
+    /// Decodes one value from `reader`, advancing it past the bytes consumed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the value is truncated or malformed.
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error>;
 }
 
 impl FrequentItemValue for String {
-    fn serialize_size(item: &Self) -> usize {
-        size_of::<u32>() + item.len()
+    fn serialized_size(&self) -> usize {
+        size_of::<u32>() + self.len()
     }
 
-    fn serialize_value(&self, bytes: &mut SketchBytes) {
-        let bs = self.as_bytes();
-        bytes.write_u32_le(bs.len() as u32);
-        bytes.write(bs);
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        writer.write_u32_le(self.len() as u32);
+        writer.write_slice(self.as_bytes());
     }
 
-    fn deserialize_value(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let len = cursor
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        let len = reader
             .read_u32_le()
             .map_err(insufficient_data("string item length"))? as usize;
-        let available_bytes = cursor.remaining().len();
-        if available_bytes < len {
-            return Err(Error::insufficient_data_of(
-                "string item payload",
-                format_args!("expected {len} bytes, got {available_bytes}"),
-            ));
-        }
-        let value = std::str::from_utf8(&cursor.remaining()[..len])
-            .map(str::to_owned)
-            .map_err(|_| Error::deserial("invalid UTF-8 string payload"))?;
-        cursor.advance(len);
+        let value = reader
+            .read_slice(len)
+            .map_err(insufficient_data("string item payload"))?;
+        let value = std::str::from_utf8(value)
+            .map_err(|_| Error::deserial("invalid UTF-8 string payload"))?
+            .to_owned();
         Ok(value)
     }
 }
 
 macro_rules! impl_primitive {
-    ($name:ty, $read:ident, $write:ident) => {
+    ($name:ty, $write:ident, $read:ident) => {
         impl FrequentItemValue for $name {
-            fn serialize_size(_item: &Self) -> usize {
+            fn serialized_size(&self) -> usize {
                 size_of::<$name>()
             }
 
-            fn serialize_value(&self, bytes: &mut SketchBytes) {
-                bytes.$write(*self);
+            fn serialize_value(&self, writer: &mut BytesWriter) {
+                writer.$write(*self);
             }
 
-            fn deserialize_value(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
-                cursor
+            fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+                reader
                     .$read()
                     .map_err(insufficient_data(concat!(stringify!($name), " item")))
             }
@@ -93,5 +93,5 @@ macro_rules! impl_primitive {
     };
 }
 
-impl_primitive!(i64, read_i64_le, write_i64_le);
-impl_primitive!(u64, read_u64_le, write_u64_le);
+impl_primitive!(i64, write_i64_le, read_i64_le);
+impl_primitive!(u64, write_u64_le, read_u64_le);

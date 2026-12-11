@@ -22,8 +22,8 @@ use std::fmt;
 use std::mem::size_of;
 use std::ops::Deref;
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::insufficient_data;
 use crate::error::Error;
 
@@ -124,91 +124,95 @@ impl Ord for ReqFloat<f64> {
 /// [`ReqSketch::deserialize`](crate::req::ReqSketch::deserialize). The encoded form must preserve
 /// the item's ordering across a round trip.
 pub trait ReqValue: Sized {
-    /// Returns the serialized size of `item` in bytes.
-    fn serialize_size(item: &Self) -> usize;
+    /// Returns the encoded size of this value in bytes.
+    fn serialized_size(&self) -> usize;
 
-    /// Serializes this value into `bytes`.
-    fn serialize_value(&self, bytes: &mut SketchBytes);
+    /// Appends the encoding of this value to `writer`.
+    fn serialize_value(&self, writer: &mut BytesWriter);
 
-    /// Deserializes one value from `cursor`.
-    fn deserialize_value(cursor: &mut SketchSlice<'_>) -> Result<Self, Error>;
+    /// Decodes one value from `reader`, advancing it past the bytes consumed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the value is truncated or malformed.
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error>;
 }
 
 impl ReqValue for i32 {
-    fn serialize_size(_item: &Self) -> usize {
+    fn serialized_size(&self) -> usize {
         size_of::<Self>()
     }
 
-    fn serialize_value(&self, bytes: &mut SketchBytes) {
-        bytes.write_i32_le(*self);
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        writer.write_i32_le(*self);
     }
 
-    fn deserialize_value(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        cursor
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        reader
             .read_i32_le()
             .map_err(insufficient_data("failed to read i32 from REQ sketch"))
     }
 }
 
 impl ReqValue for i64 {
-    fn serialize_size(_item: &Self) -> usize {
+    fn serialized_size(&self) -> usize {
         size_of::<Self>()
     }
 
-    fn serialize_value(&self, bytes: &mut SketchBytes) {
-        bytes.write_i64_le(*self);
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        writer.write_i64_le(*self);
     }
 
-    fn deserialize_value(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        cursor
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        reader
             .read_i64_le()
             .map_err(insufficient_data("failed to read i64 from REQ sketch"))
     }
 }
 
 impl ReqValue for u32 {
-    fn serialize_size(_item: &Self) -> usize {
+    fn serialized_size(&self) -> usize {
         size_of::<Self>()
     }
 
-    fn serialize_value(&self, bytes: &mut SketchBytes) {
-        bytes.write_u32_le(*self);
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        writer.write_u32_le(*self);
     }
 
-    fn deserialize_value(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        cursor
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        reader
             .read_u32_le()
             .map_err(insufficient_data("failed to read u32 from REQ sketch"))
     }
 }
 
 impl ReqValue for u64 {
-    fn serialize_size(_item: &Self) -> usize {
+    fn serialized_size(&self) -> usize {
         size_of::<Self>()
     }
 
-    fn serialize_value(&self, bytes: &mut SketchBytes) {
-        bytes.write_u64_le(*self);
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        writer.write_u64_le(*self);
     }
 
-    fn deserialize_value(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        cursor
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        reader
             .read_u64_le()
             .map_err(insufficient_data("failed to read u64 from REQ sketch"))
     }
 }
 
 impl ReqValue for ReqFloat<f32> {
-    fn serialize_size(_item: &Self) -> usize {
+    fn serialized_size(&self) -> usize {
         size_of::<Self>()
     }
 
-    fn serialize_value(&self, bytes: &mut SketchBytes) {
-        bytes.write_f32_le(self.0);
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        writer.write_f32_le(**self);
     }
 
-    fn deserialize_value(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let value = cursor
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        let value = reader
             .read_f32_le()
             .map_err(insufficient_data("failed to read f32 from REQ sketch"))?;
         Self::new(value).map_err(|_| Error::deserial("REQ float must not be NaN"))
@@ -216,16 +220,16 @@ impl ReqValue for ReqFloat<f32> {
 }
 
 impl ReqValue for ReqFloat<f64> {
-    fn serialize_size(_item: &Self) -> usize {
+    fn serialized_size(&self) -> usize {
         size_of::<Self>()
     }
 
-    fn serialize_value(&self, bytes: &mut SketchBytes) {
-        bytes.write_f64_le(self.0);
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        writer.write_f64_le(**self);
     }
 
-    fn deserialize_value(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let value = cursor
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        let value = reader
             .read_f64_le()
             .map_err(insufficient_data("failed to read f64 from REQ sketch"))?;
         Self::new(value).map_err(|_| Error::deserial("REQ float must not be NaN"))

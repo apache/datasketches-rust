@@ -19,15 +19,14 @@ use std::cmp::Ordering;
 use std::fmt;
 use std::num::NonZeroU64;
 
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
-use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::error::Error;
 
@@ -2038,7 +2037,7 @@ fn serialize_compressed(
         total_size += centroids.len() * (size_of::<f64>() + size_of::<u64>());
     }
 
-    let mut bytes = SketchBytes::with_capacity(total_size);
+    let mut bytes = BytesWriter::with_capacity(total_size);
     bytes.write_u8(if is_empty || is_single_value {
         PREAMBLE_LONGS_EMPTY_OR_SINGLE
     } else {
@@ -2080,7 +2079,7 @@ fn serialize_compressed(
 }
 
 impl TDigestMut {
-    fn deserialize_impl(cursor: &mut SketchSlice<'_>, is_f32: bool) -> Result<Self, Error> {
+    fn deserialize_impl(cursor: &mut BytesReader<'_>, is_f32: bool) -> Result<Self, Error> {
         let preamble_longs = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_longs"))?;
@@ -2266,8 +2265,8 @@ impl TDigestMut {
 
     // compatibility with the format of the reference implementation
     // default byte order of ByteBuffer is used there, which is big endian
-    fn deserialize_compat(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        fn make_error(tag: &'static str) -> impl FnOnce(std::io::Error) -> Error {
+    fn deserialize_compat(cursor: &mut BytesReader<'_>) -> Result<Self, Error> {
+        fn make_error(tag: &'static str) -> impl FnOnce(Error) -> Error {
             move |_| Error::insufficient_data_of("compat format", tag)
         }
 
@@ -2275,7 +2274,7 @@ impl TDigestMut {
         let ty = u32::from(cursor.read_u8().map_err(make_error("type"))?);
         match ty {
             COMPAT_DOUBLE => {
-                fn make_error(tag: &'static str) -> impl FnOnce(std::io::Error) -> Error {
+                fn make_error(tag: &'static str) -> impl FnOnce(Error) -> Error {
                     move |_| Error::insufficient_data_of("compat double format", tag)
                 }
                 // compatibility with asBytes()
@@ -2342,7 +2341,7 @@ impl TDigestMut {
                 ))
             }
             COMPAT_FLOAT => {
-                fn make_error(tag: &'static str) -> impl FnOnce(std::io::Error) -> Error {
+                fn make_error(tag: &'static str) -> impl FnOnce(Error) -> Error {
                     move |_| Error::insufficient_data_of("compat float format", tag)
                 }
                 // COMPAT_FLOAT: compatibility with asSmallBytes()
@@ -2447,7 +2446,7 @@ impl TDigestDeserializer {
 
 impl Deserializer<TDigestMut> for TDigestDeserializer {
     fn deserialize(self, bytes: &[u8]) -> Result<TDigestMut, Error> {
-        let mut cursor = SketchSlice::new(bytes);
+        let mut cursor = BytesReader::new(bytes);
         let digest = TDigestMut::deserialize_impl(&mut cursor, self.is_f32)?;
         ensure_consumed(&cursor, "TDigest")?;
         Ok(digest)
@@ -2456,7 +2455,7 @@ impl Deserializer<TDigestMut> for TDigestDeserializer {
 
 impl FrameDeserializer<TDigestMut> for TDigestDeserializer {
     fn deserialize_frame(self, bytes: &[u8]) -> Result<(TDigestMut, &[u8]), Error> {
-        decode_frame(bytes, |cursor| {
+        BytesReader::decode_frame(bytes, |cursor| {
             TDigestMut::deserialize_impl(cursor, self.is_f32)
         })
     }

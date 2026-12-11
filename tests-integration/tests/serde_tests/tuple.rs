@@ -18,12 +18,11 @@
 use std::cell::Cell;
 use std::fmt::Debug;
 use std::fs;
-use std::io;
 use std::path::PathBuf;
 
+use datasketches::codec::BytesReader;
+use datasketches::codec::BytesWriter;
 use datasketches::codec::SeededDeserializer;
-use datasketches::codec::SketchBytes;
-use datasketches::codec::SketchSlice;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
 use datasketches::tuple::CompactTupleSketch;
@@ -356,31 +355,28 @@ impl Clone for Tags {
 }
 
 impl TupleSummaryValue for Tags {
-    fn serialize_size(&self) -> usize {
+    fn serialized_size(&self) -> usize {
         4 + self.0.iter().map(|tag| 4 + tag.len()).sum::<usize>()
     }
 
-    fn serialize_value(&self, bytes: &mut SketchBytes) {
-        bytes.write_u32_le(self.0.len() as u32);
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        writer.write_u32_le(self.0.len() as u32);
         for tag in &self.0 {
-            bytes.write_u32_le(tag.len() as u32);
-            bytes.write(tag.as_bytes());
+            writer.write_u32_le(tag.len() as u32);
+            writer.write_slice(tag.as_bytes());
         }
     }
 
-    fn deserialize_value(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let malformed = |_: io::Error| Error::new(ErrorKind::InvalidData, "malformed tags");
-        let count = cursor.read_u32_le().map_err(malformed)?;
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        let count = reader.read_u32_le()?;
         let mut tags = Vec::new();
         for _ in 0..count {
-            let mut tag = vec![0; cursor.read_u32_le().map_err(malformed)? as usize];
-            cursor.read_exact(&mut tag).map_err(malformed)?;
-            tags.push(
-                String::from_utf8(tag)
-                    .map_err(|_| Error::new(ErrorKind::InvalidData, "tag is not UTF-8"))?,
-            );
+            let len = reader.read_u32_le()? as usize;
+            let tag = std::str::from_utf8(reader.read_slice(len)?)
+                .map_err(|_| Error::new(ErrorKind::InvalidData, "tag is not UTF-8"))?;
+            tags.push(tag.to_owned());
         }
-        Ok(Tags(tags))
+        Ok(Self(tags))
     }
 }
 

@@ -18,8 +18,8 @@
 use std::fs;
 use std::path::PathBuf;
 
+use datasketches::codec::BytesWriter;
 use datasketches::codec::SeededDeserializer;
-use datasketches::codec::SketchBytes;
 use datasketches::common::NumStdDev;
 use datasketches::error::ErrorKind;
 use datasketches::theta::CompactThetaSketch;
@@ -35,19 +35,19 @@ use crate::serialization_test_data;
 fn serialize_v2_exact(entries: &[u64]) -> Vec<u8> {
     let current = ThetaSketchBuilder::default().build().unwrap().compact(true);
     let current_bytes = current.serialize();
-    let mut bytes = SketchBytes::with_capacity((2 + entries.len()) * size_of::<u64>());
-    bytes.write_u8(2); // preamble longs
-    bytes.write_u8(2); // serialization version
-    bytes.write_u8(current_bytes[2]); // theta family ID
-    bytes.write_u8(0); // unused
-    bytes.write_u16_le(0); // unused
-    bytes.write_u16_le(current.seed_hash());
-    bytes.write_u32_le(entries.len() as u32);
-    bytes.write_u32_le(0); // unused
+    let mut writer = BytesWriter::with_capacity((2 + entries.len()) * size_of::<u64>());
+    writer.write_u8(2); // preamble longs
+    writer.write_u8(2); // serialization version
+    writer.write_u8(current_bytes[2]); // theta family ID
+    writer.write_u8(0); // unused
+    writer.write_u16_le(0); // unused
+    writer.write_u16_le(current.seed_hash());
+    writer.write_u32_le(entries.len() as u32);
+    writer.write_u32_le(0); // unused
     for &entry in entries {
-        bytes.write_u64_le(entry);
+        writer.write_u64_le(entry);
     }
-    bytes.into_bytes()
+    writer.into_bytes()
 }
 
 fn test_sketch_file(path: PathBuf, expected_cardinality: usize, use_compressed_round_trip: bool) {

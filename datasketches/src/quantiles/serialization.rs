@@ -17,17 +17,16 @@
 
 use std::iter;
 
-use super::QuantilesSketch;
-use super::QuantilesValue;
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
-use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::error::Error;
+use crate::quantiles::QuantilesSketch;
+use crate::quantiles::QuantilesValue;
 
 const SERIAL_VERSION: u8 = 3;
 const EMPTY_PREAMBLE_LONGS: u8 = Family::QUANTILES.min_pre_longs;
@@ -38,20 +37,19 @@ const FLAG_COMPACT: u8 = 1 << 3;
 const FLAG_ORDERED: u8 = 1 << 4;
 
 fn deserialize_item<T: QuantilesValue>(
-    input: &mut SketchSlice<'_>,
+    input: &mut BytesReader<'_>,
     compact: bool,
 ) -> Result<T, Error> {
     if compact {
-        return T::deserialize(input);
+        return T::deserialize_value(input);
     }
 
-    let mut bytes = [0; size_of::<f64>()];
-    input
-        .read_exact(&mut bytes)
+    let slot_bytes = input
+        .read_slice(size_of::<f64>())
         .map_err(insufficient_data("noncompact double slot"))?;
-    let mut slot = SketchSlice::new(&bytes);
-    let item = T::deserialize(&mut slot)?;
-    if !slot.remaining().is_empty() {
+    let mut slot = BytesReader::new(slot_bytes);
+    let item = T::deserialize_value(&mut slot)?;
+    if !slot.is_empty() {
         return Err(Error::deserial(
             "a noncompact item must consume one double slot",
         ));
@@ -87,7 +85,7 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
             .chain(self.levels.iter().flatten())
             .map(T::serialized_size)
             .sum::<usize>();
-        let mut bytes = SketchBytes::with_capacity(usize::from(preamble_longs) * 8 + item_bytes);
+        let mut bytes = BytesWriter::with_capacity(usize::from(preamble_longs) * 8 + item_bytes);
         bytes.write_u8(preamble_longs);
         bytes.write_u8(SERIAL_VERSION);
         bytes.write_u8(Family::QUANTILES.id);
@@ -97,13 +95,13 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
 
         if let Some((min, max)) = self.min_item().zip(self.max_item()) {
             bytes.write_u64_le(self.total_weight());
-            T::serialize(min, &mut bytes);
-            T::serialize(max, &mut bytes);
+            min.serialize_value(&mut bytes);
+            max.serialize_value(&mut bytes);
 
             let mut base: Vec<_> = self.levels[0].iter().collect();
             base.sort_unstable();
             for item in base.into_iter().chain(self.levels[1..].iter().flatten()) {
-                T::serialize(item, &mut bytes);
+                item.serialize_value(&mut bytes);
             }
         }
         bytes.into_bytes()
@@ -122,7 +120,7 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
     /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. The item
     /// encoding must satisfy the format's size requirements. Errors from
-    /// [`QuantilesValue::deserialize`] are propagated.
+    /// [`QuantilesValue::deserialize_value`] are propagated.
     ///
     /// # Cross-language compatibility
     ///
@@ -131,7 +129,7 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
     /// [`QuantilesFloat<f64>`](crate::quantiles::QuantilesFloat) to read noncompact doubles written
     /// by DataSketches Java's `toByteArray()`.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
+        let mut cursor = BytesReader::new(bytes);
         let sketch = QuantilesSketch::decode(&mut cursor)?;
         ensure_consumed(&cursor, "Classic Quantiles")?;
         Ok(sketch)
@@ -144,12 +142,12 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
     ///
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
     /// frame is truncated, malformed, or violates the sketch's invariants. Errors from
-    /// [`QuantilesValue::deserialize`] are propagated.
+    /// [`QuantilesValue::deserialize_value`] are propagated.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        decode_frame(bytes, Self::decode)
+        BytesReader::decode_frame(bytes, Self::decode)
     }
 
-    fn decode(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
+    fn decode(input: &mut BytesReader<'_>) -> Result<Self, Error> {
         let preamble_longs = input
             .read_u8()
             .map_err(insufficient_data("preamble longs"))?;

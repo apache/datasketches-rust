@@ -19,15 +19,14 @@ use std::fmt;
 use std::hash::Hash;
 use std::hash::Hasher;
 
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::insufficient_data;
-use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::countmin::CountMinValue;
 use crate::countmin::UnsignedCountMinValue;
@@ -495,7 +494,7 @@ impl<T: CountMinValue> CountMinSketch<T> {
         } else {
             value_size + (self.counts.len() * value_size)
         };
-        let mut bytes = SketchBytes::with_capacity(header_size + payload_size);
+        let mut bytes = BytesWriter::with_capacity(header_size + payload_size);
 
         bytes.write_u8(PREAMBLE_LONGS_SHORT);
         bytes.write_u8(self.serial_version as u8);
@@ -516,9 +515,9 @@ impl<T: CountMinValue> CountMinSketch<T> {
             return bytes.into_bytes();
         }
 
-        bytes.write(&self.total_weight.to_bytes());
+        bytes.write_slice(&self.total_weight.to_bytes());
         for count in &self.counts {
-            bytes.write(&count.to_bytes());
+            bytes.write_slice(&count.to_bytes());
         }
         bytes.into_bytes()
     }
@@ -628,12 +627,12 @@ impl<T: CountMinValue> CountMinSketch<T> {
     }
 
     fn deserialize_inner(
-        cursor: &mut SketchSlice<'_>,
+        cursor: &mut BytesReader<'_>,
         seed: u64,
         require_eof: bool,
     ) -> Result<Self, Error> {
         fn read_value<T: CountMinValue>(
-            cursor: &mut SketchSlice<'_>,
+            cursor: &mut BytesReader<'_>,
             tag: &'static str,
         ) -> Result<T, Error> {
             let mut bs = [0u8; 8];
@@ -764,7 +763,7 @@ impl<T: CountMinValue> CountMinSketch<T> {
 
 impl<T: CountMinValue> Deserializer<CountMinSketch<T>> for SeededDeserializer {
     fn deserialize(self, bytes: &[u8]) -> Result<CountMinSketch<T>, Error> {
-        let mut cursor = SketchSlice::new(bytes);
+        let mut cursor = BytesReader::new(bytes);
         let sketch = CountMinSketch::deserialize_inner(&mut cursor, self.seed(), true)?;
         ensure_consumed(&cursor, "CountMin")?;
         Ok(sketch)
@@ -773,7 +772,7 @@ impl<T: CountMinValue> Deserializer<CountMinSketch<T>> for SeededDeserializer {
 
 impl<T: CountMinValue> FrameDeserializer<CountMinSketch<T>> for SeededDeserializer {
     fn deserialize_frame(self, bytes: &[u8]) -> Result<(CountMinSketch<T>, &[u8]), Error> {
-        decode_frame(bytes, |cursor| {
+        BytesReader::decode_frame(bytes, |cursor| {
             CountMinSketch::deserialize_inner(cursor, self.seed(), false)
         })
     }

@@ -15,7 +15,6 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use crate::codec::SketchSlice;
 use crate::error::Error;
 
 /// A deserializer for a complete sketch image in a byte slice.
@@ -62,14 +61,4 @@ impl SeededDeserializer {
     pub fn seed(&self) -> u64 {
         self.seed
     }
-}
-
-#[allow(dead_code)] // unused when no self-delimiting sketch feature is enabled
-pub fn decode_frame<T>(
-    bytes: &[u8],
-    f: impl FnOnce(&mut SketchSlice<'_>) -> Result<T, Error>,
-) -> Result<(T, &[u8]), Error> {
-    let mut cursor = SketchSlice::new(bytes);
-    let value = f(&mut cursor)?;
-    Ok((value, cursor.remaining()))
 }

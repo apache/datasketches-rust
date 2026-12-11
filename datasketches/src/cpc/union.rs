@@ -67,7 +67,7 @@
 use std::fmt;
 use std::iter::Empty;
 
-use crate::codec::SketchBytes;
+use crate::codec::BytesWriter;
 use crate::cpc::CpcSketch;
 use crate::cpc::DEFAULT_LG_K;
 use crate::cpc::Flavor;
@@ -554,7 +554,7 @@ fn encode_all_matrix_pairs(
     matrix: &[u64],
     num_pairs: u32,
     lg_k: u8,
-    bytes: &mut SketchBytes,
+    bytes: &mut BytesWriter,
 ) -> usize {
     let mut encoder = PairEncoder::new(num_pairs, lg_k, bytes);
     for (row, &word) in matrix.iter().enumerate() {
@@ -574,7 +574,7 @@ fn encode_pinned_matrix_pairs(
     matrix: &[u64],
     num_pairs: u32,
     lg_k: u8,
-    bytes: &mut SketchBytes,
+    bytes: &mut BytesWriter,
 ) -> usize {
     let mut encoder = PairEncoder::new(num_pairs, lg_k, bytes);
     for (row, &word) in matrix.iter().enumerate() {
@@ -598,7 +598,7 @@ fn encode_sliding_matrix_pairs(
     clear_mask: u64,
     flip_mask: u64,
     num_pairs: u32,
-    bytes: &mut SketchBytes,
+    bytes: &mut BytesWriter,
 ) -> usize {
     debug_assert!(offset <= 56);
     let pseudo_phase = determine_pseudo_phase(lg_k, num_coupons);

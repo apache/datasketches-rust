@@ -15,19 +15,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use super::MAX_DENSE_BINS;
-use super::mapping::IndexMapping;
-use super::mapping::MappingKind;
-use super::sketch::DdSketch;
-use super::sketch::SummaryState;
-use super::store::MAX_DENSE_LEN;
-use super::store::Store;
-use super::store::StoreKind;
-use super::store::span_u64;
-use super::weight::CONFIG_FLOAT_WEIGHTS;
-use super::weight::DdSketchWeight;
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -39,6 +28,17 @@ use crate::codec::varint::encode_uvarint64;
 use crate::codec::varint::encode_varint64;
 use crate::codec::varint::uvarint64_size;
 use crate::codec::varint::varint64_size;
+use crate::ddsketch::MAX_DENSE_BINS;
+use crate::ddsketch::mapping::IndexMapping;
+use crate::ddsketch::mapping::MappingKind;
+use crate::ddsketch::sketch::DdSketch;
+use crate::ddsketch::sketch::SummaryState;
+use crate::ddsketch::store::MAX_DENSE_LEN;
+use crate::ddsketch::store::Store;
+use crate::ddsketch::store::StoreKind;
+use crate::ddsketch::store::span_u64;
+use crate::ddsketch::weight::CONFIG_FLOAT_WEIGHTS;
+use crate::ddsketch::weight::DdSketchWeight;
 use crate::error::Error;
 
 // Native DDSKETCH preamble constants (3 longs = 24 bytes).
@@ -157,7 +157,7 @@ pub fn serialize_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Vec<u8> {
         summary_bytes + sketch.zero_weight().native_size() + neg_bytes + pos_bytes
     };
 
-    let mut out = SketchBytes::with_capacity(PREAMBLE_BYTES + payload_bytes);
+    let mut out = BytesWriter::with_capacity(PREAMBLE_BYTES + payload_bytes);
     out.write_u8(PREAMBLE_LONGS);
     out.write_u8(SERIAL_VERSION);
     out.write_u8(Family::DDSKETCH.id);
@@ -222,7 +222,7 @@ pub fn serialize_compat_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Resul
         )));
     }
 
-    let mut out = SketchBytes::with_capacity(
+    let mut out = BytesWriter::with_capacity(
         summary_bytes + 17 + zero_bytes + neg_plan.bytes + pos_plan.bytes,
     );
     if let SummaryState::Active { min, max, sum } = summary {
@@ -323,7 +323,7 @@ fn decode_store_kind(store_tag: u8, max_bins_u32: u32) -> Result<StoreKind, Erro
 }
 
 pub fn deserialize_native<W: DdSketchWeight>(
-    cursor: &mut SketchSlice<'_>,
+    cursor: &mut BytesReader<'_>,
 ) -> Result<DdSketch<W>, Error> {
     let preamble_longs = cursor
         .read_u8()
@@ -644,7 +644,7 @@ fn choose_native_bin_encoding<W: DdSketchWeight>(store: &Store<W>) -> (NativeBin
 }
 
 fn encode_native_store<W: DdSketchWeight>(
-    out: &mut SketchBytes,
+    out: &mut BytesWriter,
     store: &Store<W>,
     choice: NativeBinChoice,
 ) {
@@ -698,7 +698,7 @@ fn validate_mapping_bounds(mapping: &IndexMapping, lo: i32, hi: i32) -> Result<(
 }
 
 fn decode_native_store<W: DdSketchWeight>(
-    cursor: &mut SketchSlice<'_>,
+    cursor: &mut BytesReader<'_>,
     store: &mut Store<W>,
     mapping: &IndexMapping,
     is_dense_target: bool,
@@ -973,7 +973,7 @@ fn choose_compat_bin_encoding<W: DdSketchWeight>(store: &Store<W>) -> Result<Com
 }
 
 fn encode_compat_store<W: DdSketchWeight>(
-    out: &mut SketchBytes,
+    out: &mut BytesWriter,
     store: &Store<W>,
     flag_type: u8,
     choice: CompatBinChoice,
@@ -1084,7 +1084,7 @@ fn scan_datadog_stream<W: DdSketchWeight>(
     let mut summary_min = f64::INFINITY;
     let mut summary_max = f64::NEG_INFINITY;
 
-    let mut cursor = SketchSlice::new(bytes);
+    let mut cursor = BytesReader::new(bytes);
     while !cursor.remaining().is_empty() {
         let flag = cursor.read_u8().map_err(insufficient_data("flag"))?;
         let flag_type = flag & DD_FLAG_TYPE_MASK;
@@ -1293,7 +1293,7 @@ impl IndexRangeTracker {
 }
 
 fn scan_datadog_store_block<W: DdSketchWeight>(
-    cursor: &mut SketchSlice<'_>,
+    cursor: &mut BytesReader<'_>,
     subflag: u8,
     sign: Sign,
     tracker: &mut IndexRangeTracker,
@@ -1427,7 +1427,7 @@ fn validate_contiguous_bounds(
 }
 
 #[inline]
-pub fn encode_varfloat64(out: &mut SketchBytes, v: f64) {
+pub fn encode_varfloat64(out: &mut BytesWriter, v: f64) {
     let bits = (v + 1.0).to_bits().wrapping_sub(ONE_F64_BITS);
     let mut x = bits.rotate_left(VARFLOAT_ROTATE);
     for _ in 0..(MAX_VAR_LEN_64 - 1) {
@@ -1458,7 +1458,7 @@ pub fn varfloat64_size(v: f64) -> usize {
 }
 
 #[inline]
-pub fn decode_varfloat64(cursor: &mut SketchSlice<'_>, tag: &'static str) -> Result<f64, Error> {
+pub fn decode_varfloat64(cursor: &mut BytesReader<'_>, tag: &'static str) -> Result<f64, Error> {
     let mut x = 0_u64;
     let mut shift = 57_u32;
     for i in 0..MAX_VAR_LEN_64 {
@@ -1519,12 +1519,12 @@ mod tests {
             ),
         ];
         for &(val, expected) in cases {
-            let mut buf = SketchBytes::default();
+            let mut buf = BytesWriter::default();
             encode_varfloat64(&mut buf, val);
             let bytes = buf.into_bytes();
             assert_eq!(bytes, expected, "varfloat64({val})");
             assert_eq!(varfloat64_size(val), expected.len(), "size({val})");
-            let mut slice = SketchSlice::new(&bytes);
+            let mut slice = BytesReader::new(&bytes);
             assert_eq!(decode_varfloat64(&mut slice, "test").unwrap(), val);
             assert!(slice.remaining().is_empty());
         }

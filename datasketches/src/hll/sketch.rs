@@ -18,11 +18,10 @@
 use std::fmt;
 use std::hash::Hash;
 
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
-use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::common::NumStdDev;
 use crate::error::Error;
@@ -371,7 +370,7 @@ impl HllSketch {
     /// assert_eq!(decoded.estimate(), sketch.estimate());
     /// ```
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
+        let mut cursor = BytesReader::new(bytes);
         let sketch = HllSketch::deserialize_inner(&mut cursor)?;
         ensure_consumed(&cursor, "HLL")?;
         Ok(sketch)
@@ -385,10 +384,10 @@ impl HllSketch {
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
     /// frame is truncated, malformed, or violates the sketch's invariants.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        decode_frame(bytes, Self::deserialize_inner)
+        BytesReader::decode_frame(bytes, Self::deserialize_inner)
     }
 
-    fn deserialize_inner(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
+    fn deserialize_inner(cursor: &mut BytesReader<'_>) -> Result<Self, Error> {
         let preamble_ints = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_ints"))?;

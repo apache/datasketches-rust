@@ -27,8 +27,8 @@
 
 use std::borrow::Borrow;
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
 use crate::error::Error;
@@ -66,9 +66,9 @@ where
     let pre_longs = compact_state.uncompressed_preamble_longs();
     let entries_size: usize = retained_entries
         .iter()
-        .map(|entry| 8 + entry.borrow().summary().serialize_size())
+        .map(|entry| 8 + entry.borrow().summary().serialized_size())
         .sum();
-    let mut bytes = SketchBytes::with_capacity(8 * pre_longs as usize + entries_size);
+    let mut bytes = BytesWriter::with_capacity(8 * pre_longs as usize + entries_size);
 
     bytes.write_u8(pre_longs);
     bytes.write_u8(SERIAL_VERSION);
@@ -104,39 +104,38 @@ where
 /// Implement this trait for a summary type to make it (de)serializable by
 /// [`CompactTupleSketch`](crate::tuple::CompactTupleSketch). The encoding is entirely up to the
 /// implementation; both fixed-width summaries (such as a `u64` counter) and variable-width
-/// summaries (such as an array of doubles whose length is encoded in the bytes) are supported by
-/// advancing the cursor past exactly the bytes read.
+/// summaries (such as an array of doubles whose length is encoded in the bytes) are supported.
 pub trait TupleSummaryValue: Sized {
-    /// Returns the size in bytes required to serialize this summary.
-    fn serialize_size(&self) -> usize;
+    /// Returns the encoded size of this value in bytes.
+    fn serialized_size(&self) -> usize;
 
-    /// Serializes the summary into the byte buffer.
-    fn serialize_value(&self, bytes: &mut SketchBytes);
+    /// Appends the encoding of this value to `writer`.
+    fn serialize_value(&self, writer: &mut BytesWriter);
 
-    /// Deserializes a summary from the byte cursor, advancing it past the bytes consumed.
+    /// Decodes one value from `reader`, advancing it past the bytes consumed.
     ///
     /// # Errors
     ///
-    /// Returns an error if the cursor holds too few bytes or the encoding is otherwise malformed.
-    fn deserialize_value(cursor: &mut SketchSlice<'_>) -> Result<Self, Error>;
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the value is truncated or malformed.
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error>;
 }
 
 macro_rules! impl_primitive_summary {
-    ($name:ty, $read:ident, $write:ident) => {
+    ($name:ty, $write:ident, $read:ident) => {
         impl TupleSummaryValue for $name {
             #[inline]
-            fn serialize_size(&self) -> usize {
+            fn serialized_size(&self) -> usize {
                 size_of::<$name>()
             }
 
             #[inline]
-            fn serialize_value(&self, bytes: &mut SketchBytes) {
-                bytes.$write(*self);
+            fn serialize_value(&self, writer: &mut BytesWriter) {
+                writer.$write(*self);
             }
 
             #[inline]
-            fn deserialize_value(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
-                cursor
+            fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+                reader
                     .$read()
                     .map_err(insufficient_data(concat!(stringify!($name), " summary")))
             }
@@ -144,9 +143,9 @@ macro_rules! impl_primitive_summary {
     };
 }
 
-impl_primitive_summary!(u32, read_u32_le, write_u32_le);
-impl_primitive_summary!(u64, read_u64_le, write_u64_le);
-impl_primitive_summary!(i32, read_i32_le, write_i32_le);
-impl_primitive_summary!(i64, read_i64_le, write_i64_le);
-impl_primitive_summary!(f32, read_f32_le, write_f32_le);
-impl_primitive_summary!(f64, read_f64_le, write_f64_le);
+impl_primitive_summary!(u32, write_u32_le, read_u32_le);
+impl_primitive_summary!(u64, write_u64_le, read_u64_le);
+impl_primitive_summary!(i32, write_i32_le, read_i32_le);
+impl_primitive_summary!(i64, write_i64_le, read_i64_le);
+impl_primitive_summary!(f32, write_f32_le, read_f32_le);
+impl_primitive_summary!(f64, write_f64_le, read_f64_le);

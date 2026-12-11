@@ -19,8 +19,8 @@ use std::cmp::Ordering;
 use std::fmt::Debug;
 use std::fs;
 
-use datasketches::codec::SketchBytes;
-use datasketches::codec::SketchSlice;
+use datasketches::codec::BytesReader;
+use datasketches::codec::BytesWriter;
 use datasketches::common::SearchCriteria;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
@@ -58,16 +58,16 @@ impl PartialOrd for NumericString {
 impl QuantilesValue for NumericString {
     const MIN_SERIALIZED_SIZE: usize = String::MIN_SERIALIZED_SIZE;
 
-    fn serialized_size(value: &Self) -> usize {
-        String::serialized_size(&value.0)
+    fn serialized_size(&self) -> usize {
+        self.0.serialized_size()
     }
 
-    fn serialize(value: &Self, bytes: &mut SketchBytes) {
-        String::serialize(&value.0, bytes);
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        self.0.serialize_value(writer);
     }
 
-    fn deserialize(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        String::deserialize(input).map(Self)
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        String::deserialize_value(reader).map(Self)
     }
 }
 

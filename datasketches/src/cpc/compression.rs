@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use crate::codec::SketchBytes;
+use crate::codec::BytesWriter;
 use crate::cpc::compression_data::DECODING_TABLES_FOR_HIGH_ENTROPY_BYTE;
 use crate::cpc::compression_data::ENCODING_TABLES_FOR_HIGH_ENTROPY_BYTE;
 use crate::cpc::compression_data::LENGTH_LIMITED_UNARY_DECODING_TABLE65;
@@ -31,7 +31,7 @@ pub struct PairEncoder<'a> {
 }
 
 impl<'a> PairEncoder<'a> {
-    pub fn new(num_pairs: u32, lg_k: u8, output: &'a mut SketchBytes) -> Self {
+    pub fn new(num_pairs: u32, lg_k: u8, output: &'a mut BytesWriter) -> Self {
         let num_base_bits = golomb_choose_number_of_base_bits(
             (1u64 << lg_k) + u64::from(num_pairs),
             u64::from(num_pairs),
@@ -75,7 +75,7 @@ impl<'a> PairEncoder<'a> {
     }
 }
 
-pub fn encode_pairs(pairs: &[u32], lg_k: u8, output: &mut SketchBytes) -> usize {
+pub fn encode_pairs(pairs: &[u32], lg_k: u8, output: &mut BytesWriter) -> usize {
     let mut encoder = PairEncoder::new(pairs.len() as u32, lg_k, output);
     for &row_col in pairs {
         encoder.write_pair(row_col);
@@ -87,7 +87,7 @@ pub fn encode_window(
     window: impl IntoIterator<Item = u8>,
     lg_k: u8,
     num_coupons: u32,
-    output: &mut SketchBytes,
+    output: &mut BytesWriter,
 ) -> usize {
     let pseudo_phase = determine_pseudo_phase(lg_k, num_coupons);
     let encoding_table = &ENCODING_TABLES_FOR_HIGH_ENTROPY_BYTE[pseudo_phase as usize];
@@ -123,7 +123,7 @@ pub fn estimated_encoded_window_bytes(lg_k: u8, num_coupons: u32) -> usize {
 }
 
 struct BitWriter<'a> {
-    output: &'a mut SketchBytes,
+    output: &'a mut BytesWriter,
     buffer: u64,
     buffered_bits: u8,
     words_written: usize,
@@ -131,7 +131,7 @@ struct BitWriter<'a> {
 
 impl<'a> BitWriter<'a> {
     #[inline]
-    fn new(output: &'a mut SketchBytes) -> Self {
+    fn new(output: &'a mut BytesWriter) -> Self {
         Self {
             output,
             buffer: 0,
@@ -390,7 +390,7 @@ mod tests {
     use super::decode_pairs;
     use super::determine_pseudo_phase;
     use super::encode_pairs;
-    use crate::codec::SketchBytes;
+    use crate::codec::BytesWriter;
 
     #[test]
     fn pseudo_phase_handles_maximum_lg_k() {
@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn pair_decoder_rejects_empty_table_sentinel() {
-        let mut compressed = SketchBytes::with_capacity(16);
+        let mut compressed = BytesWriter::with_capacity(16);
         encode_pairs(&[u32::MAX], 26, &mut compressed);
         let compressed = compressed.into_bytes();
 

@@ -18,12 +18,11 @@
 use std::fmt;
 use std::hash::Hash;
 
+use crate::codec::BytesReader;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
-use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
-use crate::codec::deserializer::decode_frame;
 use crate::common::NumStdDev;
 use crate::common::inv_pow2::inv_pow2;
 use crate::cpc::DEFAULT_LG_K;
@@ -647,7 +646,7 @@ impl CpcSketch {
         deserializer.deserialize_frame(bytes)
     }
 
-    fn deserialize_inner(cursor: &mut SketchSlice<'_>, seed: u64) -> Result<Self, Error> {
+    fn deserialize_inner(cursor: &mut BytesReader<'_>, seed: u64) -> Result<Self, Error> {
         let preamble = CompressedPreamble::read(cursor)?;
         check_seed_hash(
             compute_seed_hash(seed, ErrorKind::InvalidData)?,
@@ -842,7 +841,7 @@ impl CpcSketch {
 
 impl Deserializer<CpcSketch> for SeededDeserializer {
     fn deserialize(self, bytes: &[u8]) -> Result<CpcSketch, Error> {
-        let mut cursor = SketchSlice::new(bytes);
+        let mut cursor = BytesReader::new(bytes);
         let sketch = CpcSketch::deserialize_inner(&mut cursor, self.seed())?;
         ensure_consumed(&cursor, "CPC")?;
         Ok(sketch)
@@ -851,7 +850,7 @@ impl Deserializer<CpcSketch> for SeededDeserializer {
 
 impl FrameDeserializer<CpcSketch> for SeededDeserializer {
     fn deserialize_frame(self, bytes: &[u8]) -> Result<(CpcSketch, &[u8]), Error> {
-        decode_frame(bytes, |cursor| {
+        BytesReader::decode_frame(bytes, |cursor| {
             CpcSketch::deserialize_inner(cursor, self.seed())
         })
     }

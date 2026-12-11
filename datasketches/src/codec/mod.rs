@@ -15,16 +15,18 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Sketch byte buffers, read cursors, and deserializers.
+//! Serialization and deserialization utilities for sketches.
 
-mod decode;
-pub(crate) mod deserializer;
-mod encode;
-pub use self::decode::SketchSlice;
+mod deserializer;
 pub use self::deserializer::Deserializer;
 pub use self::deserializer::FrameDeserializer;
 pub use self::deserializer::SeededDeserializer;
-pub use self::encode::SketchBytes;
+
+mod reader;
+pub use self::reader::BytesReader;
+
+mod writer;
+pub use self::writer::BytesWriter;
 
 #[cfg(any(
     feature = "aod",

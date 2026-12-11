@@ -27,14 +27,13 @@ use std::hash::Hash;
 use std::iter::FusedIterator;
 use std::slice;
 
+use crate::codec::BytesReader;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
-use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
 use crate::codec::assert::ensure_preamble_longs_in_range;
 use crate::codec::assert::insufficient_data;
-use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::common::NumStdDev;
 use crate::common::ResizeFactor;
@@ -724,7 +723,7 @@ impl<S> CompactTupleSketch<S> {
         deserializer.deserialize_frame(bytes)
     }
 
-    fn deserialize_inner(cursor: &mut SketchSlice<'_>, seed: u64) -> Result<Self, Error>
+    fn deserialize_inner(cursor: &mut BytesReader<'_>, seed: u64) -> Result<Self, Error>
     where
         S: TupleSummaryValue,
     {
@@ -839,7 +838,7 @@ impl<S> CompactTupleSketch<S> {
 
 impl<S: TupleSummaryValue> Deserializer<CompactTupleSketch<S>> for SeededDeserializer {
     fn deserialize(self, bytes: &[u8]) -> Result<CompactTupleSketch<S>, Error> {
-        let mut cursor = SketchSlice::new(bytes);
+        let mut cursor = BytesReader::new(bytes);
         let sketch = CompactTupleSketch::deserialize_inner(&mut cursor, self.seed())?;
         ensure_consumed(&cursor, "Tuple")?;
         Ok(sketch)
@@ -848,7 +847,7 @@ impl<S: TupleSummaryValue> Deserializer<CompactTupleSketch<S>> for SeededDeseria
 
 impl<S: TupleSummaryValue> FrameDeserializer<CompactTupleSketch<S>> for SeededDeserializer {
     fn deserialize_frame(self, bytes: &[u8]) -> Result<(CompactTupleSketch<S>, &[u8]), Error> {
-        decode_frame(bytes, |cursor| {
+        BytesReader::decode_frame(bytes, |cursor| {
             CompactTupleSketch::deserialize_inner(cursor, self.seed())
         })
     }

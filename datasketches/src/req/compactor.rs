@@ -19,8 +19,8 @@
 //!
 //! Each level compacts a selected range, retaining one item from each pair at twice the weight.
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::insufficient_data;
 use crate::common::random::random_bit;
 use crate::error::Error;
@@ -291,7 +291,7 @@ where
     }
 
     /// Serialize this compactor (preamble + items) into the byte buffer.
-    pub fn serialize_into(&self, bytes: &mut SketchBytes)
+    pub fn serialize_into(&self, bytes: &mut BytesWriter)
     where
         T: ReqValue,
     {
@@ -310,7 +310,7 @@ where
 
     /// Deserialize a compactor (preamble + items) from the byte cursor.
     pub fn deserialize(
-        cursor: &mut SketchSlice<'_>,
+        cursor: &mut BytesReader<'_>,
         k: u16,
         expected_lg_weight: u8,
         rank_accuracy: RankAccuracy,

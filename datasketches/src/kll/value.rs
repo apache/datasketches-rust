@@ -20,8 +20,8 @@ use std::fmt;
 use std::mem::size_of;
 use std::ops::Deref;
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::insufficient_data;
 use crate::error::Error;
 
@@ -140,29 +140,33 @@ pub trait KllValue: Clone {
     /// Minimum number of bytes required to encode one value.
     const MIN_SERIALIZED_SIZE: usize;
 
-    /// Returns the number of bytes required to encode `value`.
-    fn serialized_size(value: &Self) -> usize;
+    /// Returns the encoded size of this value in bytes.
+    fn serialized_size(&self) -> usize;
 
-    /// Serializes `value` into `bytes`.
-    fn serialize(value: &Self, bytes: &mut SketchBytes);
+    /// Appends the encoding of this value to `writer`.
+    fn serialize_value(&self, writer: &mut BytesWriter);
 
-    /// Deserializes one value from `input`.
-    fn deserialize(input: &mut SketchSlice<'_>) -> Result<Self, Error>;
+    /// Decodes one value from `reader`, advancing it past the bytes consumed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the value is truncated or malformed.
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error>;
 }
 
 impl KllValue for KllFloat<f32> {
     const MIN_SERIALIZED_SIZE: usize = size_of::<f32>();
 
-    fn serialized_size(_value: &Self) -> usize {
+    fn serialized_size(&self) -> usize {
         size_of::<f32>()
     }
 
-    fn serialize(value: &Self, bytes: &mut SketchBytes) {
-        bytes.write_f32_le(value.0);
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        writer.write_f32_le(**self);
     }
 
-    fn deserialize(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let value = input
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        let value = reader
             .read_f32_le()
             .map_err(insufficient_data("KLL f32 item"))?;
         Self::new(value).map_err(|_| Error::deserial("KLL float must not be NaN"))
@@ -172,16 +176,16 @@ impl KllValue for KllFloat<f32> {
 impl KllValue for KllFloat<f64> {
     const MIN_SERIALIZED_SIZE: usize = size_of::<f64>();
 
-    fn serialized_size(_value: &Self) -> usize {
+    fn serialized_size(&self) -> usize {
         size_of::<f64>()
     }
 
-    fn serialize(value: &Self, bytes: &mut SketchBytes) {
-        bytes.write_f64_le(value.0);
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        writer.write_f64_le(**self);
     }
 
-    fn deserialize(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let value = input
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        let value = reader
             .read_f64_le()
             .map_err(insufficient_data("KLL f64 item"))?;
         Self::new(value).map_err(|_| Error::deserial("KLL float must not be NaN"))
@@ -191,16 +195,16 @@ impl KllValue for KllFloat<f64> {
 impl KllValue for i64 {
     const MIN_SERIALIZED_SIZE: usize = 8;
 
-    fn serialized_size(_value: &Self) -> usize {
+    fn serialized_size(&self) -> usize {
         8
     }
 
-    fn serialize(value: &Self, bytes: &mut SketchBytes) {
-        bytes.write_i64_le(*value);
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        writer.write_i64_le(*self);
     }
 
-    fn deserialize(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        input
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        reader
             .read_i64_le()
             .map_err(insufficient_data("KLL i64 item"))
     }
@@ -209,30 +213,25 @@ impl KllValue for i64 {
 impl KllValue for String {
     const MIN_SERIALIZED_SIZE: usize = 4;
 
-    fn serialized_size(value: &Self) -> usize {
-        4 + value.len()
+    fn serialized_size(&self) -> usize {
+        4 + self.len()
     }
 
-    fn serialize(value: &Self, bytes: &mut SketchBytes) {
-        bytes.write_u32_le(value.len() as u32);
-        bytes.write(value.as_bytes());
+    fn serialize_value(&self, writer: &mut BytesWriter) {
+        writer.write_u32_le(self.len() as u32);
+        writer.write_slice(self.as_bytes());
     }
 
-    fn deserialize(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let len = input
+    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        let len = reader
             .read_u32_le()
             .map_err(insufficient_data("KLL string length"))? as usize;
-        let available_bytes = input.remaining().len();
-        if available_bytes < len {
-            return Err(Error::insufficient_data_of(
-                "KLL string payload",
-                format_args!("expected {len} bytes, got {available_bytes}"),
-            ));
-        }
-        let value = std::str::from_utf8(&input.remaining()[..len])
+        let value = reader
+            .read_slice(len)
+            .map_err(insufficient_data("KLL string payload"))?;
+        let value = std::str::from_utf8(value)
             .map_err(|error| Error::deserial(format!("invalid UTF-8 string: {error}")))?
             .to_owned();
-        input.advance(len);
         Ok(value)
     }
 }

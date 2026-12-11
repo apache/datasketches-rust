@@ -15,8 +15,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::family::Family;
 use crate::error::Error;
 use crate::hll::Coupon;
@@ -64,7 +64,7 @@ impl List {
     }
 
     pub fn deserialize(
-        cursor: &mut SketchSlice<'_>,
+        cursor: &mut BytesReader<'_>,
         lg_arr: u8,
         coupon_count: usize,
         empty: bool,
@@ -119,7 +119,7 @@ impl List {
         let coupon_count = self.container.len();
         let total_size = LIST_PREAMBLE_SIZE + (coupon_count * size_of::<u32>());
 
-        let mut bytes = SketchBytes::with_capacity(total_size);
+        let mut bytes = BytesWriter::with_capacity(total_size);
 
         bytes.write_u8(LIST_PREINTS);
         bytes.write_u8(SERIAL_VERSION);
