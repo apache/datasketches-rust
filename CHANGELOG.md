@@ -24,6 +24,7 @@ All significant changes to this project will be documented in this file.
 
 ### Bug fixes
 
+* `CpcWrapper::new` now validates CPC compressed preamble coupon counts and flavor flags consistently with `CpcSketch::deserialize`, rejecting corrupt images with contradictory empty/table/window flags or out-of-range coupon counts.
 * `TDigest` and `TDigestMut` deserializers now validate payload length before allocating centroid storage for reference compatibility images.
 
 ## v0.7.1 (2026-12-04)

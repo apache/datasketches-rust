@@ -21,11 +21,13 @@ use crate::codec::assert::ensure_preamble_ints_is;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
+use crate::cpc::Flavor;
 use crate::cpc::MAX_LG_K;
 use crate::cpc::MIN_LG_K;
 use crate::cpc::compression::encode_window;
 use crate::cpc::compression::estimated_encoded_pair_bytes;
 use crate::cpc::compression::estimated_encoded_window_bytes;
+use crate::cpc::determine_flavor;
 use crate::error::Error;
 
 const SERIAL_VERSION: u8 = 1;
@@ -58,8 +60,7 @@ pub struct CompressedPreamble {
     /// Fresh empty sketches set `FLAG_HAS_HIP` without writing HIP values, so `!has_hip`
     /// determines the merge flag.
     pub has_hip: bool,
-    pub has_table: bool,
-    pub has_window: bool,
+    pub flavor: Flavor,
     pub num_coupons: u32,
     pub table_num_entries: u32,
     pub table_data_words: usize,
@@ -110,6 +111,40 @@ impl CompressedPreamble {
         } else {
             0
         };
+        if u64::from(num_coupons) > 64 * (1u64 << lg_k) {
+            return Err(Error::deserial(format!(
+                "num_coupons ({}) exceeds coupon space for lg_k = {}",
+                num_coupons, lg_k
+            )));
+        }
+
+        // A valid sketch stores a sliding window exactly for the pinned and sliding flavors, and
+        // stores its coupons in the surprising-value table for the sparse and hybrid flavors. The
+        // flavor is fully determined by `lg_k` and `num_coupons`, so the flags must agree with it.
+        let flavor = determine_flavor(lg_k, num_coupons);
+        let window_expected = matches!(flavor, Flavor::Pinned | Flavor::Sliding);
+        if has_window != window_expected {
+            return Err(Error::deserial(format!(
+                "sliding-window flag ({}) is inconsistent with the {:?} flavor",
+                has_window, flavor
+            )));
+        }
+        if matches!(flavor, Flavor::Empty) && has_table {
+            return Err(Error::deserial(
+                "table flag must be unset for the Empty flavor",
+            ));
+        }
+        if matches!(flavor, Flavor::Sparse | Flavor::Hybrid) && !has_table {
+            return Err(Error::deserial(format!(
+                "table flag is unset but required for the {:?} flavor",
+                flavor
+            )));
+        }
+
+        let expected_preamble_ints =
+            make_preamble_ints(num_coupons, has_hip, has_table, has_window);
+        ensure_preamble_ints_is(expected_preamble_ints, preamble_ints)?;
+
         let (table_num_entries, table_data_words, window_data_words, hip) =
             match (has_table, has_window) {
                 (false, false) => (0, 0, 0, None),
@@ -129,16 +164,12 @@ impl CompressedPreamble {
                     (entries, table_words, window_words, hip)
                 }
             };
-        let expected_preamble_ints =
-            make_preamble_ints(num_coupons, has_hip, has_table, has_window);
-        ensure_preamble_ints_is(expected_preamble_ints, preamble_ints)?;
         Ok(Self {
             lg_k,
             first_interesting_column,
             seed_hash,
             has_hip,
-            has_table,
-            has_window,
+            flavor,
             num_coupons,
             table_num_entries,
             table_data_words: table_data_words as usize,
