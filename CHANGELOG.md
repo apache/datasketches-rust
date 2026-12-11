@@ -19,6 +19,7 @@ All significant changes to this project will be documented in this file.
 
 ### Performance improvements
 
+* Speed up native `DdSketch::<u64>::deserialize` on populated sketches.
 * Speed up large weighted updates to populated KLL sketches and reduce temporary allocations.
 
 ### Bug fixes
