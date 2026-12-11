@@ -21,7 +21,7 @@ use std::hash::Hasher;
 
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
-use crate::codec::assert::ensure_preamble_longs_in_range;
+use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -30,6 +30,7 @@ use crate::hash::XxHash64;
 
 const NUM_HASHES: u8 = 3;
 const SERIAL_VERSION: u8 = 1;
+const PREAMBLE_LONGS: u8 = 3;
 const PREAMBLE_BYTES: usize = 3 * size_of::<u64>();
 const HASH_SEED: u64 = 0;
 const DEFAULT_CONSTRUCTION_SEED: u64 = 0;
@@ -456,7 +457,7 @@ impl XorFilter {
     pub fn serialize(&self) -> Vec<u8> {
         let mut bytes = BytesWriter::with_capacity(PREAMBLE_BYTES + self.fingerprints.byte_len());
 
-        bytes.write_u8(Family::XORFILTER.min_pre_longs);
+        bytes.write_u8(PREAMBLE_LONGS);
         bytes.write_u8(SERIAL_VERSION);
         bytes.write_u8(Family::XORFILTER.id);
         bytes.write_u8(0); // flags
@@ -518,10 +519,7 @@ impl XorFilter {
 
         Family::XORFILTER.validate_id(family_id)?;
         ensure_serial_version_is(SERIAL_VERSION, serial_version)?;
-        ensure_preamble_longs_in_range(
-            Family::XORFILTER.min_pre_longs..=Family::XORFILTER.max_pre_longs,
-            preamble_longs,
-        )?;
+        ensure_preamble_longs_in(&[PREAMBLE_LONGS], preamble_longs)?;
         let filter_type = match bits_per_fingerprint {
             8 => XorFilterType::Xor8,
             16 => XorFilterType::Xor16,

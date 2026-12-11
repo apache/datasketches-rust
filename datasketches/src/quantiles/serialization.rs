@@ -28,8 +28,8 @@ use crate::quantiles::QuantilesSketch;
 use crate::quantiles::QuantilesValue;
 
 const SERIAL_VERSION: u8 = 3;
-const EMPTY_PREAMBLE_LONGS: u8 = Family::QUANTILES.min_pre_longs;
-const NONEMPTY_PREAMBLE_LONGS: u8 = Family::QUANTILES.max_pre_longs;
+const EMPTY_PREAMBLE_LONGS: u8 = 1;
+const NONEMPTY_PREAMBLE_LONGS: u8 = 2;
 const FLAG_READ_ONLY: u8 = 1 << 1;
 const FLAG_EMPTY: u8 = 1 << 2;
 const FLAG_COMPACT: u8 = 1 << 3;

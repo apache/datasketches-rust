@@ -35,9 +35,6 @@ use crate::frequencies::serialization::PREAMBLE_LONGS_EMPTY;
 use crate::frequencies::serialization::PREAMBLE_LONGS_NONEMPTY;
 use crate::frequencies::serialization::SERIAL_VERSION;
 
-type CountSerializeSize<T> = fn(&T) -> usize;
-type SerializeItem<T> = fn(&mut BytesWriter, &T);
-
 const LG_MIN_MAP_SIZE: u8 = 3;
 const MIN_MAP_SIZE: usize = 1 << LG_MIN_MAP_SIZE;
 // datasketches-java represents map sizes as positive `int` powers of two, while datasketches-cpp
@@ -609,58 +606,6 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
         }
     }
 
-    fn serialize_inner(
-        &self,
-        count_serialize_size: CountSerializeSize<T>,
-        serialize_item: SerializeItem<T>,
-    ) -> Vec<u8> {
-        if self.is_empty() {
-            let mut bytes = BytesWriter::with_capacity(PREAMBLE_LONGS_EMPTY as usize * 8);
-            bytes.write_u8(PREAMBLE_LONGS_EMPTY);
-            bytes.write_u8(SERIAL_VERSION);
-            bytes.write_u8(Family::FREQUENCY.id);
-            bytes.write_u8(self.lg_max_map_size);
-            bytes.write_u8(self.hash_map.lg_length());
-            bytes.write_u8(EMPTY_FLAG_MASK);
-            bytes.write_u16_le(0); // unused
-            return bytes.into_bytes();
-        }
-
-        let active_items = self.num_retained();
-        let active_entries = self.hash_map.active_entries();
-
-        let mut bytes = BytesWriter::with_capacity({
-            let mut total_bytes = 0;
-            total_bytes += PREAMBLE_LONGS_NONEMPTY as usize * 8;
-            total_bytes += active_items * 8;
-            for (k, _) in &active_entries {
-                total_bytes += count_serialize_size(k);
-            }
-            total_bytes
-        });
-        bytes.write_u8(PREAMBLE_LONGS_NONEMPTY);
-        bytes.write_u8(SERIAL_VERSION);
-        bytes.write_u8(Family::FREQUENCY.id);
-        bytes.write_u8(self.lg_max_map_size);
-        bytes.write_u8(self.hash_map.lg_length());
-        bytes.write_u8(0); // flags
-        bytes.write_u16_le(0); // unused
-
-        bytes.write_u32_le(active_items as u32);
-        bytes.write_u32_le(0); // unused
-        bytes.write_u64_le(self.stream_weight);
-        bytes.write_u64_le(self.offset);
-
-        for (_, v) in &active_entries {
-            bytes.write_u64_le(*v);
-        }
-        for (k, _) in &active_entries {
-            serialize_item(&mut bytes, k);
-        }
-
-        bytes.into_bytes()
-    }
-
     fn deserialize_inner(cursor: &mut BytesReader<'_>) -> Result<Self, Error>
     where
         T: FrequentItemValue,
@@ -805,9 +750,51 @@ impl<T: FrequentItemValue> FrequentItemsSketch<T> {
     /// assert!(decoded.estimate(&apple) >= 2);
     /// ```
     pub fn serialize(&self) -> Vec<u8> {
-        self.serialize_inner(T::serialized_size, |bytes, item| {
-            item.serialize_value(bytes)
-        })
+        if self.is_empty() {
+            let mut bytes = BytesWriter::with_capacity(PREAMBLE_LONGS_EMPTY as usize * 8);
+            bytes.write_u8(PREAMBLE_LONGS_EMPTY);
+            bytes.write_u8(SERIAL_VERSION);
+            bytes.write_u8(Family::FREQUENCY.id);
+            bytes.write_u8(self.lg_max_map_size);
+            bytes.write_u8(self.hash_map.lg_length());
+            bytes.write_u8(EMPTY_FLAG_MASK);
+            bytes.write_u16_le(0); // unused
+            return bytes.into_bytes();
+        }
+
+        let active_items = self.num_retained();
+        let active_entries = self.hash_map.active_entries();
+
+        let mut bytes = BytesWriter::with_capacity({
+            let mut total_bytes = 0;
+            total_bytes += PREAMBLE_LONGS_NONEMPTY as usize * 8;
+            total_bytes += active_items * 8;
+            for (k, _) in &active_entries {
+                total_bytes += k.serialized_size();
+            }
+            total_bytes
+        });
+        bytes.write_u8(PREAMBLE_LONGS_NONEMPTY);
+        bytes.write_u8(SERIAL_VERSION);
+        bytes.write_u8(Family::FREQUENCY.id);
+        bytes.write_u8(self.lg_max_map_size);
+        bytes.write_u8(self.hash_map.lg_length());
+        bytes.write_u8(0); // flags
+        bytes.write_u16_le(0); // unused
+
+        bytes.write_u32_le(active_items as u32);
+        bytes.write_u32_le(0); // unused
+        bytes.write_u64_le(self.stream_weight);
+        bytes.write_u64_le(self.offset);
+
+        for (_, v) in &active_entries {
+            bytes.write_u64_le(*v);
+        }
+        for (k, _) in &active_entries {
+            k.serialize_value(&mut bytes);
+        }
+
+        bytes.into_bytes()
     }
 
     /// Deserializes a sketch from bytes.

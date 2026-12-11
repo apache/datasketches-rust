@@ -29,7 +29,7 @@ use crate::codec::BytesReader;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
-use crate::codec::assert::ensure_preamble_longs_in_range;
+use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
 use crate::common::NumStdDev;
@@ -697,10 +697,7 @@ impl CompactThetaSketch {
         Family::THETA.validate_id(family_id)?;
 
         // Validate pre_longs is within valid range for Theta sketch
-        ensure_preamble_longs_in_range(
-            Family::THETA.min_pre_longs..=Family::THETA.max_pre_longs,
-            pre_longs,
-        )?;
+        ensure_preamble_longs_in(&[1, 2, 3], pre_longs)?;
 
         match ser_ver {
             1 => Self::deserialize_v1(cursor, expected_seed_hash),

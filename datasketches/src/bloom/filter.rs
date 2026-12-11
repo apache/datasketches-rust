@@ -31,9 +31,11 @@ use crate::hash::DEFAULT_UPDATE_SEED;
 use crate::hash::XxHash64;
 
 const SERIAL_VERSION: u8 = 1;
+const PREAMBLE_LONGS_EMPTY: u8 = 3;
+const PREAMBLE_LONGS_NONEMPTY: u8 = 4;
 const EMPTY_FLAG_MASK: u8 = 1 << 2;
 const MIN_NUM_BITS: u64 = 1;
-const MAX_WORDS: u64 = i32::MAX as u64 - Family::BLOOMFILTER.max_pre_longs as u64;
+const MAX_WORDS: u64 = i32::MAX as u64 - PREAMBLE_LONGS_NONEMPTY as u64;
 const MAX_NUM_BITS: u64 = MAX_WORDS * 64;
 const MAX_ALLOCATABLE_WORDS: u64 = (isize::MAX as usize / size_of::<u64>()) as u64;
 const MIN_NUM_HASHES: u16 = 1;
@@ -319,9 +321,9 @@ impl BloomFilter {
     pub fn serialize(&self) -> Vec<u8> {
         let is_empty = self.is_empty();
         let preamble_longs = if is_empty {
-            Family::BLOOMFILTER.min_pre_longs
+            PREAMBLE_LONGS_EMPTY
         } else {
-            Family::BLOOMFILTER.max_pre_longs
+            PREAMBLE_LONGS_NONEMPTY
         };
         let payload_bytes = if is_empty {
             0
@@ -386,9 +388,9 @@ impl BloomFilter {
         ensure_serial_version_is(SERIAL_VERSION, serial_version)?;
         let is_empty = (flags & EMPTY_FLAG_MASK) != 0;
         let expected_preamble_longs = if is_empty {
-            Family::BLOOMFILTER.min_pre_longs
+            PREAMBLE_LONGS_EMPTY
         } else {
-            Family::BLOOMFILTER.max_pre_longs
+            PREAMBLE_LONGS_NONEMPTY
         };
         ensure_preamble_longs_in(&[expected_preamble_longs], preamble_longs)?;
 
