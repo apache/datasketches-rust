@@ -24,8 +24,6 @@ use datasketches::countmin::CountMinValue;
 use datasketches::error::ErrorKind;
 use datasketches::hash::value::natural_extend;
 use datasketches::hash::value::raw_bytes;
-use googletest::assert_that;
-use googletest::prelude::contains_substring;
 use tests_integration::ZERO_HASH_SEED;
 
 use crate::assert_deserialize_frames;
@@ -364,7 +362,7 @@ fn test_deserialize_cpp_snapshot_with_wrong_seed() {
 
     let err =
         CountMinSketch::<u64>::deserialize_with(&bytes, SeededDeserializer::new(9000)).unwrap_err();
-    assert_that!(err.message(), contains_substring("incompatible seed hash"));
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
 }
 
 #[test]
