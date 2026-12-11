@@ -19,8 +19,6 @@ use std::hint::black_box;
 
 use benchmarks::Bencher;
 use benchmarks::Runner;
-use datasketches::codec::SketchBytes;
-use datasketches::codec::SketchSlice;
 use datasketches::error::Error;
 use datasketches::tuple::DefaultUnionPolicy;
 use datasketches::tuple::DefaultUpdatePolicy;
@@ -63,19 +61,19 @@ fn serialize_union_via_sketch<const ORDERED: bool>(bencher: Bencher, rows: u64, 
 struct Labels(Vec<String>);
 
 impl TupleSummaryValue for Labels {
-    fn serialize_size(&self) -> usize {
+    fn serialized_size(&self) -> usize {
         4 + self.0.iter().map(|label| 4 + label.len()).sum::<usize>()
     }
 
-    fn serialize_value(&self, bytes: &mut SketchBytes) {
-        bytes.write_u32_le(self.0.len() as u32);
+    fn serialize_value(&self, buf: &mut Vec<u8>) {
+        buf.extend_from_slice(&(self.0.len() as u32).to_le_bytes());
         for label in &self.0 {
-            bytes.write_u32_le(label.len() as u32);
-            bytes.write(label.as_bytes());
+            buf.extend_from_slice(&(label.len() as u32).to_le_bytes());
+            buf.extend_from_slice(label.as_bytes());
         }
     }
 
-    fn deserialize_value(_cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
+    fn deserialize_value(_bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
         unimplemented!("only serialization is benchmarked")
     }
 }

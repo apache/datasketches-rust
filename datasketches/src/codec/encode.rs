@@ -36,6 +36,12 @@ impl SketchBytes {
         self.bytes
     }
 
+    /// Returns a mutable reference to the underlying byte buffer.
+    #[inline]
+    pub fn as_mut_vec(&mut self) -> &mut Vec<u8> {
+        &mut self.bytes
+    }
+
     /// Writes the given byte slice to the `SketchBytes`.
     #[inline]
     pub fn write(&mut self, buf: &[u8]) {

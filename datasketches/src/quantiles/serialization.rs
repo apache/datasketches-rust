@@ -17,8 +17,6 @@
 
 use std::iter;
 
-use super::QuantilesSketch;
-use super::QuantilesValue;
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
@@ -28,6 +26,8 @@ use crate::codec::assert::insufficient_data;
 use crate::codec::deserializer::decode_frame;
 use crate::codec::family::Family;
 use crate::error::Error;
+use crate::quantiles::QuantilesSketch;
+use crate::quantiles::QuantilesValue;
 
 const SERIAL_VERSION: u8 = 3;
 const EMPTY_PREAMBLE_LONGS: u8 = Family::QUANTILES.min_pre_longs;
@@ -42,16 +42,15 @@ fn deserialize_item<T: QuantilesValue>(
     compact: bool,
 ) -> Result<T, Error> {
     if compact {
-        return T::deserialize(input);
+        return input.decode_with(T::deserialize_value);
     }
 
-    let mut bytes = [0; size_of::<f64>()];
+    let mut slot = [0; size_of::<f64>()];
     input
-        .read_exact(&mut bytes)
+        .read_exact(&mut slot)
         .map_err(insufficient_data("noncompact double slot"))?;
-    let mut slot = SketchSlice::new(&bytes);
-    let item = T::deserialize(&mut slot)?;
-    if !slot.remaining().is_empty() {
+    let (item, rest) = T::deserialize_value(&slot)?;
+    if !rest.is_empty() {
         return Err(Error::deserial(
             "a noncompact item must consume one double slot",
         ));
@@ -97,13 +96,13 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
 
         if let Some((min, max)) = self.min_item().zip(self.max_item()) {
             bytes.write_u64_le(self.total_weight());
-            T::serialize(min, &mut bytes);
-            T::serialize(max, &mut bytes);
+            min.serialize_value(bytes.as_mut_vec());
+            max.serialize_value(bytes.as_mut_vec());
 
             let mut base: Vec<_> = self.levels[0].iter().collect();
             base.sort_unstable();
             for item in base.into_iter().chain(self.levels[1..].iter().flatten()) {
-                T::serialize(item, &mut bytes);
+                item.serialize_value(bytes.as_mut_vec());
             }
         }
         bytes.into_bytes()
@@ -122,7 +121,7 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
     /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. The item
     /// encoding must satisfy the format's size requirements. Errors from
-    /// [`QuantilesValue::deserialize`] are propagated.
+    /// [`QuantilesValue::deserialize_value`] are propagated.
     ///
     /// # Cross-language compatibility
     ///
@@ -144,7 +143,7 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
     ///
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
     /// frame is truncated, malformed, or violates the sketch's invariants. Errors from
-    /// [`QuantilesValue::deserialize`] are propagated.
+    /// [`QuantilesValue::deserialize_value`] are propagated.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
         decode_frame(bytes, Self::decode)
     }

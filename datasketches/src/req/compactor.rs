@@ -304,7 +304,7 @@ where
         bytes.write_u16_le(0); // padding
         bytes.write_u32_le(num_items);
         for item in self.iter() {
-            item.serialize_value(bytes);
+            item.serialize_value(bytes.as_mut_vec());
         }
     }
 
@@ -357,7 +357,7 @@ where
         let capacity = num_items.min(cursor.remaining().len());
         let mut items = Vec::with_capacity(capacity);
         for _ in 0..num_items {
-            items.push(T::deserialize_value(cursor)?);
+            items.push(cursor.decode_with(T::deserialize_value)?);
         }
         let sorted = sorted && items.is_sorted();
 
@@ -426,7 +426,7 @@ mod tests {
     use googletest::assert_that;
     use googletest::prelude::ge;
 
-    use super::*;
+    use crate::req::compactor::*;
 
     #[test]
     fn merge_loops_ensure_enough_sections_for_high_state() {

@@ -17,8 +17,6 @@
 
 use std::cmp::Ordering;
 
-use datasketches::codec::SketchBytes;
-use datasketches::codec::SketchSlice;
 use datasketches::common::SearchCriteria;
 use datasketches::error::Error;
 use datasketches::kll::KllSketch;
@@ -45,16 +43,16 @@ impl PartialOrd for NumericString {
 impl KllValue for NumericString {
     const MIN_SERIALIZED_SIZE: usize = String::MIN_SERIALIZED_SIZE;
 
-    fn serialized_size(value: &Self) -> usize {
-        String::serialized_size(&value.0)
+    fn serialized_size(&self) -> usize {
+        self.0.serialized_size()
     }
 
-    fn serialize(value: &Self, bytes: &mut SketchBytes) {
-        String::serialize(&value.0, bytes);
+    fn serialize_value(&self, buf: &mut Vec<u8>) {
+        self.0.serialize_value(buf);
     }
 
-    fn deserialize(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        String::deserialize(input).map(Self)
+    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        String::deserialize_value(bytes).map(|(value, rest)| (Self(value), rest))
     }
 }
 

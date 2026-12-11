@@ -18,26 +18,6 @@
 use std::cmp::Ordering;
 use std::fmt;
 
-use super::DEFAULT_K;
-use super::DEFAULT_M;
-use super::MAX_K;
-use super::MIN_K;
-use super::capacity::level_capacity;
-use super::capacity::total_capacity;
-use super::serialization::DATA_START;
-use super::serialization::DATA_START_SINGLE_ITEM;
-use super::serialization::EMPTY_SIZE_BYTES;
-use super::serialization::FLAG_EMPTY;
-use super::serialization::FLAG_LEVEL_ZERO_SORTED;
-use super::serialization::FLAG_SINGLE_ITEM;
-use super::serialization::MAX_NUM_LEVELS;
-use super::serialization::PREAMBLE_INTS_FULL;
-use super::serialization::PREAMBLE_INTS_SHORT;
-use super::serialization::SERIAL_VERSION_1;
-use super::serialization::SERIAL_VERSION_2;
-use super::sorted_view::SortedView;
-use super::sorted_view::build_sorted_view;
-use super::value::KllValue;
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
 use crate::codec::assert::ensure_consumed;
@@ -48,6 +28,26 @@ use crate::codec::family::Family;
 use crate::common::SearchCriteria;
 use crate::common::random::random_bit;
 use crate::error::Error;
+use crate::kll::DEFAULT_K;
+use crate::kll::DEFAULT_M;
+use crate::kll::MAX_K;
+use crate::kll::MIN_K;
+use crate::kll::capacity::level_capacity;
+use crate::kll::capacity::total_capacity;
+use crate::kll::serialization::DATA_START;
+use crate::kll::serialization::DATA_START_SINGLE_ITEM;
+use crate::kll::serialization::EMPTY_SIZE_BYTES;
+use crate::kll::serialization::FLAG_EMPTY;
+use crate::kll::serialization::FLAG_LEVEL_ZERO_SORTED;
+use crate::kll::serialization::FLAG_SINGLE_ITEM;
+use crate::kll::serialization::MAX_NUM_LEVELS;
+use crate::kll::serialization::PREAMBLE_INTS_FULL;
+use crate::kll::serialization::PREAMBLE_INTS_SHORT;
+use crate::kll::serialization::SERIAL_VERSION_1;
+use crate::kll::serialization::SERIAL_VERSION_2;
+use crate::kll::sorted_view::SortedView;
+use crate::kll::sorted_view::build_sorted_view;
+use crate::kll::value::KllValue;
 
 /// KLL sketch for estimating quantiles and ranks.
 ///
@@ -438,19 +438,19 @@ fn serialized_size<T: KllValue + Ord>(sketch: &KllSketch<T>) -> usize {
     }
     if sketch.n == 1 {
         let item = &sketch.levels[0][0];
-        return DATA_START_SINGLE_ITEM + T::serialized_size(item);
+        return DATA_START_SINGLE_ITEM + item.serialized_size();
     }
 
     let mut size = DATA_START + sketch.levels.len() * 4;
     if let Some(min_item) = &sketch.min_item {
-        size += T::serialized_size(min_item);
+        size += min_item.serialized_size();
     }
     if let Some(max_item) = &sketch.max_item {
-        size += T::serialized_size(max_item);
+        size += max_item.serialized_size();
     }
     for level in &sketch.levels {
         for item in level {
-            size += T::serialized_size(item);
+            size += item.serialized_size();
         }
     }
     size
@@ -506,21 +506,21 @@ fn serialize_with_serde<T: KllValue + Ord>(sketch: &KllSketch<T>) -> Vec<u8> {
         }
 
         if let Some(min_item) = &sketch.min_item {
-            T::serialize(min_item, &mut bytes);
+            min_item.serialize_value(bytes.as_mut_vec());
         }
         if let Some(max_item) = &sketch.max_item {
-            T::serialize(max_item, &mut bytes);
+            max_item.serialize_value(bytes.as_mut_vec());
         }
     }
 
     for (level_index, level) in sketch.levels.iter().enumerate() {
         if level_index == 0 && !sketch.is_level_zero_sorted {
             for item in level.iter().rev() {
-                T::serialize(item, &mut bytes);
+                item.serialize_value(bytes.as_mut_vec());
             }
         } else {
             for item in level {
-                T::serialize(item, &mut bytes);
+                item.serialize_value(bytes.as_mut_vec());
             }
         }
     }
@@ -653,12 +653,20 @@ fn deserialize_with_serde<T: KllValue + Ord>(
     let min_item = if is_single_item {
         None
     } else {
-        Some(T::deserialize(cursor).map_err(|error| error.with_context("KLL item", "minimum"))?)
+        Some(
+            cursor
+                .decode_with(T::deserialize_value)
+                .map_err(|error| error.with_context("KLL item", "minimum"))?,
+        )
     };
     let max_item = if is_single_item {
         None
     } else {
-        Some(T::deserialize(cursor).map_err(|error| error.with_context("KLL item", "maximum"))?)
+        Some(
+            cursor
+                .decode_with(T::deserialize_value)
+                .map_err(|error| error.with_context("KLL item", "maximum"))?,
+        )
     };
 
     let num_retained = (level_offsets[num_levels] - level_offsets[0]) as usize;
@@ -683,7 +691,7 @@ fn deserialize_with_serde<T: KllValue + Ord>(
         let size = (level_offsets[level + 1] - level_offsets[level]) as usize;
         let mut items = Vec::with_capacity(size);
         for index in 0..size {
-            items.push(T::deserialize(cursor).map_err(|error| {
+            items.push(cursor.decode_with(T::deserialize_value).map_err(|error| {
                 error
                     .with_context("KLL level", level)
                     .with_context("item index", index)
@@ -738,7 +746,7 @@ impl<T: KllValue + Ord> KllSketch<T> {
     ///
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
     /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. Item
-    /// values must be totally ordered. Errors from [`KllValue::deserialize`] are propagated.
+    /// values must be totally ordered. Errors from [`KllValue::deserialize_value`] are propagated.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         let mut cursor = SketchSlice::new(bytes);
         let sketch = deserialize_with_serde(&mut cursor)?;
@@ -753,7 +761,7 @@ impl<T: KllValue + Ord> KllSketch<T> {
     ///
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
     /// frame is truncated, malformed, or violates the sketch's invariants. Errors from
-    /// [`KllValue::deserialize`] are propagated.
+    /// [`KllValue::deserialize_value`] are propagated.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
         decode_frame(bytes, deserialize_with_serde)
     }

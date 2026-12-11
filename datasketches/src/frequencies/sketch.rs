@@ -759,7 +759,8 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
 
         let mut items = Vec::with_capacity(active_items);
         for i in 0..active_items {
-            let item = T::deserialize_value(cursor)
+            let item = cursor
+                .decode_with(T::deserialize_value)
                 .map_err(|error| error.with_context("item index", i))?;
             items.push(item);
         }
@@ -807,7 +808,9 @@ impl<T: FrequentItemValue> FrequentItemsSketch<T> {
     /// assert!(decoded.estimate(&apple) >= 2);
     /// ```
     pub fn serialize(&self) -> Vec<u8> {
-        self.serialize_inner(T::serialize_size, |bytes, item| item.serialize_value(bytes))
+        self.serialize_inner(T::serialized_size, |bytes, item| {
+            item.serialize_value(bytes.as_mut_vec())
+        })
     }
 
     /// Deserializes a sketch from bytes.

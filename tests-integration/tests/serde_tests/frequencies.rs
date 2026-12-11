@@ -17,8 +17,6 @@
 
 use std::fs;
 
-use datasketches::codec::SketchBytes;
-use datasketches::codec::SketchSlice;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
 use datasketches::frequencies::ErrorType;
@@ -35,30 +33,24 @@ use crate::serialization_test_data;
 struct NonCloneSerializableItem(i64);
 
 impl FrequentItemValue for NonCloneSerializableItem {
-    fn serialize_size(_item: &Self) -> usize {
+    fn serialized_size(&self) -> usize {
         size_of::<i64>()
     }
 
-    fn serialize_value(&self, bytes: &mut SketchBytes) {
-        bytes.write_i64_le(self.0);
+    fn serialize_value(&self, buf: &mut Vec<u8>) {
+        self.0.serialize_value(buf);
     }
 
-    fn deserialize_value(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        cursor.read_i64_le().map(Self).map_err(|_| {
-            Error::new(
-                ErrorKind::InvalidData,
-                "failed to read non-clone item bytes",
-            )
-        })
+    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        i64::deserialize_value(bytes).map(|(value, rest)| (Self(value), rest))
     }
 }
 
 #[test]
 fn test_string_deserialize_rejects_length_larger_than_input() {
     let bytes = 1024u32.to_le_bytes();
-    let mut cursor = SketchSlice::new(&bytes);
 
-    let error = String::deserialize_value(&mut cursor).unwrap_err();
+    let error = String::deserialize_value(&bytes).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidData);
     assert_that!(
         error.message(),

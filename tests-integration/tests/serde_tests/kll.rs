@@ -19,8 +19,6 @@ use std::cmp::Ordering;
 use std::fs;
 use std::path::PathBuf;
 
-use datasketches::codec::SketchBytes;
-use datasketches::codec::SketchSlice;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
 use datasketches::kll::KllFloat;
@@ -50,16 +48,16 @@ impl PartialOrd for NumericString {
 impl KllValue for NumericString {
     const MIN_SERIALIZED_SIZE: usize = String::MIN_SERIALIZED_SIZE;
 
-    fn serialized_size(value: &Self) -> usize {
-        String::serialized_size(&value.0)
+    fn serialized_size(&self) -> usize {
+        self.0.serialized_size()
     }
 
-    fn serialize(value: &Self, bytes: &mut SketchBytes) {
-        String::serialize(&value.0, bytes);
+    fn serialize_value(&self, buf: &mut Vec<u8>) {
+        self.0.serialize_value(buf);
     }
 
-    fn deserialize(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        String::deserialize(input).map(Self)
+    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        String::deserialize_value(bytes).map(|(value, rest)| (Self(value), rest))
     }
 }
 
@@ -72,23 +70,27 @@ struct Record {
 impl KllValue for Record {
     const MIN_SERIALIZED_SIZE: usize = 10;
 
-    fn serialized_size(_value: &Self) -> usize {
+    fn serialized_size(&self) -> usize {
         10
     }
 
-    fn serialize(value: &Self, bytes: &mut SketchBytes) {
-        bytes.write_i64_le(value.key);
-        bytes.write_u16_le(value.category);
+    fn serialize_value(&self, buf: &mut Vec<u8>) {
+        self.key.serialize_value(buf);
+        buf.extend_from_slice(&self.category.to_le_bytes());
     }
 
-    fn deserialize(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let key = input
-            .read_i64_le()
-            .map_err(|_| Error::new(ErrorKind::InvalidData, "missing record key"))?;
-        let category = input
-            .read_u16_le()
-            .map_err(|_| Error::new(ErrorKind::InvalidData, "missing record category"))?;
-        Ok(Self { key, category })
+    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        let (key, rest) = i64::deserialize_value(bytes)?;
+        let (category, rest) = rest
+            .split_first_chunk::<2>()
+            .ok_or_else(|| Error::new(ErrorKind::InvalidData, "missing record category"))?;
+        Ok((
+            Self {
+                key,
+                category: u16::from_le_bytes(*category),
+            },
+            rest,
+        ))
     }
 }
 
@@ -516,9 +518,9 @@ fn test_rejects_truncated_or_trailing_data() {
 
 #[test]
 fn test_string_value_reports_the_truncated_field_and_byte_counts() {
-    let mut input = SketchSlice::new(&[5, 0, 0, 0, b'a']);
+    let bytes = [5, 0, 0, 0, b'a'];
 
-    let error = String::deserialize(&mut input).unwrap_err();
+    let error = String::deserialize_value(&bytes).unwrap_err();
 
     assert_eq!(error.kind(), ErrorKind::InvalidData);
 }

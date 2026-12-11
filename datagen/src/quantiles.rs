@@ -18,8 +18,6 @@
 use std::io;
 use std::path::Path;
 
-use datasketches::codec::SketchBytes;
-use datasketches::codec::SketchSlice;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
 use datasketches::quantiles::QuantilesFloat;
@@ -36,24 +34,23 @@ struct NumericString(u64);
 impl QuantilesValue for NumericString {
     const MIN_SERIALIZED_SIZE: usize = String::MIN_SERIALIZED_SIZE + 1;
 
-    fn serialized_size(value: &Self) -> usize {
-        String::serialized_size(&value.0.to_string())
+    fn serialized_size(&self) -> usize {
+        self.0.to_string().serialized_size()
     }
 
-    fn serialize(value: &Self, bytes: &mut SketchBytes) {
-        String::serialize(&value.0.to_string(), bytes);
+    fn serialize_value(&self, buf: &mut Vec<u8>) {
+        self.0.to_string().serialize_value(buf);
     }
 
-    fn deserialize(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        String::deserialize(input)?
-            .parse()
-            .map(Self)
-            .map_err(|error| {
-                Error::new(
-                    ErrorKind::InvalidData,
-                    format!("invalid decimal string: {error}"),
-                )
-            })
+    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        let (value, rest) = String::deserialize_value(bytes)?;
+        let number = value.parse::<u64>().map_err(|error| {
+            Error::new(
+                ErrorKind::InvalidData,
+                format!("invalid decimal string: {error}"),
+            )
+        })?;
+        Ok((Self(number), rest))
     }
 }
 

@@ -556,19 +556,19 @@ where
         }
         if self.is_estimation_mode() {
             size += 8; // n
-            size += T::serialize_size(self.min_item.as_ref().unwrap());
-            size += T::serialize_size(self.max_item.as_ref().unwrap());
+            size += self.min_item.as_ref().unwrap().serialized_size();
+            size += self.max_item.as_ref().unwrap().serialized_size();
         }
         if self.is_raw_items() {
             for item in self.compactors[0].iter() {
-                size += T::serialize_size(item);
+                size += item.serialized_size();
             }
         } else {
             for c in &self.compactors {
                 // 20-byte compactor preamble + items
                 size += 20;
                 for item in c.iter() {
-                    size += T::serialize_size(item);
+                    size += item.serialized_size();
                 }
             }
         }
@@ -609,13 +609,19 @@ where
 
         if self.is_estimation_mode() {
             out.write_u64_le(self.n);
-            self.min_item.as_ref().unwrap().serialize_value(&mut out);
-            self.max_item.as_ref().unwrap().serialize_value(&mut out);
+            self.min_item
+                .as_ref()
+                .unwrap()
+                .serialize_value(out.as_mut_vec());
+            self.max_item
+                .as_ref()
+                .unwrap()
+                .serialize_value(out.as_mut_vec());
         }
 
         if self.is_raw_items() {
             for item in self.compactors[0].iter() {
-                item.serialize_value(&mut out);
+                item.serialize_value(out.as_mut_vec());
             }
         } else {
             for c in &self.compactors {
@@ -755,8 +761,8 @@ where
 
         if num_levels > 1 {
             n = cursor.read_u64_le().map_err(insufficient_data("n"))?;
-            min_item = Some(T::deserialize_value(cursor)?);
-            max_item = Some(T::deserialize_value(cursor)?);
+            min_item = Some(cursor.decode_with(T::deserialize_value)?);
+            max_item = Some(cursor.decode_with(T::deserialize_value)?);
             let min = min_item.as_ref().unwrap();
             let max = max_item.as_ref().unwrap();
             if min > max {
@@ -772,7 +778,7 @@ where
             // Single compactor at level 0; items follow directly.
             let mut items = Vec::with_capacity(num_raw_items as usize);
             for _ in 0..num_raw_items {
-                items.push(T::deserialize_value(cursor)?);
+                items.push(cursor.decode_with(T::deserialize_value)?);
             }
             let c =
                 Compactor::<T>::raw_items_compactor(k, rank_accuracy, items, is_level_zero_sorted);

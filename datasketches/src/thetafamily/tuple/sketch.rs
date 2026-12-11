@@ -824,7 +824,7 @@ impl<S> CompactTupleSketch<S> {
             if hash == 0 || hash >= theta {
                 return Err(Error::deserial("corrupted: invalid retained hash value"));
             }
-            let summary = S::deserialize_value(cursor)?;
+            let summary = cursor.decode_with(S::deserialize_value)?;
             retained_entries.push(TupleEntry::new(hash, summary));
         }
 

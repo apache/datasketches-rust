@@ -18,21 +18,19 @@
 use std::io;
 use std::io::Read;
 
+use crate::error::Error;
+
 /// A wrapper around a byte slice that provides methods for reading various types of data from it.
 #[derive(Debug, Clone, Copy)]
 pub struct SketchSlice<'a> {
     slice: &'a [u8],
-    initial_len: usize,
 }
 
 impl<'a> SketchSlice<'a> {
     /// Creates a new `SketchSlice` from the given byte slice.
     #[inline]
     pub fn new(slice: &'a [u8]) -> Self {
-        Self {
-            slice,
-            initial_len: slice.len(),
-        }
+        Self { slice }
     }
 
     /// Advances the position of the slice by `n` bytes.
@@ -54,10 +52,15 @@ impl<'a> SketchSlice<'a> {
         self.slice
     }
 
-    /// Returns the number of bytes consumed since construction.
+    /// Decodes one value and advances to the remaining bytes on success.
     #[inline]
-    pub fn position(&self) -> usize {
-        self.initial_len - self.slice.len()
+    pub fn decode_with<T>(
+        &mut self,
+        f: impl FnOnce(&'a [u8]) -> Result<(T, &'a [u8]), Error>,
+    ) -> Result<T, Error> {
+        let (value, rest) = f(self.slice)?;
+        self.slice = rest;
+        Ok(value)
     }
 
     /// Returns whether all bytes have been consumed.
@@ -214,45 +217,5 @@ impl<'a> SketchSlice<'a> {
         let mut buf = [0u8; 8];
         self.read_exact(&mut buf)?;
         Ok(f64::from_be_bytes(buf))
-    }
-}
-
-impl<'a> From<&'a [u8]> for SketchSlice<'a> {
-    fn from(slice: &'a [u8]) -> Self {
-        Self::new(slice)
-    }
-}
-
-impl Read for SketchSlice<'_> {
-    #[inline]
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.slice.read(buf)
-    }
-
-    #[inline]
-    fn read_exact(&mut self, buf: &mut [u8]) -> io::Result<()> {
-        self.slice.read_exact(buf)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reads_and_restores_a_saved_position() {
-        let mut cursor = SketchSlice::from(&b"abc"[..]);
-        let mut buf = [0; 2];
-        Read::read_exact(&mut cursor, &mut buf).unwrap();
-        assert_eq!(&buf, b"ab");
-        let saved = cursor;
-        let remaining = cursor.remaining();
-        assert_eq!(cursor.read(&mut buf).unwrap(), 1);
-        assert_eq!(buf[0], b'c');
-        assert!(cursor.is_empty());
-        cursor = saved;
-        assert_eq!(cursor.position(), 2);
-        assert_eq!(cursor.remaining(), remaining);
-        assert_eq!(remaining, b"c");
     }
 }

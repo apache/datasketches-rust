@@ -17,11 +17,8 @@
 
 use std::mem::size_of;
 
-use super::float::QuantilesFloat;
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
-use crate::codec::assert::insufficient_data;
 use crate::error::Error;
+use crate::quantiles::float::QuantilesFloat;
 
 /// Item encoding for Classic Quantiles sketches.
 ///
@@ -44,67 +41,78 @@ pub trait QuantilesValue: Clone {
     /// Minimum encoded size in bytes.
     const MIN_SERIALIZED_SIZE: usize;
 
-    /// Returns the encoded length of `value` in bytes.
-    fn serialized_size(value: &Self) -> usize;
+    /// Returns the encoded size of this value in bytes.
+    fn serialized_size(&self) -> usize;
 
-    /// Appends the encoding of `value` to `bytes`.
-    fn serialize(value: &Self, bytes: &mut SketchBytes);
+    /// Appends the encoding of this value to `buf`.
+    fn serialize_value(&self, buf: &mut Vec<u8>);
 
-    /// Reads one value and advances `input`.
+    /// Decodes one value from the front of `bytes` and returns `(value, remaining)`.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the value is truncated or malformed.
-    fn deserialize(input: &mut SketchSlice<'_>) -> Result<Self, Error>;
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the value is truncated or malformed.
+    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error>;
 }
 
 impl QuantilesValue for QuantilesFloat<f32> {
     const MIN_SERIALIZED_SIZE: usize = size_of::<f32>();
 
-    fn serialized_size(_value: &Self) -> usize {
+    fn serialized_size(&self) -> usize {
         size_of::<f32>()
     }
 
-    fn serialize(value: &Self, bytes: &mut SketchBytes) {
-        bytes.write_f32_le(**value);
+    fn serialize_value(&self, buf: &mut Vec<u8>) {
+        buf.extend_from_slice(&self.to_le_bytes());
     }
 
-    fn deserialize(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let value = input.read_f32_le().map_err(insufficient_data("f32 item"))?;
-        Self::new(value).map_err(|_| Error::deserial("floating-point item must not be NaN"))
+    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        let (value, rest) = bytes
+            .split_first_chunk::<4>()
+            .ok_or_else(|| Error::insufficient_data("f32 item"))?;
+        let item = Self::new(f32::from_le_bytes(*value))
+            .map_err(|_| Error::deserial("floating-point item must not be NaN"))?;
+        Ok((item, rest))
     }
 }
 
 impl QuantilesValue for QuantilesFloat<f64> {
     const MIN_SERIALIZED_SIZE: usize = size_of::<f64>();
 
-    fn serialized_size(_value: &Self) -> usize {
+    fn serialized_size(&self) -> usize {
         size_of::<f64>()
     }
 
-    fn serialize(value: &Self, bytes: &mut SketchBytes) {
-        bytes.write_f64_le(**value);
+    fn serialize_value(&self, buf: &mut Vec<u8>) {
+        buf.extend_from_slice(&self.to_le_bytes());
     }
 
-    fn deserialize(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let value = input.read_f64_le().map_err(insufficient_data("f64 item"))?;
-        Self::new(value).map_err(|_| Error::deserial("floating-point item must not be NaN"))
+    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        let (value, rest) = bytes
+            .split_first_chunk::<8>()
+            .ok_or_else(|| Error::insufficient_data("f64 item"))?;
+        let item = Self::new(f64::from_le_bytes(*value))
+            .map_err(|_| Error::deserial("floating-point item must not be NaN"))?;
+        Ok((item, rest))
     }
 }
 
 impl QuantilesValue for i64 {
     const MIN_SERIALIZED_SIZE: usize = 8;
 
-    fn serialized_size(_value: &Self) -> usize {
+    fn serialized_size(&self) -> usize {
         8
     }
 
-    fn serialize(value: &Self, bytes: &mut SketchBytes) {
-        bytes.write_i64_le(*value);
+    fn serialize_value(&self, buf: &mut Vec<u8>) {
+        buf.extend_from_slice(&self.to_le_bytes());
     }
 
-    fn deserialize(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        input.read_i64_le().map_err(insufficient_data("i64 item"))
+    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        let (value, rest) = bytes
+            .split_first_chunk::<8>()
+            .ok_or_else(|| Error::insufficient_data("i64 item"))?;
+        Ok((i64::from_le_bytes(*value), rest))
     }
 }
 
@@ -115,30 +123,29 @@ fn string_byte_length(value: &str) -> u32 {
 impl QuantilesValue for String {
     const MIN_SERIALIZED_SIZE: usize = 4;
 
-    fn serialized_size(value: &Self) -> usize {
-        Self::MIN_SERIALIZED_SIZE + string_byte_length(value) as usize
+    fn serialized_size(&self) -> usize {
+        Self::MIN_SERIALIZED_SIZE + string_byte_length(self) as usize
     }
 
-    fn serialize(value: &Self, bytes: &mut SketchBytes) {
-        bytes.write_u32_le(string_byte_length(value));
-        bytes.write(value.as_bytes());
+    fn serialize_value(&self, buf: &mut Vec<u8>) {
+        buf.extend_from_slice(&string_byte_length(self).to_le_bytes());
+        buf.extend_from_slice(self.as_bytes());
     }
 
-    fn deserialize(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let len = input
-            .read_u32_le()
-            .map_err(insufficient_data("string length"))? as usize;
-        let available_bytes = input.remaining().len();
-        if available_bytes < len {
-            return Err(Error::insufficient_data_of(
+    fn deserialize_value(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        let (length, payload) = bytes
+            .split_first_chunk::<4>()
+            .ok_or_else(|| Error::insufficient_data("string length"))?;
+        let len = u32::from_le_bytes(*length) as usize;
+        let (value, rest) = payload.split_at_checked(len).ok_or_else(|| {
+            Error::insufficient_data_of(
                 "string payload",
-                format_args!("expected {len} bytes, got {available_bytes}"),
-            ));
-        }
-        let value = std::str::from_utf8(&input.remaining()[..len])
+                format_args!("expected {len} bytes, got {}", payload.len()),
+            )
+        })?;
+        let value = std::str::from_utf8(value)
             .map_err(|error| Error::deserial(format!("invalid UTF-8 string: {error}")))?
             .to_owned();
-        input.advance(len);
-        Ok(value)
+        Ok((value, rest))
     }
 }
