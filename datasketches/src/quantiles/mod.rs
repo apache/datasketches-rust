@@ -40,6 +40,11 @@
 //! At rank `1.0`, this sketch returns `4` and DataSketches C++ returns `3`.
 //! The exclusive rank of `4` is `0.75` here and `1.0` in DataSketches C++.
 //!
+//! [`QuantilesSketch::deserialize`] and [`QuantilesSketch::deserialize_frame`] read compact images.
+//! To read the default noncompact format of DataSketches Java's
+//! `UpdateDoublesSketch.toByteArray()`, use [`QuantilesSketch::deserialize_with`] or
+//! [`QuantilesSketch::deserialize_frame_with`] with [`QuantilesDeserializer::f64()`].
+//!
 //! # Examples
 //!
 //! ```

@@ -32,7 +32,7 @@ use crate::quantiles::float::QuantilesFloat;
 ///
 /// # Panics
 ///
-/// Sizing or encoding a `String` longer than `u32::MAX` bytes panics.
+/// Panics if sizing or encoding a `String` longer than `u32::MAX` bytes.
 ///
 /// # Cross-language compatibility
 ///

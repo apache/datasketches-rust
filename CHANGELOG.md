@@ -14,7 +14,7 @@ All significant changes to this project will be documented in this file.
 
 ### New features
 
-* Add Classic Quantiles (`QuantilesSketch`, `quantiles` feature) for ordered items, with exact extrema, merging across precisions, compact interchange with DataSketches Java and C++, and support for reading Java's default doubles format via `QuantilesDeserializer::doubles()`.
+* Add Classic Quantiles (`QuantilesSketch`, `quantiles` feature) for ordered items, with exact extrema, merging across precisions, compact interchange with DataSketches Java and C++, and support for reading Java's default doubles format via `QuantilesDeserializer::f64()`.
 * Add `codec::Deserializer<T>`, `codec::FrameDeserializer<T>`, `codec::SeededDeserializer`, `ddsketch::DdSketchDeserializer`, `density::DensityDeserializer`, `quantiles::QuantilesDeserializer`, and `tdigest::TDigestDeserializer`, and add `deserialize_frame` (plus `deserialize_with` and `deserialize_frame_with` where options apply) across the 15 self-delimiting sketch families to decode consecutive or embedded sketches directly from `&[u8]`.
 
 ### Performance improvements

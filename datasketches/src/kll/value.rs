@@ -139,7 +139,7 @@ impl Ord for KllFloat<f64> {
 ///
 /// # Panics
 ///
-/// Sizing or encoding a `String` longer than `u32::MAX` bytes panics.
+/// Panics if sizing or encoding a `String` longer than `u32::MAX` bytes.
 pub trait KllValue: Clone {
     /// Returns the encoded size of this value in bytes.
     fn serialized_size(&self) -> usize;

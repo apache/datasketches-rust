@@ -37,7 +37,7 @@ pub const EMPTY_FLAG_MASK: u8 = 5;
 ///
 /// # Panics
 ///
-/// Sizing or encoding a `String` longer than `u32::MAX` bytes panics.
+/// Panics if sizing or encoding a `String` longer than `u32::MAX` bytes.
 pub trait FrequentItemValue: Sized + Eq + Hash {
     /// Returns the encoded size of this value in bytes.
     fn serialized_size(&self) -> usize;

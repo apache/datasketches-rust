@@ -148,7 +148,7 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
     ///
     /// Use [`Self::deserialize_frame`] for a concatenated or padded buffer. To read a noncompact
     /// image from DataSketches Java's `UpdateDoublesSketch.toByteArray()`, use
-    /// [`Self::deserialize_with`] with [`QuantilesDeserializer::doubles()`].
+    /// [`Self::deserialize_with`] with [`QuantilesDeserializer::f64()`].
     ///
     /// # Errors
     ///
@@ -168,8 +168,8 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
     ///
     /// # Deserializers
     ///
-    /// - [`QuantilesDeserializer::doubles()`] reads a compact or noncompact version `3` doubles
-    ///   image into a `QuantilesSketch<QuantilesFloat<f64>>` and rejects trailing bytes.
+    /// - [`QuantilesDeserializer::f64()`] reads a compact or noncompact version `3` doubles image
+    ///   into a `QuantilesSketch<QuantilesFloat<f64>>` and rejects trailing bytes.
     ///
     /// # Errors
     ///
@@ -179,14 +179,10 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
     ///
     /// ```
     /// use datasketches::quantiles::QuantilesDeserializer;
-    /// use datasketches::quantiles::QuantilesFloat;
     /// use datasketches::quantiles::QuantilesSketch;
     ///
     /// let bytes = [1, 3, 8, 4, 128, 0, 0, 0]; // Empty noncompact doubles image.
-    /// let sketch = QuantilesSketch::<QuantilesFloat<f64>>::deserialize_with(
-    ///     &bytes,
-    ///     QuantilesDeserializer::doubles(),
-    /// )?;
+    /// let sketch = QuantilesSketch::deserialize_with(&bytes, QuantilesDeserializer::f64())?;
     /// assert!(sketch.is_empty());
     /// # Ok::<(), datasketches::error::Error>(())
     /// ```
@@ -212,8 +208,8 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
     ///
     /// # Deserializers
     ///
-    /// - [`QuantilesDeserializer::doubles()`] reads one compact or noncompact version `3` doubles
-    ///   frame and returns the `QuantilesSketch<QuantilesFloat<f64>>` and remaining bytes.
+    /// - [`QuantilesDeserializer::f64()`] reads one compact or noncompact version `3` doubles frame
+    ///   and returns the `QuantilesSketch<QuantilesFloat<f64>>` and remaining bytes.
     ///
     /// # Errors
     ///
@@ -229,21 +225,18 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
         let header = parse_header(input)?;
         if !header.compact {
             return Err(Error::deserial(
-                "noncompact Classic Quantiles images require QuantilesDeserializer::doubles()",
+                "noncompact Classic Quantiles images require QuantilesSketch<QuantilesFloat<f64>> \
+                 with QuantilesDeserializer::f64()",
             ));
         }
-        let sketch = Self::new(header.k).map_err(|error| Error::deserial(error.message()))?;
+        Self::decode_body(input, header)
+    }
+
+    fn decode_body(input: &mut BytesReader<'_>, header: Header) -> Result<Self, Error> {
+        let mut sketch = Self::new(header.k).map_err(|error| Error::deserial(error.message()))?;
         if header.is_empty {
             return Ok(sketch);
         }
-        Self::decode_compact_body(input, header, sketch)
-    }
-
-    fn decode_compact_body(
-        input: &mut BytesReader<'_>,
-        header: Header,
-        mut sketch: Self,
-    ) -> Result<Self, Error> {
         let total_weight = read_total_weight(input)?;
         let k = usize::from(header.k);
         let base_capacity = 2 * k;
@@ -251,6 +244,14 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
         let occupied = total_weight / base_capacity as u64;
         let num_upper_levels = (u64::BITS - occupied.leading_zeros()) as usize;
 
+        let mut payload;
+        let (input, base_slots) = if header.compact {
+            (input, base_count)
+        } else {
+            let (bytes, slots) = read_noncompact_payload(input, total_weight, k, num_upper_levels)?;
+            payload = BytesReader::new(bytes);
+            (&mut payload, slots)
+        };
         let min = T::deserialize_value(input)?;
         let max = T::deserialize_value(input)?;
         if min > max {
@@ -272,6 +273,11 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
                     )));
                 }
                 items.push(item);
+            }
+            if !header.compact {
+                // Java reserves slots for the unused base capacity and every empty upper level.
+                let slots = if level == 0 { base_slots } else { k };
+                input.advance((slots - size) * size_of::<f64>());
             }
             validate_level(&items, level, header.flags)?;
             levels.push(items);
@@ -312,80 +318,37 @@ fn validate_level<T: Ord>(items: &[T], level: usize, flags: u8) -> Result<(), Er
 impl QuantilesSketch<QuantilesFloat<f64>> {
     fn decode_doubles(input: &mut BytesReader<'_>) -> Result<Self, Error> {
         let header = parse_header(input)?;
-        let mut sketch = Self::new(header.k).map_err(|error| Error::deserial(error.message()))?;
-        if header.is_empty {
-            return Ok(sketch);
-        }
-        if header.compact {
-            return Self::decode_compact_body(input, header, sketch);
-        }
-        let total_weight = read_total_weight(input)?;
-        if total_weight > i64::MAX as u64 {
-            return Err(Error::deserial(
-                "noncompact total weight must fit in an i64",
-            ));
-        }
-        let k = usize::from(header.k);
-        let base_capacity = 2 * k;
-        let base_count = (total_weight % base_capacity as u64) as usize;
-        let occupied = total_weight / base_capacity as u64;
-        let num_upper_levels = (u64::BITS - occupied.leading_zeros()) as usize;
-        // Java's base starts at four slots and grows to twice k.
-        let base_slots = if total_weight <= k as u64 {
-            base_count.next_power_of_two().max(4)
-        } else {
-            base_capacity
-        };
-        let expected_bytes = num_upper_levels
-            .checked_mul(k)
-            .and_then(|upper| upper.checked_add(base_slots))
-            .and_then(|slots| slots.checked_add(2))
-            .and_then(|slots| slots.checked_mul(size_of::<f64>()))
-            .ok_or_else(|| Error::deserial("noncompact item payload size overflows usize"))?;
-        let payload = input
-            .read_slice(expected_bytes)
-            .map_err(insufficient_data("noncompact Classic Quantiles payload"))?;
-        let decode_slot = |slot: &[u8]| {
-            let value = f64::from_le_bytes(slot.try_into().expect("one double slot"));
-            QuantilesFloat::<f64>::new(value)
-                .map_err(|_| Error::deserial("floating-point item must not be NaN"))
-        };
-        let min = decode_slot(&payload[..size_of::<f64>()])?;
-        let max = decode_slot(&payload[size_of::<f64>()..2 * size_of::<f64>()])?;
-        if min > max {
-            return Err(Error::deserial("sketch minimum exceeds its maximum"));
-        }
-
-        let mut rest = &payload[2 * size_of::<f64>()..];
-        let mut levels = Vec::with_capacity(1 + num_upper_levels);
-        for (level, size) in level_sizes(base_count, occupied, num_upper_levels, k).enumerate() {
-            let slots = if level == 0 { base_slots } else { k };
-            let (data, remaining) = rest.split_at(slots * size_of::<f64>());
-            rest = remaining;
-            let mut items = Vec::with_capacity(size);
-            for slot in data[..size * size_of::<f64>()].chunks_exact(size_of::<f64>()) {
-                let item = decode_slot(slot)?;
-                if item < min || item > max {
-                    return Err(Error::deserial(format!(
-                        "item outside sketch extrema in level {level}"
-                    )));
-                }
-                items.push(item);
-            }
-            validate_level(&items, level, header.flags)?;
-            levels.push(items);
-        }
-        if occupied == 0 && !(levels[0].contains(&min) && levels[0].contains(&max)) {
-            return Err(Error::deserial(
-                "an exact sketch must retain both stream extrema",
-            ));
-        }
-        sketch.total_weight = total_weight;
-        sketch.min_item = Some(min);
-        sketch.max_item = Some(max);
-        sketch.levels = levels;
-        Ok(sketch)
+        Self::decode_body(input, header)
     }
+}
+
+fn read_noncompact_payload<'a>(
+    input: &mut BytesReader<'a>,
+    total_weight: u64,
+    k: usize,
+    num_upper_levels: usize,
+) -> Result<(&'a [u8], usize), Error> {
+    if total_weight > i64::MAX as u64 {
+        return Err(Error::deserial(
+            "noncompact total weight must fit in an i64",
+        ));
+    }
+    // Java's base starts at four slots and grows to twice k.
+    let base_slots = if total_weight <= k as u64 {
+        (total_weight as usize).next_power_of_two().max(4)
+    } else {
+        2 * k
+    };
+    let expected_bytes = num_upper_levels
+        .checked_mul(k)
+        .and_then(|upper| upper.checked_add(base_slots))
+        .and_then(|slots| slots.checked_add(2))
+        .and_then(|slots| slots.checked_mul(size_of::<f64>()))
+        .ok_or_else(|| Error::deserial("noncompact item payload size overflows usize"))?;
+    let payload = input
+        .read_slice(expected_bytes)
+        .map_err(insufficient_data("noncompact Classic Quantiles payload"))?;
+    Ok((payload, base_slots))
 }
 
 /// A deserializer for compact and noncompact Classic Quantiles doubles images.
@@ -396,7 +359,7 @@ pub struct QuantilesDeserializer {
 
 impl QuantilesDeserializer {
     /// Creates a version `3` doubles deserializer for `QuantilesSketch<QuantilesFloat<f64>>`.
-    pub fn doubles() -> Self {
+    pub fn f64() -> Self {
         Self { _private: () }
     }
 }
