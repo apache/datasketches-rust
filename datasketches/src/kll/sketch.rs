@@ -659,27 +659,10 @@ fn deserialize_with_serde<T: KllValue + Ord>(
         )
     };
 
-    let num_retained = (level_offsets[num_levels] - level_offsets[0]) as usize;
-    let min_item_bytes = num_retained
-        .checked_mul(T::MIN_SERIALIZED_SIZE)
-        .ok_or_else(|| {
-            Error::deserial(format!(
-                "minimum serialized size overflows usize: {num_retained} retained items, {} bytes per item",
-                T::MIN_SERIALIZED_SIZE
-            ))
-        })?;
-    let available_item_bytes = cursor.remaining().len();
-    if available_item_bytes < min_item_bytes {
-        return Err(Error::insufficient_data_of(
-            "KLL item payload",
-            format_args!("expected {min_item_bytes} bytes, got {available_item_bytes}"),
-        ));
-    }
-
     let mut levels = Vec::with_capacity(num_levels);
     for level in 0..num_levels {
         let size = (level_offsets[level + 1] - level_offsets[level]) as usize;
-        let mut items = Vec::with_capacity(size);
+        let mut items = Vec::with_capacity(size.min(cursor.len() / size_of::<T>().max(1)));
         for index in 0..size {
             items.push(T::deserialize_value(cursor).map_err(|error| {
                 error
@@ -720,6 +703,10 @@ impl<T: KllValue + Ord> KllSketch<T> {
     ///
     /// The serialized data can be read by other DataSketches implementations when both
     /// sides use the same [`KllValue`] item encoding.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a `String` item exceeds `u32::MAX` bytes.
     pub fn serialize(&self) -> Vec<u8> {
         serialize_with_serde(self)
     }

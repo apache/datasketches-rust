@@ -34,6 +34,10 @@ pub const PREAMBLE_LONGS_NONEMPTY: u8 = 4;
 pub const EMPTY_FLAG_MASK: u8 = 5;
 
 /// Trait for serializing and deserializing frequent item values.
+///
+/// # Panics
+///
+/// Panics if sizing or encoding a `String` longer than `u32::MAX` bytes.
 pub trait FrequentItemValue: Sized + Eq + Hash {
     /// Returns the encoded size of this value in bytes.
     fn serialized_size(&self) -> usize;
@@ -49,13 +53,17 @@ pub trait FrequentItemValue: Sized + Eq + Hash {
     fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error>;
 }
 
+fn string_byte_length(value: &str) -> u32 {
+    u32::try_from(value.len()).expect("string byte length exceeds u32::MAX")
+}
+
 impl FrequentItemValue for String {
     fn serialized_size(&self) -> usize {
-        size_of::<u32>() + self.len()
+        size_of::<u32>() + string_byte_length(self) as usize
     }
 
     fn serialize_value(&self, writer: &mut BytesWriter) {
-        writer.write_u32_le(self.len() as u32);
+        writer.write_u32_le(string_byte_length(self));
         writer.write_slice(self.as_bytes());
     }
 

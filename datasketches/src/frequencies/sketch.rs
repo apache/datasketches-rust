@@ -717,6 +717,10 @@ impl<T: FrequentItemValue> FrequentItemsSketch<T> {
     /// The serialized data can be read by other DataSketches implementations when both
     /// sides use the same [`FrequentItemValue`] item encoding.
     ///
+    /// # Panics
+    ///
+    /// Panics if a `String` item exceeds `u32::MAX` bytes.
+    ///
     /// # Examples
     ///
     /// Built-in support for `i64`:
