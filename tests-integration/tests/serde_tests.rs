@@ -109,5 +109,8 @@ mod tuple;
 #[path = "serde_tests/uddsketch.rs"]
 mod uddsketch;
 
+#[path = "serde_tests/varopt.rs"]
+mod varopt;
+
 #[path = "serde_tests/xor.rs"]
 mod xor;

@@ -26,12 +26,15 @@ pub use self::num_std_dev::NumStdDev;
 pub use self::resize::ResizeFactor;
 pub use self::search_criteria::SearchCriteria;
 
+#[cfg(any(feature = "theta", feature = "tuple", feature = "varopt"))]
+pub(crate) mod binomial_proportions;
 #[cfg(any(feature = "cpc", feature = "hll"))]
 pub(crate) mod inv_pow2;
 #[cfg(any(
     feature = "density",
     feature = "kll",
     feature = "quantiles",
-    feature = "req"
+    feature = "req",
+    feature = "varopt",
 ))]
 pub(crate) mod random;

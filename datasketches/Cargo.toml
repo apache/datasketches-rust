@@ -53,6 +53,7 @@ tdigest = []
 theta = []
 tuple = []
 uddsketch = []
+varopt = []
 xor = []
 
 [dev-dependencies]

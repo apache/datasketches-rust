@@ -39,6 +39,7 @@ datasketches = { workspace = true, features = [
   "theta",
   "tuple",
   "uddsketch",
+  "varopt",
   "xor",
 ] }
 googletest = { workspace = true }

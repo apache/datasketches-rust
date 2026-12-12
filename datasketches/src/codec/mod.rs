@@ -44,6 +44,7 @@ pub use self::writer::BytesWriter;
     feature = "theta",
     feature = "tuple",
     feature = "uddsketch",
+    feature = "varopt",
     feature = "xor",
 ))]
 #[allow(dead_code)] // some utilities are only used for certain sketches
@@ -65,6 +66,7 @@ pub(crate) mod assert;
     feature = "theta",
     feature = "tuple",
     feature = "uddsketch",
+    feature = "varopt",
     feature = "xor",
 ))]
 pub(crate) mod family;
