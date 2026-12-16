@@ -66,7 +66,7 @@ thread_local! {
 /// never allocates, locks, or blocks. The first call on a thread seeds that
 /// thread's state.
 #[inline]
-pub fn random_u64() -> u64 {
+fn random_u64() -> u64 {
     STATE.with(|state| {
         let (next, value) = next_u64(state.get());
         state.set(next);
