@@ -117,3 +117,28 @@ fn weight_overflow_preserves_state() {
     assert!(catch_unwind(AssertUnwindSafe(|| sketch.merge(&source))).is_err());
     assert_unchanged(&sketch);
 }
+
+#[test]
+fn with_random_seed_makes_estimation_mode_builds_and_merges_reproducible() {
+    let build = |k, seed, n| {
+        let mut sketch = QuantilesSketch::<i64>::new(k)
+            .unwrap()
+            .with_random_seed(seed);
+        for i in 0..n {
+            sketch.update(i);
+        }
+        sketch
+    };
+
+    let bytes = build(32, 42, 4_000).serialize();
+    assert_eq!(bytes, build(32, 42, 4_000).serialize());
+    assert_ne!(bytes, build(32, 43, 4_000).serialize());
+
+    let source = build(64, 42, 2_000);
+    let merge = || {
+        let mut dst = QuantilesSketch::<i64>::new(32).unwrap().with_random_seed(7);
+        dst.merge(&source);
+        dst.serialize()
+    };
+    assert_eq!(merge(), merge());
+}
