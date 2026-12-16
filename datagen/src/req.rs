@@ -23,11 +23,14 @@ use datasketches::req::ReqFloat;
 use datasketches::req::ReqSketch;
 
 use crate::N_STD;
+use crate::RANDOM_SEED;
 use crate::write_snapshot;
 
 pub fn generate(output_dir: &Path) -> io::Result<()> {
     for n in N_STD {
-        let mut sketch = ReqSketch::<ReqFloat<f32>>::new(12, RankAccuracy::HighRank).unwrap();
+        let mut sketch = ReqSketch::<ReqFloat<f32>>::new(12, RankAccuracy::HighRank)
+            .unwrap()
+            .with_random_seed(RANDOM_SEED);
         for i in 1..=n {
             sketch.update(ReqFloat::<f32>::new(i as f32).unwrap());
         }
@@ -39,7 +42,9 @@ pub fn generate(output_dir: &Path) -> io::Result<()> {
     }
 
     for m in [1_u64, 10] {
-        let mut sketch = ReqSketch::<ReqFloat<f32>>::new(12, RankAccuracy::HighRank).unwrap();
+        let mut sketch = ReqSketch::<ReqFloat<f32>>::new(12, RankAccuracy::HighRank)
+            .unwrap()
+            .with_random_seed(RANDOM_SEED);
         for i in 1..=m {
             sketch.update(ReqFloat::<f32>::new(-(i as f32)).unwrap());
         }
@@ -51,7 +56,9 @@ pub fn generate(output_dir: &Path) -> io::Result<()> {
     }
 
     for m in [1_i32, 10] {
-        let mut sketch = ReqSketch::<ReqFloat<f32>>::new(12, RankAccuracy::HighRank).unwrap();
+        let mut sketch = ReqSketch::<ReqFloat<f32>>::new(12, RankAccuracy::HighRank)
+            .unwrap()
+            .with_random_seed(RANDOM_SEED);
         for i in -m..=m {
             sketch.update(ReqFloat::<f32>::new(i as f32).unwrap());
         }

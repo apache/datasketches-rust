@@ -27,6 +27,7 @@ use datasketches::quantiles::QuantilesSketch;
 use datasketches::quantiles::QuantilesValue;
 
 use crate::N_STD;
+use crate::RANDOM_SEED;
 use crate::write_snapshot;
 
 // Match the TCK's numeric order and unpadded decimal strings.
@@ -58,8 +59,8 @@ impl QuantilesValue for NumericString {
 
 pub fn generate(output_dir: &Path) -> io::Result<()> {
     for n in N_STD {
-        let mut doubles = QuantilesSketch::default();
-        let mut strings = QuantilesSketch::default();
+        let mut doubles = QuantilesSketch::default().with_random_seed(RANDOM_SEED);
+        let mut strings = QuantilesSketch::default().with_random_seed(RANDOM_SEED);
         for i in 1..=n {
             doubles.update(QuantilesFloat::<f64>::new(i as f64).unwrap());
             strings.update(NumericString(i));
