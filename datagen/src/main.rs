@@ -41,7 +41,7 @@ mod uddsketch;
 mod xor;
 
 const N_STD: [u64; 8] = [0, 1, 10, 100, 1_000, 10_000, 100_000, 1_000_000];
-const RANDOM_SEED: u64 = 9001;
+const RANDOM_SEED: u64 = 1096;
 
 #[derive(Parser)]
 #[command(about = "Generate Rust DataSketches serialization compatibility snapshots.")]
