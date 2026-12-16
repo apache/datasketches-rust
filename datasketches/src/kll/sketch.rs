@@ -25,7 +25,7 @@ use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
 use crate::common::SearchCriteria;
-use crate::common::random::random_bit;
+use crate::common::random::SplitMix64;
 use crate::error::Error;
 use crate::kll::DEFAULT_K;
 use crate::kll::DEFAULT_M;
@@ -54,6 +54,7 @@ use crate::kll::value::KllValue;
 #[derive(Clone)]
 pub struct KllSketch<T> {
     k: u16,
+    rng: SplitMix64,
     min_k: u16,
     n: u64,
     num_retained: usize,
@@ -62,6 +63,40 @@ pub struct KllSketch<T> {
     levels: Vec<Vec<T>>,
     min_item: Option<T>,
     max_item: Option<T>,
+}
+
+impl<T> KllSketch<T> {
+    /// Sets the seed for this sketch's compaction random number generator.
+    ///
+    /// By default, each sketch draws its seed from a thread-local stream.
+    /// With the same crate version, toolchain, and platform, identically
+    /// configured sketches with the same seed replay the same compaction
+    /// choices for the same sequence of operations and inputs. During
+    /// `merge`, the generator belongs to `self`.
+    ///
+    /// `Clone` copies the generator state. Reseed independent clones to avoid
+    /// correlated compaction choices. Derive a distinct seed for each partition
+    /// you plan to merge. Avoid predictable seeds for adversarial inputs.
+    ///
+    /// The generator state is not serialized.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use datasketches::kll::KllSketch;
+    ///
+    /// let make = || KllSketch::<i64>::default().with_random_seed(42);
+    /// let (mut a, mut b) = (make(), make());
+    /// for i in 0..1000 {
+    ///     a.update(i);
+    ///     b.update(i);
+    /// }
+    /// assert_eq!(a.serialize(), b.serialize());
+    /// ```
+    pub fn with_random_seed(mut self, seed: u64) -> Self {
+        self.rng = SplitMix64::from_seed(seed);
+        self
+    }
 }
 
 impl<T: fmt::Debug> fmt::Debug for KllSketch<T> {
@@ -768,6 +803,7 @@ impl<T: Clone + Ord> KllSketch<T> {
         let capacity = total_capacity(k, levels.len()) as usize;
         Self {
             k,
+            rng: SplitMix64::from_thread_rng(),
             min_k,
             n,
             num_retained,
@@ -866,7 +902,7 @@ impl<T: Clone + Ord> KllSketch<T> {
             current,
             level,
             self.is_level_zero_sorted,
-            random_bit(),
+            self.rng.random_bit(),
             use_up,
         );
         if above.is_empty() {
@@ -916,7 +952,12 @@ impl<T: Clone + Ord> KllSketch<T> {
             merge_slice_into_level(work_level, other_level);
         }
 
-        self.levels = general_compress(work_levels, self.k, self.is_level_zero_sorted);
+        self.levels = general_compress(
+            work_levels,
+            self.k,
+            self.is_level_zero_sorted,
+            &mut self.rng,
+        );
         self.refresh_capacity_state();
     }
 
@@ -953,6 +994,7 @@ impl<T: Clone + Ord> KllSketch<T> {
                 std::mem::take(&mut self.levels),
                 self.k,
                 self.is_level_zero_sorted,
+                &mut self.rng,
             );
             self.refresh_capacity_state();
         }
@@ -1193,6 +1235,7 @@ fn general_compress<T: Ord>(
     mut levels_in: Vec<Vec<T>>,
     k: u16,
     is_level_zero_sorted: bool,
+    rng: &mut SplitMix64,
 ) -> Vec<Vec<T>> {
     let mut current_num_levels = levels_in.len();
     let mut current_item_count: usize = levels_in.iter().map(|level| level.len()).sum();
@@ -1218,7 +1261,7 @@ fn general_compress<T: Ord>(
                 current,
                 current_level,
                 is_level_zero_sorted,
-                random_bit(),
+                rng.random_bit(),
                 use_up,
             );
             let promoted_len = promoted.len();
