@@ -60,6 +60,24 @@ thread_local! {
     static STATE: Cell<u64> = Cell::new(random_seed());
 }
 
+/// Restarts the calling thread's random stream at `seed`.
+///
+/// KLL, REQ, Classic Quantiles and Density sketches make random compaction choices drawn from a
+/// thread-local stream that is seeded at random, so two builds of the same sketch from the same
+/// input can differ. After a call to `override_seed`, the result of building or merging such a
+/// sketch on this thread depends only on the input and `seed`.
+///
+/// The stream is shared by all sketches on the thread: build or merge one sketch at a time after
+/// calling `override_seed`. Threads given the same `seed` draw the same stream, so their sketches
+/// make correlated choices.
+///
+/// Theta-family set operations and deserialization also take the key of their internal hash
+/// tables from this stream, to resist inputs crafted to collide. A known `seed` makes that key
+/// predictable, so do not pass a fixed value on a thread that decodes untrusted bytes.
+pub fn override_seed(seed: u64) {
+    STATE.with(|state| state.set(seed));
+}
+
 /// Returns a uniformly distributed `u64` from the calling thread's stream.
 ///
 /// The call is a handful of arithmetic operations on thread-local state: it
@@ -176,6 +194,15 @@ mod tests {
             .join()
             .expect("the drawing thread should not panic");
         assert_ne!(draw_word(), other, "two threads shared one stream");
+    }
+
+    #[test]
+    fn assert_override_seed_restarts_the_stream() {
+        override_seed(7);
+        let first = [random_u64(), random_u64(), random_u64()];
+        override_seed(7);
+        let second = [random_u64(), random_u64(), random_u64()];
+        assert_eq!(first, second);
     }
 
     #[test]

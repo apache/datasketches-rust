@@ -38,3 +38,13 @@ pub(crate) mod inv_pow2;
     feature = "tuple",
 ))]
 pub(crate) mod random;
+#[cfg(any(
+    feature = "aod",
+    feature = "density",
+    feature = "kll",
+    feature = "quantiles",
+    feature = "req",
+    feature = "theta",
+    feature = "tuple",
+))]
+pub use self::random::override_seed;

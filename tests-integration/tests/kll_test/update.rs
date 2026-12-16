@@ -19,6 +19,7 @@ use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
 
 use datasketches::common::SearchCriteria;
+use datasketches::common::override_seed;
 use datasketches::kll::KllSketch;
 
 const DEFAULT_K: u16 = 200;
@@ -319,4 +320,18 @@ fn weighted_update_overflow_preserves_state() {
         );
         assert_eq!(sketch.serialize(), at_max, "overflow changed the sketch");
     }
+}
+
+#[test]
+fn override_seed_makes_estimation_mode_builds_reproducible() {
+    let build = |seed| {
+        override_seed(seed);
+        let mut sketch = KllSketch::<i64>::new(DEFAULT_K).unwrap();
+        for item in 0..100_000 {
+            sketch.update(item);
+        }
+        sketch.serialize()
+    };
+    assert_eq!(build(42), build(42));
+    assert_ne!(build(42), build(43));
 }

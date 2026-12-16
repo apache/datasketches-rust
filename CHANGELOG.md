@@ -15,6 +15,7 @@ All significant changes to this project will be documented in this file.
 ### New features
 
 * Add Classic Quantiles (`QuantilesSketch`, `quantiles` feature) for ordered items, with exact extrema, merging across precisions, compact interchange with DataSketches Java and C++, and support for reading Java's default doubles format.
+* Add `common::override_seed` to restart the calling thread's random stream at a given seed, so that KLL, REQ, Classic Quantiles and Density sketches built or merged on that thread from the same input produce identical results.
 * Add `codec::Deserializer<T>`, `codec::FrameDeserializer<T>`, `codec::SeededDeserializer`, `ddsketch::DdSketchDeserializer`, `density::DensityDeserializer`, and `tdigest::TDigestDeserializer`, and add `deserialize_frame` (plus `deserialize_with` and `deserialize_frame_with` where options apply) across the 15 self-delimiting sketch families to decode consecutive or embedded sketches directly from `&[u8]`.
 
 ### Performance improvements
