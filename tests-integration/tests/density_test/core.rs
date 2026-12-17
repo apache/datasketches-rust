@@ -312,9 +312,8 @@ fn update_weight_overflow_panics_without_mutating() {
 fn with_random_seed_makes_estimation_mode_builds_and_merges_reproducible() {
     let points = || (0..200).map(|i| [i as f64, (i % 17) as f64]);
     let build = |seed| {
-        let mut sketch = DensitySketch::<f64>::new(16, 2)
-            .unwrap()
-            .with_random_seed(seed);
+        let sketch = DensitySketch::<f64>::new(16, 2).unwrap();
+        let mut sketch = sketch.with_random_seed(seed);
         for point in points() {
             sketch.update(&point).unwrap();
         }
@@ -328,9 +327,8 @@ fn with_random_seed_makes_estimation_mode_builds_and_merges_reproducible() {
 
     let build_custom = || {
         let kernel = TaggedKernel { id: 1, gamma: 0.25 };
-        let mut sketch = DensitySketch::with_kernel(16, 2, kernel)
-            .unwrap()
-            .with_random_seed(42);
+        let sketch = DensitySketch::with_kernel(16, 2, kernel).unwrap();
+        let mut sketch = sketch.with_random_seed(42);
         for point in points() {
             sketch.update(&point).unwrap();
         }

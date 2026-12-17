@@ -77,9 +77,8 @@ impl<T, K> DensitySketch<T, K> {
     /// use datasketches::density::DensitySketch;
     ///
     /// let make = || {
-    ///     DensitySketch::<f64>::new(16, 1)
-    ///         .unwrap()
-    ///         .with_random_seed(42)
+    ///     let sketch = DensitySketch::<f64>::new(16, 1).unwrap();
+    ///     sketch.with_random_seed(42)
     /// };
     /// let (mut a, mut b) = (make(), make());
     /// for i in 0..128 {

@@ -324,9 +324,8 @@ fn weighted_update_overflow_preserves_state() {
 #[test]
 fn with_random_seed_makes_estimation_mode_builds_and_merges_reproducible() {
     let new = |seed| {
-        KllSketch::<i64>::new(DEFAULT_K)
-            .unwrap()
-            .with_random_seed(seed)
+        let sketch = KllSketch::<i64>::new(DEFAULT_K).unwrap();
+        sketch.with_random_seed(seed)
     };
     let build = |seed, n| {
         let mut sketch = new(seed);
