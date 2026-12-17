@@ -291,6 +291,7 @@ impl<'a, S> From<&'a CompactTupleSketch<S>> for TupleSketchView<'a, S> {
 /// assert!(sketch.estimate() >= 1.0);
 /// assert_eq!(sketch.num_retained(), 1);
 /// ```
+#[derive(Clone)]
 pub struct TupleSketch<P>
 where
     P: SummaryPolicy,
