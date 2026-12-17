@@ -48,6 +48,20 @@ pub struct IntersectionState<E, P> {
     result_state: IntersectionResultState,
 }
 
+impl<E, P> Clone for IntersectionState<E, P>
+where
+    E: Clone,
+    P: Clone,
+{
+    fn clone(&self) -> Self {
+        Self {
+            table: self.table.clone(),
+            policy: self.policy.clone(),
+            result_state: self.result_state,
+        }
+    }
+}
+
 /// State of the value currently represented by an intersection operator.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum IntersectionResultState {

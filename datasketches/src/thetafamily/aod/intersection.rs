@@ -82,6 +82,19 @@ where
     result_state: AodIntersectionState,
 }
 
+impl<C> Clone for ArrayOfDoublesIntersection<C>
+where
+    C: ArrayOfDoublesCombiner + Clone,
+{
+    fn clone(&self) -> Self {
+        Self {
+            table: self.table.clone(),
+            combiner: self.combiner.clone(),
+            result_state: self.result_state,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AodIntersectionState {
     Uninitialized,

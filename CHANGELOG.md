@@ -20,7 +20,7 @@ All significant changes to this project will be documented in this file.
 
 ### Improvements
 
-* Implement `Clone` for `ThetaSketch`.
+* Implement `Clone` for `ThetaSketch`, `ThetaUnion`, `ThetaIntersection`, `ArrayOfDoublesSketch`, `ArrayOfDoublesUnion`, `ArrayOfDoublesIntersection`, `TupleSketch`, `TupleUnion`, `TupleIntersection`, and `ReqSketchIterator`, and remove unnecessary summary trait bounds from `DefaultUpdatePolicy` and `DefaultUnionPolicy`.
 
 ### Performance improvements
 

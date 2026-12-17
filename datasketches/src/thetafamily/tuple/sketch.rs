@@ -291,7 +291,6 @@ impl<'a, S> From<&'a CompactTupleSketch<S>> for TupleSketchView<'a, S> {
 /// assert!(sketch.estimate() >= 1.0);
 /// assert_eq!(sketch.num_retained(), 1);
 /// ```
-#[derive(Clone)]
 pub struct TupleSketch<P>
 where
     P: SummaryPolicy,
@@ -300,6 +299,20 @@ where
     // Public emptiness tracks update calls, not retained entries: theta may screen every update.
     is_empty: bool,
     policy: P,
+}
+
+impl<P> Clone for TupleSketch<P>
+where
+    P: SummaryPolicy + Clone,
+    P::Summary: Clone,
+{
+    fn clone(&self) -> Self {
+        Self {
+            table: self.table.clone(),
+            is_empty: self.is_empty,
+            policy: self.policy.clone(),
+        }
+    }
 }
 
 impl<P: SummaryPolicy> fmt::Debug for TupleSketch<P> {

@@ -45,6 +45,20 @@ pub struct UnionState<E, P> {
     result_theta: Option<u64>,
 }
 
+impl<E, P> Clone for UnionState<E, P>
+where
+    E: Clone,
+    P: Clone,
+{
+    fn clone(&self) -> Self {
+        Self {
+            table: self.table.clone(),
+            policy: self.policy.clone(),
+            result_theta: self.result_theta,
+        }
+    }
+}
+
 impl<E, P> UnionState<E, P>
 where
     E: SketchEntry,
