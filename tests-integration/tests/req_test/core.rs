@@ -242,9 +242,8 @@ fn weight_overflow_preserves_state() {
 #[test]
 fn with_random_seed_makes_estimation_mode_builds_and_merges_reproducible() {
     let build = |seed| {
-        let mut sketch = ReqSketch::<i64>::new(12, RankAccuracy::HighRank)
-            .unwrap()
-            .with_random_seed(seed);
+        let sketch = ReqSketch::<i64>::new(12, RankAccuracy::HighRank).unwrap();
+        let mut sketch = sketch.with_random_seed(seed);
         for i in 0..2_000 {
             sketch.update(i);
         }

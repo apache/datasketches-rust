@@ -121,9 +121,8 @@ fn weight_overflow_preserves_state() {
 #[test]
 fn with_random_seed_makes_estimation_mode_builds_and_merges_reproducible() {
     let build = |k, seed, n| {
-        let mut sketch = QuantilesSketch::<i64>::new(k)
-            .unwrap()
-            .with_random_seed(seed);
+        let sketch = QuantilesSketch::<i64>::new(k).unwrap();
+        let mut sketch = sketch.with_random_seed(seed);
         for i in 0..n {
             sketch.update(i);
         }
@@ -136,7 +135,8 @@ fn with_random_seed_makes_estimation_mode_builds_and_merges_reproducible() {
 
     let source = build(64, 42, 2_000);
     let merge = || {
-        let mut dst = QuantilesSketch::<i64>::new(32).unwrap().with_random_seed(7);
+        let dst = QuantilesSketch::<i64>::new(32).unwrap();
+        let mut dst = dst.with_random_seed(7);
         dst.merge(&source);
         dst.serialize()
     };

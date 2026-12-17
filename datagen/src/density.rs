@@ -27,9 +27,8 @@ const COUNTS: [u64; 6] = [0, 1, 10, 100, 1_000, 10_000];
 
 pub fn generate(output_dir: &Path) -> io::Result<()> {
     for n in COUNTS {
-        let mut sketch = DensitySketch::<f32>::new(10, 3)
-            .unwrap()
-            .with_random_seed(RANDOM_SEED);
+        let sketch = DensitySketch::<f32>::new(10, 3).unwrap();
+        let mut sketch = sketch.with_random_seed(RANDOM_SEED);
         for i in 0..n {
             let x = i as f32;
             sketch.update(&[x, x.sqrt(), -x]).unwrap();
@@ -42,9 +41,8 @@ pub fn generate(output_dir: &Path) -> io::Result<()> {
     }
 
     for n in COUNTS {
-        let mut sketch = DensitySketch::<f64>::new(10, 3)
-            .unwrap()
-            .with_random_seed(RANDOM_SEED);
+        let sketch = DensitySketch::<f64>::new(10, 3).unwrap();
+        let mut sketch = sketch.with_random_seed(RANDOM_SEED);
         for i in 0..n {
             let x = i as f64;
             sketch.update(&[x, x.sqrt(), -x]).unwrap();
