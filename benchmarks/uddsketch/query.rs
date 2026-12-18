@@ -32,7 +32,36 @@ fn quantile(bencher: Bencher, max_buckets: u32, rank: f64) {
     });
 }
 
+fn quantiles(bencher: Bencher, rank_count: usize, unsorted: bool) {
+    let sketch = prepared_sketch(100_000, 2_048);
+    let mut ranks: Vec<_> = (1..=rank_count)
+        .map(|i| i as f64 / (rank_count + 1) as f64)
+        .collect();
+    if unsorted {
+        // Preserve the same percentile ranks but request them in a nonmonotonic order.
+        for i in 0..rank_count {
+            ranks.swap(i, (13 * i + 7) % rank_count);
+        }
+    }
+    bencher.bench_local(|| {
+        black_box(&sketch)
+            .quantiles(black_box(&ranks))
+            .unwrap()
+            .unwrap()
+    });
+}
+
 pub fn register(runner: &mut Runner) {
+    for (rank_count, rounds) in [(5, 400_000), (100, 20_000), (1_000, 2_000)] {
+        for unsorted in [false, true] {
+            let order = if unsorted { "unsorted" } else { "sorted" };
+            runner.case(
+                format!("uddsketch::query::quantiles/2048/{rank_count}/{order}"),
+                rounds,
+                move |b| quantiles(b, rank_count, unsorted),
+            );
+        }
+    }
     for &((max_buckets, rank), rounds) in &[
         ((512, 0.5), 6_000_000),
         ((512, 0.99), 10_000_000),
