@@ -85,6 +85,31 @@ fn merge_updates_extrema_from_either_side() {
 }
 
 #[test]
+fn merge_traverses_level_zero_in_serialized_order() {
+    const FLAG_LEVEL_ZERO_SORTED: u8 = 1 << 1;
+
+    let sketch = |items: &[i64]| {
+        let mut sketch = KllSketch::new(8).unwrap();
+        for &item in items {
+            sketch.update(item);
+        }
+        sketch
+    };
+
+    let unsorted = sketch(&[10, 20, 30]);
+    // Unsorted level zero is serialized in reverse insertion order.
+    let mut bytes = sketch(&[30, 20, 10]).serialize();
+    bytes[3] |= FLAG_LEVEL_ZERO_SORTED;
+    let sorted = KllSketch::deserialize(&bytes).unwrap();
+
+    for (right, expected) in [(unsorted, [1, 30, 20, 10]), (sorted, [1, 10, 20, 30])] {
+        let mut left = sketch(&[1]);
+        left.merge(&right);
+        assert_eq!(left.serialize(), sketch(&expected).serialize());
+    }
+}
+
+#[test]
 fn merge_interleaves_populated_higher_levels_without_compaction() {
     // At `k = 8`, nine levels have total capacity `72`, so each `weight = 256` (`1 << 8`) call
     // exceeds `free_capacity` and lands directly in level 8 (`[1, 3]` and `[2, 4]`) while four
