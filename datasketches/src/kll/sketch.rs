@@ -293,8 +293,16 @@ impl<T: Clone + Ord> KllSketch<T> {
 
         self.update_min_max_from_other(other);
 
-        for item in &other.levels[0] {
-            self.internal_update(item.clone());
+        // Peers scan levels[0]..levels[1] in reverse insertion order for unsorted
+        // level zero. Match the reversal used in serialization and deserialization.
+        if other.is_level_zero_sorted {
+            for item in &other.levels[0] {
+                self.internal_update(item.clone());
+            }
+        } else {
+            for item in other.levels[0].iter().rev() {
+                self.internal_update(item.clone());
+            }
         }
 
         if other.levels.len() >= 2 {
