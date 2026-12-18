@@ -18,6 +18,10 @@ All significant changes to this project will be documented in this file.
 * Add `with_random_seed` on `KllSketch`, `ReqSketch`, `QuantilesSketch`, and `DensitySketch` to configure each sketch's internal compaction RNG seed for reproducible builds and merges.
 * Add `codec::Deserializer<T>`, `codec::FrameDeserializer<T>`, `codec::SeededDeserializer`, `ddsketch::DdSketchDeserializer`, `density::DensityDeserializer`, and `tdigest::TDigestDeserializer`, and add `deserialize_frame` (plus `deserialize_with` and `deserialize_frame_with` where options apply) across the 15 self-delimiting sketch families to decode consecutive or embedded sketches directly from `&[u8]`.
 
+### Improvements
+
+* Implement `Clone` for `ThetaSketch`, `ThetaUnion`, `ThetaIntersection`, `ArrayOfDoublesSketch`, `ArrayOfDoublesUnion`, `ArrayOfDoublesIntersection`, `TupleSketch`, `TupleUnion`, `TupleIntersection`, and `ReqSketchIterator`, and remove unnecessary summary trait bounds from `DefaultUpdatePolicy` and `DefaultUnionPolicy`.
+
 ### Performance improvements
 
 * Speed up native `DdSketch::<u64>::deserialize` on populated sketches.

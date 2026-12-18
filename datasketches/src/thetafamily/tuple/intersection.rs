@@ -93,6 +93,18 @@ where
     state: IntersectionState<TupleEntry<P::Summary>, P>,
 }
 
+impl<P> Clone for TupleIntersection<P>
+where
+    P: SummaryCombinePolicy + Clone,
+    P::Summary: Clone,
+{
+    fn clone(&self) -> Self {
+        Self {
+            state: self.state.clone(),
+        }
+    }
+}
+
 impl<P: SummaryCombinePolicy> fmt::Debug for TupleIntersection<P> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.state.fmt_debug(f, "TupleIntersection")

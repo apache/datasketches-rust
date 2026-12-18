@@ -301,6 +301,20 @@ where
     policy: P,
 }
 
+impl<P> Clone for TupleSketch<P>
+where
+    P: SummaryPolicy + Clone,
+    P::Summary: Clone,
+{
+    fn clone(&self) -> Self {
+        Self {
+            table: self.table.clone(),
+            is_empty: self.is_empty,
+            policy: self.policy.clone(),
+        }
+    }
+}
+
 impl<P: SummaryPolicy> fmt::Debug for TupleSketch<P> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TupleSketch")

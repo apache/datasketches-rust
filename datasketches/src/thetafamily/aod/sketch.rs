@@ -199,6 +199,7 @@ impl<'a> ArrayOfDoublesSketchView<'a> {
 /// assert_eq!(sketch.iter().next().unwrap().values(), &[2.0, 40.0]);
 /// # Ok::<(), datasketches::error::Error>(())
 /// ```
+#[derive(Clone)]
 pub struct ArrayOfDoublesSketch {
     table: AodHashTable,
     // Public emptiness tracks accepted update calls, not retained entries: sampling may screen

@@ -29,6 +29,7 @@ use crate::thetafamily::entry::union::UnionMergePolicy;
 use crate::thetafamily::entry::union::UnionState;
 
 /// Stateful union operator for Theta sketches.
+#[derive(Clone)]
 pub struct ThetaUnion {
     state: UnionState<ThetaEntry, NoopUnionPolicy>,
 }
@@ -39,7 +40,7 @@ impl fmt::Debug for ThetaUnion {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct NoopUnionPolicy;
 
 impl UnionMergePolicy<ThetaEntry> for NoopUnionPolicy {
