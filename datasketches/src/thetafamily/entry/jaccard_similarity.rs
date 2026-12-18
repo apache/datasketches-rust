@@ -17,11 +17,12 @@
 
 use crate::common::JaccardSimilarity;
 use crate::common::ResizeFactor;
+use crate::common::binomial_proportions::approximate_lower_bound_on_p;
+use crate::common::binomial_proportions::approximate_upper_bound_on_p;
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::hash::check_seed_hash;
 use crate::hash::compute_seed_hash;
-use crate::thetafamily::common::binomial_bounds;
 use crate::thetafamily::common::constants::MAX_LG_K;
 use crate::thetafamily::common::constants::MAX_THETA;
 use crate::thetafamily::common::constants::MIN_LG_K;
@@ -143,9 +144,9 @@ where
     let sampling_probability = union_theta as f64 / MAX_THETA as f64;
     let adjustment = NUM_STD_DEVS * sampling_adjuster(sampling_probability);
     Ok(JaccardSimilarity::new(
-        binomial_bounds::approximate_lower_bound_on_p(union_count, intersection_count, adjustment)?,
+        approximate_lower_bound_on_p(union_count, intersection_count, adjustment)?,
         estimate,
-        binomial_bounds::approximate_upper_bound_on_p(union_count, intersection_count, adjustment)?,
+        approximate_upper_bound_on_p(union_count, intersection_count, adjustment)?,
     ))
 }
 
