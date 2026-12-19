@@ -148,7 +148,7 @@ fn lower_discrete_quantile_handles_weights_above_f64_precision() {
     assert_eq!(weighted.quantiles(&[]).unwrap(), Some(vec![]));
     let next_rank = f64::from_bits(0.5_f64.to_bits() + 1);
     // Unsorted and repeated ranks must give exactly the corresponding scalar results.
-    let ranks = [next_rank, 0.0, 0.5, 1.0, next_rank, f64::from_bits(1)];
+    let ranks = [next_rank, 0.0, 0.5, 1.0, next_rank, f64::from_bits(1)].repeat(2);
     let batch = weighted.quantiles(&ranks).unwrap().unwrap();
     for (rank, estimate) in ranks.into_iter().zip(batch) {
         assert_eq!(

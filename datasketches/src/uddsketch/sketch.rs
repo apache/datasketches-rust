@@ -394,7 +394,7 @@ impl UddSketch {
             return Ok(None);
         }
         // Keep small requests on the scalar path, which can scan from the nearer end.
-        if ranks.len() <= 4 {
+        if ranks.len() <= 10 {
             return Ok(Some(
                 ranks
                     .iter()
