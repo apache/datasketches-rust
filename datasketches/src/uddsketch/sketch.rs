@@ -393,12 +393,40 @@ impl UddSketch {
         if self.is_empty() {
             return Ok(None);
         }
-        Ok(Some(
-            ranks
-                .iter()
-                .map(|&rank| self.quantile_unchecked(rank))
-                .collect(),
-        ))
+        // Keep small requests on the scalar path, which can scan from the nearer end.
+        if ranks.len() <= 10 {
+            return Ok(Some(
+                ranks
+                    .iter()
+                    .map(|&rank| self.quantile_unchecked(rank))
+                    .collect(),
+            ));
+        }
+        if self.min == self.max {
+            return Ok(Some(vec![self.min; ranks.len()]));
+        }
+
+        let indexed_targets = ranks
+            .iter()
+            .enumerate()
+            .filter(|&(_, &rank)| rank != 0.0 && rank != 1.0)
+            .map(|(index, &rank)| (lower_quantile_index(rank, self.total_weight), index));
+        let mut estimates = vec![0.0; ranks.len()];
+        if ranks.windows(2).all(|pair| pair[0] <= pair[1]) {
+            self.resolve_quantile_targets(indexed_targets, &mut estimates);
+        } else {
+            let mut targets: Vec<_> = indexed_targets.collect();
+            targets.sort_unstable_by_key(|&(target, _)| target);
+            self.resolve_quantile_targets(targets, &mut estimates);
+        }
+        for (&rank, estimate) in ranks.iter().zip(&mut estimates) {
+            if rank == 0.0 {
+                *estimate = self.min;
+            } else if rank == 1.0 {
+                *estimate = self.max;
+            }
+        }
+        Ok(Some(estimates))
     }
 
     /// Serializes this sketch into bytes in the DataSketches UDDSketch binary format.
@@ -490,6 +518,52 @@ impl UddSketch {
             self.neg.collapse(1);
             self.pos.collapse(1);
             self.num_collapses += 1;
+        }
+    }
+
+    fn resolve_quantile_targets(
+        &self,
+        targets: impl IntoIterator<Item = (u64, usize)>,
+        estimates: &mut [f64],
+    ) {
+        let mut targets = targets.into_iter().peekable();
+        if targets.peek().is_none() {
+            return;
+        }
+        // Ascending value order is descending negative magnitude, zero, then ascending
+        // positive magnitude. Only estimate buckets that contain a requested target.
+        let mut buckets = self
+            .neg
+            .sorted_buckets()
+            .iter()
+            .rev()
+            .map(|bucket| (Some((bucket.key, -1.0)), bucket.count))
+            .chain((self.zero_weight != 0).then_some((None, self.zero_weight)))
+            .chain(
+                self.pos
+                    .sorted_buckets()
+                    .iter()
+                    .map(|bucket| (Some((bucket.key, 1.0)), bucket.count)),
+            );
+        let mut cumulative_weight = 0;
+        let mut estimate = 0.0;
+        for (target, index) in targets {
+            if target >= cumulative_weight {
+                let bucket = loop {
+                    let (bucket, weight) = buckets.next().expect("target is below total weight");
+                    cumulative_weight += weight;
+                    if target < cumulative_weight {
+                        break bucket;
+                    }
+                };
+                estimate = match bucket {
+                    Some((key, sign)) => (sign
+                        * self.mapping.value_at_level(key, self.num_collapses))
+                    .clamp(self.min, self.max),
+                    None => 0.0,
+                };
+            }
+            estimates[index] = estimate;
         }
     }
 
