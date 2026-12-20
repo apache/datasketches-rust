@@ -96,7 +96,8 @@ impl FastDiv {
         if self.is_pow2 {
             return n >> self.shift;
         }
-        let approx = ((u128::from(n) * u128::from(self.mul)) >> (64 + self.shift)) as u64;
+        let high = ((u128::from(n) * u128::from(self.mul)) >> 64) as u64;
+        let approx = high >> self.shift;
         approx + u64::from(n - approx * self.divisor >= self.divisor)
     }
 }
@@ -143,13 +144,12 @@ impl Mapping {
     /// Maps a finite positive magnitude `value > 0.0` to its bucket key at `num_collapses`.
     #[inline(always)]
     pub fn key_at_level(self, value: f64, num_collapses: u8) -> i64 {
-        let coord = log2_q52(value);
-        let key0 = if coord > 0 {
-            self.div.div((coord - 1) as u64) as i64 + 1
-        } else {
-            -(self.div.div((-coord) as u64) as i64)
-        };
-        collapse_key(key0, num_collapses)
+        // ceil(x / d) = -floor(-x / d). For a negative numerator n, use
+        // floor(n / d) = !((!n) / d) so either sign takes one unsigned division.
+        let n = -log2_q52(value);
+        let sign = n >> 63;
+        let quotient = (self.div.div((n ^ sign) as u64) as i64) ^ sign;
+        -(quotient >> num_collapses)
     }
 
     /// Returns the inclusive reachable `[min_key, max_key]` bounds for positive magnitudes at
