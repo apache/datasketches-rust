@@ -67,7 +67,8 @@ use crate::tuple::serialization::serialize_compact_uncompressed;
 /// Read-only view of a mutable or compact Tuple sketch.
 ///
 /// The view borrows the sketch without exposing its update policy. It can inspect keys without
-/// requiring `S: Clone`; set operations that retain summaries require `S: Clone` when invoked.
+/// requiring `S: Clone`; filtering and set operations that retain summaries require
+/// `S: Clone` when invoked.
 ///
 /// # Examples
 ///
@@ -81,6 +82,7 @@ use crate::tuple::serialization::serialize_compact_uncompressed;
 /// sketch.update("apple", 1);
 /// let view = sketch.as_view();
 /// assert_eq!(view.iter().next().unwrap().summary(), &1);
+/// assert_eq!(view.filter(|summary| *summary > 0, true).num_retained(), 1);
 /// ```
 pub struct TupleSketchView<'a, S>(TupleSketchViewState<'a, S>);
 
@@ -203,6 +205,38 @@ impl<'a, S> TupleSketchView<'a, S> {
                 TupleSketchIter::Compact(sketch.compact_state.retained_entries().iter())
             }
         }
+    }
+
+    /// Returns a compact sketch containing entries whose summaries satisfy `predicate`.
+    ///
+    /// The source sketch is unchanged. If `ordered` is `true`, the result is sorted by
+    /// ascending hash. An already ordered input remains ordered even when `ordered` is
+    /// `false`.
+    ///
+    /// The result preserves the source's seed and theta. If no entries match in estimation
+    /// mode, the result still has a nonzero upper bound: unsampled entries may match.
+    /// An exact sketch with no matching entries produces an empty sketch.
+    pub fn filter(
+        self,
+        mut predicate: impl FnMut(&S) -> bool,
+        ordered: bool,
+    ) -> CompactTupleSketch<S>
+    where
+        S: Clone,
+    {
+        let entries: Vec<_> = self
+            .iter()
+            .filter(|entry| predicate(entry.summary()))
+            .cloned()
+            .collect();
+        let theta = self.theta64();
+        let seed_hash = self.seed_hash();
+        let compact_state = if entries.is_empty() && theta == MAX_THETA {
+            CompactSketchState::empty(seed_hash)
+        } else {
+            CompactSketchState::compact(entries, theta, seed_hash, self.is_ordered(), ordered)
+        };
+        CompactTupleSketch::from_compact_state(compact_state)
     }
 
     /// Returns the number of retained entries.
