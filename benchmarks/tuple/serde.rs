@@ -63,10 +63,6 @@ fn serialize_union_via_sketch<const ORDERED: bool>(bencher: Bencher, rows: u64, 
 struct Labels(Vec<String>);
 
 impl Value for Labels {
-    fn encoded_size_hint(&self) -> usize {
-        4 + self.0.iter().map(String::encoded_size_hint).sum::<usize>()
-    }
-
     fn encode(&self, writer: &mut BytesWriter) {
         writer.write_u32_le(u32::try_from(self.0.len()).unwrap());
         for label in &self.0 {

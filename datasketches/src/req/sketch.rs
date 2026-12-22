@@ -591,15 +591,10 @@ where
     where
         T: Value,
     {
-        let (preamble_ints, extrema_bytes) = if self.is_estimation_mode() {
-            let min = self.min_item.as_ref().unwrap();
-            let max = self.max_item.as_ref().unwrap();
-            (
-                PREAMBLE_INTS_ESTIMATION,
-                min.encoded_size_hint() + max.encoded_size_hint(),
-            )
+        let (preamble_ints, num_values) = if self.is_estimation_mode() {
+            (PREAMBLE_INTS_ESTIMATION, self.num_retained + 2)
         } else {
-            (PREAMBLE_INTS_EXACT, 0)
+            (PREAMBLE_INTS_EXACT, self.num_retained)
         };
         let num_levels = if self.is_empty() {
             0
@@ -612,15 +607,8 @@ where
         } else {
             num_levels * 20
         };
-        let item_bytes = self
-            .compactors
-            .iter()
-            .flat_map(Compactor::iter)
-            .map(T::encoded_size_hint)
-            .sum::<usize>();
-        let mut out = BytesWriter::with_capacity(
-            usize::from(preamble_ints) * 4 + extrema_bytes + compactor_bytes + item_bytes,
-        );
+        let fixed_bytes = usize::from(preamble_ints) * 4 + compactor_bytes;
+        let mut out = BytesWriter::with_capacity_for::<T>(fixed_bytes, num_values);
         out.write_u8(preamble_ints);
         out.write_u8(SERIAL_VERSION);
         out.write_u8(Family::REQ.id);

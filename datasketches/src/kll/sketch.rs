@@ -21,7 +21,6 @@ use std::fmt;
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
 use crate::codec::Value;
-use crate::codec::assert::ensure_payload_size;
 use crate::codec::assert::ensure_preamble_ints_is;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -35,9 +34,6 @@ use crate::kll::MAX_K;
 use crate::kll::MIN_K;
 use crate::kll::capacity::level_capacity;
 use crate::kll::capacity::total_capacity;
-use crate::kll::serialization::DATA_START;
-use crate::kll::serialization::DATA_START_SINGLE_ITEM;
-use crate::kll::serialization::EMPTY_SIZE_BYTES;
 use crate::kll::serialization::FLAG_EMPTY;
 use crate::kll::serialization::FLAG_LEVEL_ZERO_SORTED;
 use crate::kll::serialization::FLAG_SINGLE_ITEM;
@@ -487,27 +483,14 @@ impl<T: Value> KllSketch<T> {
     pub fn serialize(&self) -> Vec<u8> {
         let is_empty = self.n == 0;
         let is_single_item = self.n == 1;
-        let size = if is_empty {
-            EMPTY_SIZE_BYTES
-        } else if is_single_item {
-            DATA_START_SINGLE_ITEM + self.levels[0][0].encoded_size_hint()
+        let (preamble_ints, num_offsets, num_values) = if is_empty || is_single_item {
+            (PREAMBLE_INTS_SHORT, 0, self.num_retained)
         } else {
-            let item_bytes = self
-                .min_item
-                .iter()
-                .chain(self.max_item.iter())
-                .chain(self.levels.iter().flatten())
-                .map(T::encoded_size_hint)
-                .sum::<usize>();
-            DATA_START + self.levels.len() * 4 + item_bytes
+            (PREAMBLE_INTS_FULL, self.levels.len(), self.num_retained + 2)
         };
-        let mut bytes = BytesWriter::with_capacity(size);
+        let fixed_bytes = (usize::from(preamble_ints) + num_offsets) * 4;
+        let mut bytes = BytesWriter::with_capacity_for::<T>(fixed_bytes, num_values);
 
-        let preamble_ints = if is_empty || is_single_item {
-            PREAMBLE_INTS_SHORT
-        } else {
-            PREAMBLE_INTS_FULL
-        };
         let serial_version = if is_single_item {
             SERIAL_VERSION_2
         } else {
@@ -681,10 +664,6 @@ fn decode<T: Clone + Ord + Value>(cursor: &mut BytesReader<'_>) -> Result<KllSke
             )));
         }
     }
-
-    let num_retained = (capacity - level_offsets[0]) as usize;
-    let num_values = if is_single_item { 1 } else { num_retained + 2 };
-    ensure_payload_size(cursor.len(), num_values, T::MIN_ENCODED_SIZE)?;
 
     let min_item = if is_single_item {
         None

@@ -45,23 +45,15 @@ fn reject_truncated_i64(bencher: Bencher) {
     bencher.bench_local(|| KllSketch::<i64>::deserialize(black_box(&bytes)).unwrap_err());
 }
 
-fn short_strings() -> KllSketch<String> {
-    // An exact level of short keys whose encodings are smaller than a String on 64-bit targets.
+fn string_sketch(lengths: &[usize]) -> KllSketch<String> {
+    // Keep the same exact level and vary only the number of UTF-8 bytes per key.
     let mut sketch = KllSketch::new(DEFAULT_K).unwrap();
+    let prefix = "device-";
     for id in 0..192 {
-        sketch.update(format!("device-{id:012}"));
+        let digits = lengths[id % lengths.len()] - prefix.len();
+        sketch.update(format!("{prefix}{id:0digits$}"));
     }
     sketch
-}
-
-fn serialize_short_strings(bencher: Bencher) {
-    let sketch = short_strings();
-    bencher.bench_local(|| black_box(&sketch).serialize());
-}
-
-fn deserialize_short_strings(bencher: Bencher) {
-    let bytes = short_strings().serialize();
-    bencher.bench_local(|| KllSketch::<String>::deserialize(black_box(&bytes)).unwrap());
 }
 
 pub fn register(runner: &mut Runner) {
@@ -72,14 +64,27 @@ pub fn register(runner: &mut Runner) {
         2_000_000,
         reject_truncated_i64,
     );
-    runner.case(
-        "kll::serde::serialize_short_strings",
-        400_000,
-        serialize_short_strings,
-    );
-    runner.case(
-        "kll::serde::deserialize_short_strings",
-        50_000,
-        deserialize_short_strings,
-    );
+    for (name, lengths, writes, reads) in [
+        ("short", &[19][..], 400_000, 50_000),
+        ("mixed", &[10, 12, 16, 19, 24, 48, 96, 256], 400_000, 50_000),
+        ("long", &[256], 300_000, 50_000),
+    ] {
+        runner.case(
+            format!("kll::serde::serialize_{name}_strings"),
+            writes,
+            |bencher| {
+                let sketch = string_sketch(lengths);
+                bencher.bench_local(|| black_box(&sketch).serialize());
+            },
+        );
+        runner.case(
+            format!("kll::serde::deserialize_{name}_strings"),
+            reads,
+            |bencher| {
+                let bytes = string_sketch(lengths).serialize();
+                bencher
+                    .bench_local(|| KllSketch::<String>::deserialize(black_box(&bytes)).unwrap());
+            },
+        );
+    }
 }

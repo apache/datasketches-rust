@@ -22,7 +22,6 @@
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
 use crate::codec::Value;
-use crate::codec::assert::ensure_payload_size;
 use crate::codec::assert::insufficient_data;
 use crate::common::random::SplitMix64;
 use crate::error::Error;
@@ -351,7 +350,6 @@ where
             num_sections,
         )?;
 
-        ensure_payload_size(cursor.len(), num_items, T::MIN_ENCODED_SIZE)?;
         let items = cursor.read_values::<T>(num_items)?;
         let sorted = sorted && items.is_sorted();
 

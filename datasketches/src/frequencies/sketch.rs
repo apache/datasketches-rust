@@ -24,7 +24,6 @@ use std::hash::Hash;
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
 use crate::codec::Value;
-use crate::codec::assert::ensure_payload_size;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -676,8 +675,6 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
             .read_slice(weight_bytes)
             .map_err(insufficient_data("frequent item weights"))?;
 
-        ensure_payload_size(cursor.len(), active_items, T::MIN_ENCODED_SIZE)?;
-
         let mut values = Vec::with_capacity(active_items);
         let mut remaining_weight = stream_weight;
         for chunk in weight_payload.chunks_exact(size_of::<u64>()) {
@@ -760,13 +757,8 @@ impl<T: Eq + Hash + Value> FrequentItemsSketch<T> {
         let active_items = self.num_retained();
         let active_entries = self.hash_map.active_entries();
 
-        let item_bytes = active_entries
-            .iter()
-            .map(|(key, _)| key.encoded_size_hint())
-            .sum::<usize>();
-        let mut bytes = BytesWriter::with_capacity(
-            PREAMBLE_LONGS_NONEMPTY as usize * 8 + active_items * 8 + item_bytes,
-        );
+        let fixed_bytes = (usize::from(PREAMBLE_LONGS_NONEMPTY) + active_items) * 8;
+        let mut bytes = BytesWriter::with_capacity_for::<T>(fixed_bytes, active_items);
         bytes.write_u8(PREAMBLE_LONGS_NONEMPTY);
         bytes.write_u8(SERIAL_VERSION);
         bytes.write_u8(Family::FREQUENCY.id);

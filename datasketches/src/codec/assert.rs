@@ -46,20 +46,3 @@ pub fn ensure_preamble_ints_is(expected: u8, actual: u8) -> Result<(), Error> {
         Err(Error::invalid_preamble_ints(expected, actual))
     }
 }
-
-#[inline]
-pub fn ensure_payload_size(
-    available: usize,
-    count: usize,
-    min_item_bytes: usize,
-) -> Result<(), Error> {
-    let required = count
-        .checked_mul(min_item_bytes)
-        .ok_or_else(|| Error::deserial("item payload length overflows usize"))?;
-    if available < required {
-        return Err(Error::insufficient_data(format_args!(
-            "expected at least {required} bytes for {count} values, got {available}"
-        )));
-    }
-    Ok(())
-}

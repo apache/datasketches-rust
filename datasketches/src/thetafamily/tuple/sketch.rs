@@ -32,7 +32,6 @@ use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
 use crate::codec::Value;
-use crate::codec::assert::ensure_payload_size;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -837,11 +836,10 @@ impl<S> CompactTupleSketch<S> {
     where
         S: Value,
     {
-        ensure_payload_size(
-            cursor.len(),
-            num_entries,
-            size_of::<u64>().saturating_add(S::MIN_ENCODED_SIZE),
-        )?;
+        // Every entry includes a hash, even if the summary encodes to zero bytes.
+        if num_entries > cursor.len() / size_of::<u64>() {
+            return Err(Error::deserial("insufficient data for Tuple entry hashes"));
+        }
         let mut retained_entries =
             Vec::with_capacity(cursor.initial_capacity::<TupleEntry<S>>(num_entries));
         for _ in 0..num_entries {

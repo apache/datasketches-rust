@@ -58,6 +58,13 @@ impl BytesWriter {
         }
     }
 
+    // Use the in-memory width as a reservation estimate. Variable-length encodings
+    // can grow the buffer without a separate pass over the values.
+    #[allow(dead_code)]
+    pub(crate) fn with_capacity_for<T>(fixed_bytes: usize, num_values: usize) -> Self {
+        Self::with_capacity(fixed_bytes + num_values * size_of::<T>())
+    }
+
     /// Returns the underlying `Vec<u8>`, consuming the `BytesWriter`.
     #[inline]
     pub fn into_bytes(self) -> Vec<u8> {

@@ -22,7 +22,6 @@ use crate::codec::BytesWriter;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::Value;
-use crate::codec::assert::ensure_payload_size;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -153,22 +152,21 @@ impl<T: Value + Ord> QuantilesSketch<T> {
     /// [item encoding and ordering](Value) match.
     /// DataSketches Java requires the total weight to fit in an `i64`.
     pub fn serialize(&self) -> Vec<u8> {
-        let (preamble_longs, flags) = if self.is_empty() {
+        let (preamble_longs, flags, num_values) = if self.is_empty() {
             (
                 EMPTY_PREAMBLE_LONGS,
                 FLAG_COMPACT | FLAG_ORDERED | FLAG_EMPTY,
+                0,
             )
         } else {
-            (NONEMPTY_PREAMBLE_LONGS, FLAG_COMPACT | FLAG_ORDERED)
+            (
+                NONEMPTY_PREAMBLE_LONGS,
+                FLAG_COMPACT | FLAG_ORDERED,
+                self.num_retained() + 2,
+            )
         };
-        let item_bytes = self
-            .min_item()
-            .into_iter()
-            .chain(self.max_item())
-            .chain(self.levels.iter().flatten())
-            .map(T::encoded_size_hint)
-            .sum::<usize>();
-        let mut bytes = BytesWriter::with_capacity(usize::from(preamble_longs) * 8 + item_bytes);
+        let mut bytes =
+            BytesWriter::with_capacity_for::<T>(usize::from(preamble_longs) * 8, num_values);
         bytes.write_u8(preamble_longs);
         bytes.write_u8(SERIAL_VERSION);
         bytes.write_u8(Family::QUANTILES.id);
@@ -246,8 +244,6 @@ impl<T: Value + Ord> QuantilesSketch<T> {
 
         let mut payload;
         let (input, base_slots) = if header.compact {
-            let num_retained = base_count + occupied.count_ones() as usize * k;
-            ensure_payload_size(input.len(), num_retained + 2, T::MIN_ENCODED_SIZE)?;
             (input, base_count)
         } else {
             let (bytes, slots) = read_noncompact_payload(input, total_weight, k, num_upper_levels)?;

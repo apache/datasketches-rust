@@ -39,8 +39,6 @@ struct Record {
 }
 
 impl Value for Record {
-    const MIN_ENCODED_SIZE: usize = 10;
-
     fn encode(&self, writer: &mut BytesWriter) {
         self.key.encode(writer);
         writer.write_u16_le(self.category);

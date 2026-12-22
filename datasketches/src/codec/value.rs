@@ -77,32 +77,11 @@ pub trait Value: Sized {
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) for truncated or
     /// malformed values.
     fn decode(reader: &mut BytesReader<'_>) -> Result<Self, Error>;
-
-    /// A guaranteed lower bound on the encoded length of every value, in bytes.
-    ///
-    /// Readers use this bound to reject truncated payloads before allocating items.
-    /// A fixed-width encoding can set it to the exact byte width. A length-prefixed encoding
-    /// can count just the prefix. The default of zero works for any encoding.
-    const MIN_ENCODED_SIZE: usize = 0;
-
-    /// Estimates the number of bytes to reserve for this value.
-    ///
-    /// Writers may call this before [`encode`](Self::encode) and grow the buffer as needed.
-    /// Override it if a tighter estimate is inexpensive to compute.
-    ///
-    /// # Panics
-    ///
-    /// Panics if a `String` exceeds `u32::MAX` bytes.
-    fn encoded_size_hint(&self) -> usize {
-        Self::MIN_ENCODED_SIZE
-    }
 }
 
 macro_rules! impl_number {
     ($ty:ty, $write:ident, $read:ident) => {
         impl Value for $ty {
-            const MIN_ENCODED_SIZE: usize = size_of::<Self>();
-
             #[inline]
             fn encode(&self, writer: &mut BytesWriter) {
                 writer.$write(*self);
@@ -126,8 +105,6 @@ impl_number!(f64, write_f64_le, read_f64_le);
 macro_rules! impl_non_nan_float {
     ($ty:ty) => {
         impl Value for NonNanFloat<$ty> {
-            const MIN_ENCODED_SIZE: usize = <$ty>::MIN_ENCODED_SIZE;
-
             #[inline]
             fn encode(&self, writer: &mut BytesWriter) {
                 self.into_inner().encode(writer);
@@ -145,22 +122,11 @@ macro_rules! impl_non_nan_float {
 impl_non_nan_float!(f32);
 impl_non_nan_float!(f64);
 
-#[inline]
-fn string_len(value: &str) -> u32 {
-    u32::try_from(value.len()).expect("string length exceeds u32::MAX")
-}
-
 impl Value for String {
-    const MIN_ENCODED_SIZE: usize = size_of::<u32>();
-
-    #[inline]
-    fn encoded_size_hint(&self) -> usize {
-        Self::MIN_ENCODED_SIZE + string_len(self) as usize
-    }
-
     #[inline]
     fn encode(&self, writer: &mut BytesWriter) {
-        writer.write_u32_le(string_len(self));
+        let len = u32::try_from(self.len()).expect("string length exceeds u32::MAX");
+        writer.write_u32_le(len);
         writer.write_slice(self.as_bytes());
     }
 

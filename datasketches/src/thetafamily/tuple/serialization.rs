@@ -58,11 +58,8 @@ where
     let retained_entries = compact_state.retained_entries();
     let is_estimation_mode = compact_state.is_estimation_mode();
     let pre_longs = compact_state.uncompressed_preamble_longs();
-    let entries_size: usize = retained_entries
-        .iter()
-        .map(|entry| 8 + entry.borrow().summary().encoded_size_hint())
-        .sum();
-    let mut bytes = BytesWriter::with_capacity(8 * pre_longs as usize + entries_size);
+    let fixed_bytes = (usize::from(pre_longs) + retained_entries.len()) * 8;
+    let mut bytes = BytesWriter::with_capacity_for::<S>(fixed_bytes, retained_entries.len());
 
     bytes.write_u8(pre_longs);
     bytes.write_u8(SERIAL_VERSION);
