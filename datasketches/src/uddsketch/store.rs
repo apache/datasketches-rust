@@ -320,9 +320,14 @@ impl BucketStore {
     }
 
     fn rebuild_slots(&mut self) {
-        let needed = (self.entries.len() * 2)
-            .next_power_of_two()
-            .max(MIN_SLOTS_CAP);
+        // Reuse spare capacity to skip up to three rounds of rehashing after reset.
+        // Clearing the full allocation would penalize small groups after a large one.
+        let minimum = (self.entries.len() * 2).max(MIN_SLOTS_CAP);
+        let needed = self
+            .slots
+            .capacity()
+            .clamp(minimum, minimum * 8)
+            .next_power_of_two();
         self.slots.clear();
         self.slots.resize(needed, EMPTY_SLOT);
         for index in 0..self.entries.len() {

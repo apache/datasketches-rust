@@ -16,6 +16,7 @@
 // under the License.
 
 use std::hint::black_box;
+use std::iter;
 
 use benchmarks::Bencher;
 use benchmarks::Runner;
@@ -31,6 +32,14 @@ use crate::uddsketch::support::values;
 const ROWS_PER_PARTIAL: usize = 65_536;
 const ROWS: usize = 4 * ROWS_PER_PARTIAL;
 
+fn encode_partial(sketch: &mut UddSketch, rows: &[f64]) -> Vec<u8> {
+    sketch.reset();
+    for &value in rows {
+        sketch.update(value);
+    }
+    sketch.serialize()
+}
+
 // Model a distributed reduction. Reuse the writer across partitions and pass each
 // partial through the wire format before querying the combined distribution.
 fn aggregate(bencher: Bencher, input: Vec<f64>) {
@@ -38,15 +47,11 @@ fn aggregate(bencher: Bencher, input: Vec<f64>) {
         let mut partial = UddSketch::new(FINE_MAX_BUCKETS, FINE_ALPHA).unwrap();
         let mut merged = UddSketch::new(FINE_MAX_BUCKETS, FINE_ALPHA).unwrap();
         for rows in black_box(&input).chunks_exact(ROWS_PER_PARTIAL) {
-            partial.reset();
-            for &value in rows {
-                partial.update(value);
-            }
-            let bytes = partial.serialize();
+            let bytes = encode_partial(&mut partial, rows);
             let received = UddSketch::deserialize(black_box(&bytes)).unwrap();
             merged.merge(&received).unwrap();
         }
-        [0.5, 0.95, 0.99].map(|rank| merged.quantile(rank).unwrap().unwrap())
+        merged.quantiles(&[0.5, 0.95, 0.99]).unwrap().unwrap()
     });
 }
 
@@ -71,4 +76,22 @@ pub fn register(runner: &mut Runner) {
     runner.case("uddsketch::aggregation::descending", 150, |b| {
         aggregate(b, (1..=ROWS).rev().map(|n| n as f64).collect());
     });
+
+    // A large first group leaves a large index behind for the remaining groups.
+    for (rows, rounds) in [(32, 110), (1_024, 110)] {
+        runner.case(
+            format!("uddsketch::aggregation::skewed_groups/{rows}"),
+            rounds,
+            |b| {
+                let input = values(ROWS_PER_PARTIAL);
+                let (large, small) = input.split_at(ROWS_PER_PARTIAL / 2);
+                b.bench_local(|| {
+                    let mut sketch = UddSketch::new(FINE_MAX_BUCKETS, FINE_ALPHA).unwrap();
+                    for group in iter::once(large).chain(small.chunks_exact(rows)) {
+                        black_box(encode_partial(&mut sketch, black_box(group)));
+                    }
+                });
+            },
+        );
+    }
 }
