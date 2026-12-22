@@ -96,8 +96,8 @@ impl<T> QuantilesSketch<T> {
     ///
     /// # Deserializers
     ///
-    /// - [`QuantilesDeserializer::f64()`] reads a compact or noncompact version `3` doubles image
-    ///   into a `QuantilesSketch<NonNanFloat<f64>>` and rejects trailing bytes.
+    /// - [`QuantilesDeserializer::allow_noncompact()`] reads a compact or noncompact version `3`
+    ///   doubles image into a `QuantilesSketch<NonNanFloat<f64>>` and rejects trailing bytes.
     ///
     /// # Errors
     ///
@@ -110,7 +110,8 @@ impl<T> QuantilesSketch<T> {
     /// use datasketches::quantiles::QuantilesSketch;
     ///
     /// let bytes = [1, 3, 8, 4, 128, 0, 0, 0]; // Empty noncompact doubles image.
-    /// let sketch = QuantilesSketch::deserialize_with(&bytes, QuantilesDeserializer::f64())?;
+    /// let sketch =
+    ///     QuantilesSketch::deserialize_with(&bytes, QuantilesDeserializer::allow_noncompact())?;
     /// assert!(sketch.is_empty());
     /// # Ok::<(), datasketches::error::Error>(())
     /// ```
@@ -125,8 +126,8 @@ impl<T> QuantilesSketch<T> {
     ///
     /// # Deserializers
     ///
-    /// - [`QuantilesDeserializer::f64()`] reads one compact or noncompact version `3` doubles frame
-    ///   and returns the `QuantilesSketch<NonNanFloat<f64>>` and remaining bytes.
+    /// - [`QuantilesDeserializer::allow_noncompact()`] reads one compact or noncompact version `3`
+    ///   doubles frame and returns the `QuantilesSketch<NonNanFloat<f64>>` and remaining bytes.
     ///
     /// # Errors
     ///
@@ -193,7 +194,7 @@ impl<T: Value + Ord> QuantilesSketch<T> {
     ///
     /// Use [`Self::deserialize_frame`] for a concatenated or padded buffer. To read a noncompact
     /// image from DataSketches Java's `QuantilesDoublesSketch.toByteArray(false)`, use
-    /// [`Self::deserialize_with`] with [`QuantilesDeserializer::f64()`].
+    /// [`Self::deserialize_with`] with [`QuantilesDeserializer::allow_noncompact()`].
     ///
     /// # Errors
     ///
@@ -225,7 +226,7 @@ impl<T: Value + Ord> QuantilesSketch<T> {
         if !header.compact {
             return Err(Error::deserial(
                 "noncompact Classic Quantiles images require QuantilesSketch<NonNanFloat<f64>> \
-                 with QuantilesDeserializer::f64()",
+                 with QuantilesDeserializer::allow_noncompact()",
             ));
         }
         Self::decode_body(input, header)
@@ -333,8 +334,9 @@ fn read_noncompact_payload<'a>(
 pub struct QuantilesDeserializer;
 
 impl QuantilesDeserializer {
-    /// Creates a version `3` doubles deserializer for `QuantilesSketch<NonNanFloat<f64>>`.
-    pub fn f64() -> Self {
+    /// Creates a version `3` doubles deserializer for `QuantilesSketch<NonNanFloat<f64>>`
+    /// that accepts both compact and noncompact images.
+    pub fn allow_noncompact() -> Self {
         Self
     }
 }

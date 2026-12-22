@@ -43,7 +43,7 @@
 //! [`QuantilesSketch::deserialize`] and [`QuantilesSketch::deserialize_frame`] read compact images.
 //! To read noncompact images from DataSketches Java's `QuantilesDoublesSketch.toByteArray(false)`,
 //! use [`QuantilesSketch::deserialize_with`] or [`QuantilesSketch::deserialize_frame_with`] with
-//! [`QuantilesDeserializer::f64()`].
+//! [`QuantilesDeserializer::allow_noncompact()`].
 //!
 //! # Examples
 //!
