@@ -20,11 +20,11 @@ use std::path::Path;
 
 use datasketches::codec::BytesReader;
 use datasketches::codec::BytesWriter;
+use datasketches::codec::Value;
+use datasketches::common::NonNanFloat;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
-use datasketches::quantiles::QuantilesFloat;
 use datasketches::quantiles::QuantilesSketch;
-use datasketches::quantiles::QuantilesValue;
 
 use crate::N_STD;
 use crate::RANDOM_SEED;
@@ -34,19 +34,13 @@ use crate::write_snapshot;
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct NumericString(u64);
 
-impl QuantilesValue for NumericString {
-    const MIN_SERIALIZED_SIZE: usize = String::MIN_SERIALIZED_SIZE + 1;
-
-    fn serialized_size(&self) -> usize {
-        self.0.to_string().serialized_size()
+impl Value for NumericString {
+    fn encode(&self, writer: &mut BytesWriter) {
+        self.0.to_string().encode(writer);
     }
 
-    fn serialize_value(&self, writer: &mut BytesWriter) {
-        self.0.to_string().serialize_value(writer);
-    }
-
-    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
-        let value = String::deserialize_value(reader)?;
+    fn decode(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        let value = String::decode(reader)?;
         let number = value.parse::<u64>().map_err(|error| {
             Error::new(
                 ErrorKind::InvalidData,
@@ -62,7 +56,7 @@ pub fn generate(output_dir: &Path) -> io::Result<()> {
         let mut doubles = QuantilesSketch::default().with_random_seed(RANDOM_SEED);
         let mut strings = QuantilesSketch::default().with_random_seed(RANDOM_SEED);
         for i in 1..=n {
-            doubles.update(QuantilesFloat::<f64>::new(i as f64).unwrap());
+            doubles.update(NonNanFloat::<f64>::new(i as f64).unwrap());
             strings.update(NumericString(i));
         }
 

@@ -8,13 +8,14 @@ All significant changes to this project will be documented in this file.
 
 * Consolidate non-default sketch deserialization entry points (`deserialize_with_seed`, `deserialize_f32`, `deserialize_compat`, and `deserialize_with_kernel`) into `deserialize_with` and `deserialize_frame_with` using stateless `codec::SeededDeserializer`, `tdigest::TDigestDeserializer`, `ddsketch::DdSketchDeserializer`, and `density::DensityDeserializer`.
 * Replace `codec::SketchBytes` and `codec::SketchSlice` with `codec::BytesWriter` and `codec::BytesReader`. `BytesWriter` renames `write(&[u8])` to `write_slice(&[u8])` (update existing calls so they do not resolve to `std::io::Write::write`) and adds `new`, `len`, `is_empty`, `as_slice`, `as_mut_vec`, `std::io::Write`, `AsRef<[u8]>`, and `Vec<u8>` conversions. `BytesReader` returns `Result<_, Error>` directly from inherent read methods instead of `std::io::Result<_>`, and adds `len`, `is_empty`, `read_slice`, `From<&[u8]>`, `std::io::Read`, and `'a`-lifetime `remaining()`.
-* Unify the value codec traits (`FrequentItemValue`, `KllValue`, `QuantilesValue`, `ReqValue`, and `TupleSummaryValue`) around `serialized_size(&self) -> usize`, `serialize_value(&self, &mut BytesWriter)`, and `deserialize_value(&mut BytesReader<'_>) -> Result<Self, Error>`.
+* Replace `kll::KllFloat` and `req::ReqFloat` with `common::NonNanFloat`. Use the same wrapper for non-NaN `f32` and `f64` items in KLL, REQ, Classic Quantiles, and Frequent Items.
+* Replace `FrequentItemValue`, `KllValue`, `ReqValue`, and `TupleSummaryValue` with `codec::Value`. Implement `encode(&self, &mut BytesWriter)` and `decode(&mut BytesReader<'_>) -> Result<Self, Error>` once per value type; built-in implementations cover `i32`, `i64`, `u32`, `u64`, `f32`, `f64`, `NonNanFloat<f32>`, `NonNanFloat<f64>`, and `String` across all five families.
 * Sketch deserializers (`CompactArrayOfDoublesSketch`, `BloomFilter`, `CountMinSketch`, `CpcSketch`, `FrequentItemsSketch`, `HllSketch`, `ReqSketch`, `TDigest`, `TDigestMut`, `CompactThetaSketch`, `CompactTupleSketch`, and `XorFilter`) now consistently return `InvalidData` when an input slice contains trailing bytes beyond the serialized sketch. Callers decoding from padded buffers or concatenated records should migrate to `deserialize_frame(&bytes)` (or `deserialize_frame_with(&bytes, deserializer)`).
 * `HllSketch::deserialize` now requires the full updatable physical layout for empty `LIST` images (8 empty slots) and `HLL4` images with zero auxiliary entries (reserved zeroed auxiliary table), and bounds updatable `HLL4` `lg_arr` by `lg_config_k + 1`. This breaks non-compact `HLL4` images written by `datasketches <= 0.3.0` without a reserved auxiliary table.
 
 ### New features
 
-* Add Classic Quantiles (`QuantilesSketch`, `quantiles` feature) for ordered items, with exact extrema, merging across precisions, compact interchange with DataSketches Java and C++, and support for reading Java's default doubles format.
+* Add Classic Quantiles (`QuantilesSketch`, `quantiles` feature) for ordered items, with exact extrema, merging across precisions, compact interchange with DataSketches Java and C++, and `QuantilesDeserializer::allow_noncompact()` for reading Java's compact and noncompact doubles images.
 * Add `with_random_seed` on `KllSketch`, `ReqSketch`, `QuantilesSketch`, and `DensitySketch` to configure each sketch's internal compaction RNG seed for reproducible builds and merges.
 * Add `codec::Deserializer<T>`, `codec::FrameDeserializer<T>`, `codec::SeededDeserializer`, `ddsketch::DdSketchDeserializer`, `density::DensityDeserializer`, and `tdigest::TDigestDeserializer`, and add `deserialize_frame` (plus `deserialize_with` and `deserialize_frame_with` where options apply) across the 15 self-delimiting sketch families to decode consecutive or embedded sketches directly from `&[u8]`.
 
@@ -33,6 +34,7 @@ All significant changes to this project will be documented in this file.
 
 * `CpcWrapper::new` now validates CPC compressed preamble coupon counts and flavor flags consistently with `CpcSketch::deserialize`, rejecting corrupt images with contradictory empty/table/window flags or out-of-range coupon counts.
 * `TDigest` and `TDigestMut` deserializers now validate payload length before allocating centroid storage for reference compatibility images.
+* `KllSketch` and `FrequentItemsSketch` now panic if a `String` exceeds `u32::MAX` bytes, preventing a truncated length prefix.
 
 ## v0.7.1 (2026-12-04)
 

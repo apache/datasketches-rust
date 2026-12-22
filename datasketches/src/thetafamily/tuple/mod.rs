@@ -69,7 +69,6 @@ pub use self::policy::DefaultUpdatePolicy;
 pub use self::policy::SummaryCombinePolicy;
 pub use self::policy::SummaryPolicy;
 pub use self::policy::SummaryUpdatePolicy;
-pub use self::serialization::TupleSummaryValue;
 pub use self::sketch::CompactTupleSketch;
 pub use self::sketch::TupleSketch;
 pub use self::sketch::TupleSketchBuilder;
