@@ -55,6 +55,30 @@ fn aggregate(bencher: Bencher, input: Vec<f64>) {
     });
 }
 
+// Reuse each partition's writer across groups and pass only the encoded partials to the reducer.
+fn grouped(bencher: Bencher, partitions: usize, groups_per_partition: usize) {
+    const ROWS_PER_GROUP: usize = 2_048;
+    let rows_per_partition = ROWS_PER_GROUP * groups_per_partition;
+    let input = values(rows_per_partition * partitions);
+    bencher.bench_local(|| {
+        let mut groups = vec![Vec::new(); groups_per_partition];
+        for partition in black_box(&input).chunks_exact(rows_per_partition) {
+            let mut writer = UddSketch::new(FINE_MAX_BUCKETS, FINE_ALPHA).unwrap();
+            let chunks = partition.chunks_exact(ROWS_PER_GROUP);
+            for (group, rows) in groups.iter_mut().zip(chunks) {
+                group.push(encode_partial(&mut writer, rows));
+            }
+        }
+        for group in groups {
+            let partials = black_box(&group)
+                .iter()
+                .map(|bytes| UddSketch::deserialize(bytes).unwrap());
+            let merged = UddSketch::merge_all(partials).unwrap().unwrap();
+            black_box(merged.quantile(0.95).unwrap().unwrap());
+        }
+    });
+}
+
 pub fn register(runner: &mut Runner) {
     runner.case("uddsketch::aggregation::uniform", 40, |b| {
         let mut rng = StdRng::seed_from_u64(42);
@@ -76,6 +100,14 @@ pub fn register(runner: &mut Runner) {
     runner.case("uddsketch::aggregation::descending", 150, |b| {
         aggregate(b, (1..=ROWS).rev().map(|n| n as f64).collect());
     });
+
+    for (partitions, groups, rounds) in [(4, 32, 32), (64, 8, 6)] {
+        runner.case(
+            format!("uddsketch::aggregation::grouped/{partitions}/{groups}"),
+            rounds,
+            |b| grouped(b, partitions, groups),
+        );
+    }
 
     // A large first group leaves a large index behind for the remaining groups.
     for (rows, rounds) in [(32, 110), (1_024, 110)] {
