@@ -713,7 +713,8 @@ impl<T: Eq + Hash + Value> FrequentItemsSketch<T> {
     ///
     /// # Panics
     ///
-    /// Panics if a `String` item exceeds `u32::MAX` bytes.
+    /// Panics if encoding an item exceeds a length limit of its [`Value`] implementation
+    /// (for example, a `String` longer than `u32::MAX` bytes).
     ///
     /// # Examples
     ///

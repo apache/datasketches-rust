@@ -17,14 +17,16 @@
 
 use std::cmp::Ordering;
 use std::fmt;
+use std::hash::Hash;
+use std::hash::Hasher;
 use std::ops::Deref;
 
 use crate::error::Error;
 
-/// A floating-point item with a total order for quantile sketches.
+/// A non-NaN floating-point wrapper with a total order and canonical hashing.
 ///
-/// Construction rejects NaN. Infinities sort numerically. `-0.0` and `+0.0` compare equal and
-/// retain their signs.
+/// Construction rejects NaN. Infinities sort numerically. `-0.0` and `+0.0` compare and hash
+/// equally while retaining their signs.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, PartialOrd)]
 pub struct NonNanFloat<T>(T);
@@ -77,6 +79,13 @@ macro_rules! impl_non_nan_float {
         }
 
         impl Eq for NonNanFloat<$float> {}
+
+        impl Hash for NonNanFloat<$float> {
+            #[inline(always)]
+            fn hash<H: Hasher>(&self, state: &mut H) {
+                (self.0 + 0.0).to_bits().hash(state);
+            }
+        }
 
         impl Ord for NonNanFloat<$float> {
             #[inline(always)]

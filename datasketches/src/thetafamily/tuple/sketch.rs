@@ -630,7 +630,8 @@ impl<S> CompactTupleSketch<S> {
     ///
     /// # Panics
     ///
-    /// Panics if encoding a summary exceeds a length limit of its [`Value`] implementation.
+    /// Panics if encoding a summary exceeds a length limit of its [`Value`] implementation
+    /// (for example, a `String` longer than `u32::MAX` bytes).
     ///
     /// # Examples
     ///

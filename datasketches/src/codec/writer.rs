@@ -62,7 +62,7 @@ impl BytesWriter {
     // can grow the buffer without a separate pass over the values.
     #[allow(dead_code)]
     pub(crate) fn with_capacity_for<T>(fixed_bytes: usize, num_values: usize) -> Self {
-        Self::with_capacity(fixed_bytes + num_values * size_of::<T>())
+        Self::with_capacity(fixed_bytes.saturating_add(num_values.saturating_mul(size_of::<T>())))
     }
 
     /// Returns the underlying `Vec<u8>`, consuming the `BytesWriter`.

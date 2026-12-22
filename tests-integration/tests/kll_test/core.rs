@@ -16,6 +16,9 @@
 // under the License.
 
 use std::cmp::Ordering;
+use std::hash::DefaultHasher;
+use std::hash::Hash;
+use std::hash::Hasher;
 use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
 
@@ -65,6 +68,12 @@ fn empty_and_reset_state() {
 
 #[test]
 fn float_adapter_rejects_nan_and_orders_values() {
+    fn hash(value: impl Hash) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        value.hash(&mut hasher);
+        hasher.finish()
+    }
+
     assert_eq!(
         NonNanFloat::<f32>::new(f32::NAN).unwrap_err().kind(),
         ErrorKind::InvalidArgument
@@ -82,6 +91,9 @@ fn float_adapter_rejects_nan_and_orders_values() {
             let right_val = NonNanFloat::<f32>::new(right).unwrap();
             assert_eq!(left_val.cmp(&right_val), expected);
             assert_eq!(left_val == right_val, expected == Ordering::Equal);
+            if expected == Ordering::Equal {
+                assert_eq!(hash(left_val), hash(right_val));
+            }
         }
     }
 
@@ -93,6 +105,9 @@ fn float_adapter_rejects_nan_and_orders_values() {
             let right_val = NonNanFloat::<f64>::new(right).unwrap();
             assert_eq!(left_val.cmp(&right_val), expected);
             assert_eq!(left_val == right_val, expected == Ordering::Equal);
+            if expected == Ordering::Equal {
+                assert_eq!(hash(left_val), hash(right_val));
+            }
         }
     }
 

@@ -67,7 +67,8 @@ pub trait Value: Sized {
     ///
     /// # Panics
     ///
-    /// Panics if a `String` exceeds `u32::MAX` bytes.
+    /// Panics if encoding exceeds a length limit of the [`Value`] implementation
+    /// (for example, a `String` longer than `u32::MAX` bytes).
     fn encode(&self, writer: &mut BytesWriter);
 
     /// Reads one value from `reader`, advancing past its encoding.
