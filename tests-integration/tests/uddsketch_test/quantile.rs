@@ -135,6 +135,16 @@ fn quantile_satisfies_relative_error_bound_across_distributions_and_minimum_budg
                 let exact_idx = exact_lower_quantile_index(q, sorted.len());
                 assert_within_bound(single, sorted[exact_idx], alpha);
             }
+
+            // Exercise both directions on each sign with duplicate and unsorted ranks.
+            let shuffled: Vec<_> = ranks.iter().rev().chain(&ranks).copied().collect();
+            let batch = sketch.quantiles(&shuffled).unwrap().unwrap();
+            for (i, &rank) in shuffled.iter().enumerate() {
+                assert_eq!(
+                    batch[i].to_bits(),
+                    sketch.quantile(rank).unwrap().unwrap().to_bits()
+                );
+            }
         }
     }
 }
@@ -143,16 +153,17 @@ fn quantile_satisfies_relative_error_bound_across_distributions_and_minimum_budg
 fn lower_discrete_quantile_handles_weights_above_f64_precision() {
     let mut weighted = UddSketch::default();
     weighted.update_with_weight(0.0, 1_u64 << 62);
-    weighted.update_with_weight(100.0, 1_u64 << 62);
+    weighted.update_with_weight(100.0, (1_u64 << 62) - 1);
+    weighted.update(200.0);
     assert_eq!(weighted.quantile(0.5).unwrap(), Some(0.0));
     assert_eq!(weighted.quantiles(&[]).unwrap(), Some(vec![]));
     let next_rank = f64::from_bits(0.5_f64.to_bits() + 1);
     // Unsorted and repeated ranks must give exactly the corresponding scalar results.
-    let ranks = [next_rank, 0.0, 0.5, 1.0, next_rank, f64::from_bits(1)].repeat(2);
+    let ranks = [next_rank, 0.0, 0.5, 1.0, next_rank, f64::from_bits(1)];
     let batch = weighted.quantiles(&ranks).unwrap().unwrap();
-    for (rank, estimate) in ranks.into_iter().zip(batch) {
+    for (index, rank) in ranks.into_iter().enumerate() {
         assert_eq!(
-            estimate.to_bits(),
+            batch[index].to_bits(),
             weighted.quantile(rank).unwrap().unwrap().to_bits()
         );
     }
