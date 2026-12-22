@@ -22,7 +22,7 @@ use crate::uddsketch::mapping::collapse_key;
 const EMPTY_SLOT: u32 = u32::MAX;
 const INDEX_THRESHOLD: usize = 16;
 const MIN_SLOTS_CAP: usize = 64;
-const HASH_MULTIPLIER: u64 = 0x517c_c1b7_2722_0a95;
+const FIBONACCI_MULTIPLIER: u64 = 0x9e37_79b9_7f4a_7c15;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Bucket {
@@ -134,82 +134,51 @@ impl BucketStore {
     pub fn insert(&mut self, key: i64, weight: u64) {
         debug_assert!(weight > 0);
         self.sorted_cache.take();
+        self.total_weight += weight;
 
-        if let Some(last) = self.entries.last_mut() {
-            if last.key == key {
-                last.count += weight;
-                self.total_weight += weight;
-                return;
-            }
-            if self.sorted && last.key < key {
-                let idx = self.entries.len() as u32;
-                self.entries.push(Bucket { key, count: weight });
-                self.total_weight += weight;
-                if !self.slots.is_empty() {
-                    if self.entries.len() * 2 > self.slots.len() {
-                        self.rebuild_slots();
-                    } else {
-                        self.insert_slot(key, idx);
-                    }
-                }
-                return;
-            }
-        } else {
-            self.entries.push(Bucket { key, count: weight });
-            self.total_weight = weight;
-            self.sorted = true;
+        let new_bucket = Bucket { key, count: weight };
+        let Some(last) = self.entries.last_mut() else {
+            self.entries.push(new_bucket);
             return;
-        }
-
-        if self.slots.is_empty() && self.entries.len() < INDEX_THRESHOLD {
-            for bucket in &mut self.entries {
-                if bucket.key == key {
-                    bucket.count += weight;
-                    self.total_weight += weight;
-                    return;
-                }
-            }
-            self.entries.push(Bucket { key, count: weight });
-            self.total_weight += weight;
-            self.sorted = false;
+        };
+        if last.key == key {
+            last.count += weight;
             return;
         }
 
         if self.slots.is_empty() {
-            self.rebuild_slots();
-        }
-        let mask = self.slots.len() - 1;
-        let mut probe = hash_key(key) & mask;
-        loop {
-            let slot = self.slots[probe];
-            if slot == EMPTY_SLOT {
-                break;
-            }
-            let idx = slot as usize;
-            if self.entries[idx].key == key {
-                self.entries[idx].count += weight;
-                self.total_weight += weight;
+            if self.sorted && last.key < key {
+                self.entries.push(new_bucket);
                 return;
             }
-            probe = (probe + 1) & mask;
+            if self.entries.len() < INDEX_THRESHOLD {
+                for bucket in &mut self.entries {
+                    if bucket.key == key {
+                        bucket.count += weight;
+                        return;
+                    }
+                }
+                self.entries.push(new_bucket);
+                self.sorted = false;
+                return;
+            }
+            self.rebuild_slots();
         }
 
-        let idx = self.entries.len() as u32;
-        if self.sorted && self.entries[idx as usize - 1].key > key {
-            self.sorted = false;
+        let index = self.index_bucket(key, self.entries.len());
+        if index < self.entries.len() {
+            self.entries[index].count += weight;
+            return;
         }
-        self.entries.push(Bucket { key, count: weight });
-        self.total_weight += weight;
 
+        self.sorted = false;
+        self.entries.push(new_bucket);
         if self.entries.len() * 2 > self.slots.len() {
             self.rebuild_slots();
-        } else {
-            self.slots[probe] = idx;
         }
     }
 
-    /// Returns the retained buckets in strictly ascending `key` order, sorting lazily once into
-    /// `sorted_cache` when `self` accumulated out-of-order buckets without collapsing.
+    /// Returns buckets in ascending key order, caching the sorted view until the next mutation.
     #[inline]
     pub fn sorted_buckets(&self) -> &[Bucket] {
         if self.sorted || self.entries.len() <= 1 {
@@ -225,23 +194,38 @@ impl BucketStore {
 
     /// Collapses all bucket keys by `shift` levels in-place (`ceil(key / 2^shift)`).
     pub fn collapse(&mut self, shift: u8) {
-        if shift == 0 || self.entries.is_empty() {
+        if self.entries.is_empty() {
             return;
         }
-        self.ensure_sorted();
-        let mut write = 0usize;
+
+        // Sorted buckets with the same collapsed key are adjacent. For indexed
+        // buckets, rebuild the index as we compact instead of sorting on every collapse.
+        if self.slots.is_empty() {
+            self.ensure_sorted();
+        } else {
+            self.sorted_cache.take();
+            self.slots.fill(EMPTY_SLOT);
+        }
+
+        let mut write = 0;
         for read in 0..self.entries.len() {
             let mut bucket = self.entries[read];
             bucket.key = collapse_key(bucket.key, shift);
-            if write > 0 && self.entries[write - 1].key == bucket.key {
-                self.entries[write - 1].count += bucket.count;
+            let index = if !self.slots.is_empty() {
+                self.index_bucket(bucket.key, write)
+            } else if write > 0 && self.entries[write - 1].key == bucket.key {
+                write - 1
             } else {
+                write
+            };
+            if index == write {
                 self.entries[write] = bucket;
                 write += 1;
+            } else {
+                self.entries[index].count += bucket.count;
             }
         }
         self.entries.truncate(write);
-        self.slots.clear();
     }
 
     /// Merges `other`'s buckets (collapsed on the fly by `other_shift` levels) into `self` (first
@@ -249,9 +233,8 @@ impl BucketStore {
     pub fn merge_collapsed(&mut self, self_shift: u8, other: &Self, other_shift: u8) {
         if self_shift > 0 {
             self.collapse(self_shift);
-        } else {
-            self.ensure_sorted();
         }
+        self.ensure_sorted();
         if other.is_empty() {
             return;
         }
@@ -337,29 +320,40 @@ impl BucketStore {
     }
 
     fn rebuild_slots(&mut self) {
-        let needed = (self.entries.len() * 2)
-            .next_power_of_two()
-            .max(MIN_SLOTS_CAP);
+        // Reuse spare capacity to skip up to three rounds of rehashing after reset.
+        // Clearing the full allocation would penalize small groups after a large one.
+        let minimum = (self.entries.len() * 2).max(MIN_SLOTS_CAP);
+        let needed = self
+            .slots
+            .capacity()
+            .clamp(minimum, minimum * 8)
+            .next_power_of_two();
         self.slots.clear();
         self.slots.resize(needed, EMPTY_SLOT);
-        let mask = needed - 1;
-        for (idx, bucket) in self.entries.iter().enumerate() {
-            let mut probe = hash_key(bucket.key) & mask;
-            while self.slots[probe] != EMPTY_SLOT {
-                probe = (probe + 1) & mask;
-            }
-            self.slots[probe] = idx as u32;
+        for index in 0..self.entries.len() {
+            self.index_bucket(self.entries[index].key, index);
         }
     }
 
+    /// Returns the existing bucket index for `key`, or reserves `next` for a new bucket.
     #[inline]
-    fn insert_slot(&mut self, key: i64, idx: u32) {
+    fn index_bucket(&mut self, key: i64, next: usize) -> usize {
         let mask = self.slots.len() - 1;
-        let mut probe = hash_key(key) & mask;
-        while self.slots[probe] != EMPTY_SLOT {
+        // Fibonacci hashing spreads consecutive bucket keys across the power-of-two table.
+        let mixed = (key as u64).wrapping_mul(FIBONACCI_MULTIPLIER);
+        let mut probe = (mixed >> (mask as u64).leading_zeros()) as usize;
+        loop {
+            let slot = &mut self.slots[probe];
+            if *slot == EMPTY_SLOT {
+                *slot = next as u32;
+                return next;
+            }
+            let index = *slot as usize;
+            if self.entries[index].key == key {
+                return index;
+            }
             probe = (probe + 1) & mask;
         }
-        self.slots[probe] = idx;
     }
 }
 
@@ -433,10 +427,4 @@ pub fn seek_back(entries: &mut &[Bucket], rem: &mut u64, target: u64) -> i64 {
         }
     }
     unreachable!("target is below the total weight")
-}
-
-#[inline(always)]
-fn hash_key(key: i64) -> usize {
-    let mixed = (key as u64).wrapping_mul(HASH_MULTIPLIER);
-    (mixed ^ (mixed >> 32)) as usize
 }
