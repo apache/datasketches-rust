@@ -47,11 +47,10 @@ mod capacity;
 mod serialization;
 mod sketch;
 mod sorted_view;
-mod value;
 
 pub use self::sketch::KllSketch;
 pub use self::sorted_view::SortedView;
-pub use self::value::KllValue;
+
 /// Default value of parameter k.
 const DEFAULT_K: u16 = 200;
 /// Fixed minimum level capacity encoded in the KLL wire format.

@@ -21,6 +21,8 @@
 
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
+use crate::codec::Value;
+use crate::codec::assert::ensure_payload_size;
 use crate::codec::assert::insufficient_data;
 use crate::common::random::SplitMix64;
 use crate::error::Error;
@@ -29,7 +31,6 @@ use crate::req::MIN_K;
 use crate::req::RankAccuracy;
 use crate::req::nearest_even_section_size;
 use crate::req::serialization::validate_compactor_state;
-use crate::req::value::ReqValue;
 
 /// A compactor maintains items at a specific level of the REQ sketch.
 ///
@@ -293,7 +294,7 @@ where
     /// Serialize this compactor (preamble + items) into the byte buffer.
     pub fn serialize_into(&self, bytes: &mut BytesWriter)
     where
-        T: ReqValue,
+        T: Value,
     {
         let num_items =
             u32::try_from(self.num_items()).expect("REQ compactor item count exceeds u32::MAX");
@@ -304,7 +305,7 @@ where
         bytes.write_u16_le(0); // padding
         bytes.write_u32_le(num_items);
         for item in self.iter() {
-            item.serialize_value(bytes);
+            item.encode(bytes);
         }
     }
 
@@ -317,7 +318,7 @@ where
         sorted: bool,
     ) -> Result<Self, Error>
     where
-        T: ReqValue,
+        T: Value,
     {
         let state = cursor
             .read_u64_le()
@@ -350,15 +351,8 @@ where
             num_sections,
         )?;
 
-        // Don't trust `num_items` for the allocation: a malformed length could request
-        // a multi-gigabyte reservation before the per-item reads below fail. The buffer
-        // holds at most `remaining` more items (each item is ≥ 1 byte), so cap the
-        // pre-allocation there; `push` still grows the Vec as the validated data needs.
-        let capacity = num_items.min(cursor.len());
-        let mut items = Vec::with_capacity(capacity);
-        for _ in 0..num_items {
-            items.push(T::deserialize_value(cursor)?);
-        }
+        ensure_payload_size(cursor.len(), num_items, T::MIN_ENCODED_SIZE)?;
+        let items = cursor.read_values::<T>(num_items)?;
         let sorted = sorted && items.is_sorted();
 
         Ok(Compactor::from_serialized_state(

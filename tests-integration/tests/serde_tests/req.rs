@@ -18,11 +18,11 @@
 use std::fs;
 use std::path::PathBuf;
 
+use datasketches::codec::Value;
 use datasketches::common::NonNanFloat;
 use datasketches::common::SearchCriteria;
 use datasketches::req::RankAccuracy;
 use datasketches::req::ReqSketch;
-use datasketches::req::ReqValue;
 use googletest::assert_that;
 use googletest::prelude::anything;
 use googletest::prelude::err;
@@ -46,7 +46,7 @@ fn req_f64(value: f64) -> ReqF64 {
 
 fn round_trip_one<T>(k: u16, ra: RankAccuracy, n: u64, make_item: impl Fn(u64) -> T)
 where
-    T: Clone + Ord + ReqValue + std::fmt::Debug,
+    T: Clone + Ord + Value + std::fmt::Debug,
 {
     let mut a: ReqSketch<T> = ReqSketch::new(k, ra).unwrap();
     for i in 0..n {

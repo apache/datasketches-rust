@@ -21,6 +21,8 @@ use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
+use crate::codec::Value;
+use crate::codec::assert::ensure_payload_size;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -28,7 +30,6 @@ use crate::codec::family::Family;
 use crate::common::NonNanFloat;
 use crate::error::Error;
 use crate::quantiles::QuantilesSketch;
-use crate::quantiles::QuantilesValue;
 
 const SERIAL_VERSION: u8 = 3;
 const EMPTY_PREAMBLE_LONGS: u8 = 1;
@@ -139,7 +140,7 @@ impl<T> QuantilesSketch<T> {
     }
 }
 
-impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
+impl<T: Value + Ord> QuantilesSketch<T> {
     /// Serializes this sketch into bytes in ordered compact version `3` format.
     ///
     /// # Panics
@@ -149,7 +150,7 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
     /// # Cross-language compatibility
     ///
     /// The serialized data can be read by other DataSketches implementations when the
-    /// [item encoding and ordering](QuantilesValue) match.
+    /// [item encoding and ordering](Value) match.
     /// DataSketches Java requires the total weight to fit in an `i64`.
     pub fn serialize(&self) -> Vec<u8> {
         let (preamble_longs, flags) = if self.is_empty() {
@@ -165,7 +166,7 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
             .into_iter()
             .chain(self.max_item())
             .chain(self.levels.iter().flatten())
-            .map(T::serialized_size)
+            .map(T::encoded_size_hint)
             .sum::<usize>();
         let mut bytes = BytesWriter::with_capacity(usize::from(preamble_longs) * 8 + item_bytes);
         bytes.write_u8(preamble_longs);
@@ -177,13 +178,13 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
 
         if let Some((min, max)) = self.min_item().zip(self.max_item()) {
             bytes.write_u64_le(self.total_weight());
-            min.serialize_value(&mut bytes);
-            max.serialize_value(&mut bytes);
+            min.encode(&mut bytes);
+            max.encode(&mut bytes);
 
             let mut base: Vec<_> = self.levels[0].iter().collect();
             base.sort_unstable();
             for item in base.into_iter().chain(self.levels[1..].iter().flatten()) {
-                item.serialize_value(&mut bytes);
+                item.encode(&mut bytes);
             }
         }
         bytes.into_bytes()
@@ -199,12 +200,12 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
     ///
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) for noncompact,
     /// truncated, or malformed images, invalid sketch contents, or trailing bytes.
-    /// Errors from [`QuantilesValue::deserialize_value`] are propagated.
+    /// Errors from [`Value::decode`] are propagated.
     ///
     /// # Cross-language compatibility
     ///
     /// Also accepts data serialized by other DataSketches implementations when the image is
-    /// compact and the [item encoding and ordering](QuantilesValue) match.
+    /// compact and the [item encoding and ordering](Value) match.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         BytesReader::decode_complete(bytes, "Classic Quantiles", Self::decode_compact)
     }
@@ -215,7 +216,7 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
     ///
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) for a noncompact,
     /// truncated, or malformed frame or invalid sketch contents.
-    /// Errors from [`QuantilesValue::deserialize_value`] are propagated.
+    /// Errors from [`Value::decode`] are propagated.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
         BytesReader::decode_frame(bytes, Self::decode_compact)
     }
@@ -246,23 +247,15 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
         let mut payload;
         let (input, base_slots) = if header.compact {
             let num_retained = base_count + occupied.count_ones() as usize * k;
-            let min_bytes = (num_retained + 2)
-                .checked_mul(T::MIN_SERIALIZED_SIZE)
-                .ok_or_else(|| Error::deserial("minimum item payload size overflows usize"))?;
-            if input.len() < min_bytes {
-                return Err(Error::insufficient_data_of(
-                    "Classic Quantiles item payload",
-                    format_args!("expected at least {min_bytes} bytes, got {}", input.len()),
-                ));
-            }
+            ensure_payload_size(input.len(), num_retained + 2, T::MIN_ENCODED_SIZE)?;
             (input, base_count)
         } else {
             let (bytes, slots) = read_noncompact_payload(input, total_weight, k, num_upper_levels)?;
             payload = BytesReader::new(bytes);
             (&mut payload, slots)
         };
-        let min = T::deserialize_value(input)?;
-        let max = T::deserialize_value(input)?;
+        let min = T::decode(input)?;
+        let max = T::decode(input)?;
         if min > max {
             return Err(Error::deserial("sketch minimum exceeds its maximum"));
         }
@@ -272,19 +265,13 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
             (0..num_upper_levels).map(|bit| if occupied & (1 << bit) != 0 { k } else { 0 });
         let mut levels = Vec::with_capacity(1 + num_upper_levels);
         for (level, size) in iter::once(base_count).chain(upper_sizes).enumerate() {
-            let mut items = Vec::with_capacity(size);
-            for index in 0..size {
-                let item = T::deserialize_value(input).map_err(|error| {
-                    error
-                        .with_context("Classic Quantiles level", level)
-                        .with_context("item index", index)
-                })?;
-                if item < min || item > max {
-                    return Err(Error::deserial(format!(
-                        "item outside sketch extrema in level {level}"
-                    )));
-                }
-                items.push(item);
+            let items = input
+                .read_values::<T>(size)
+                .map_err(|error| error.with_context("Classic Quantiles level", level))?;
+            if items.iter().any(|item| *item < min || *item > max) {
+                return Err(Error::deserial(format!(
+                    "item outside sketch extrema in level {level}"
+                )));
             }
             if !header.compact {
                 // Java reserves slots for the unused base capacity and every empty upper level.

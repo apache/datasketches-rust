@@ -15,13 +15,6 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use std::hash::Hash;
-
-use crate::codec::BytesReader;
-use crate::codec::BytesWriter;
-use crate::codec::assert::insufficient_data;
-use crate::error::Error;
-
 /// Serialization version.
 pub const SERIAL_VERSION: u8 = 1;
 
@@ -32,66 +25,3 @@ pub const PREAMBLE_LONGS_NONEMPTY: u8 = 4;
 
 /// Empty flag mask (both bits for compatibility).
 pub const EMPTY_FLAG_MASK: u8 = 5;
-
-/// Trait for serializing and deserializing frequent item values.
-pub trait FrequentItemValue: Sized + Eq + Hash {
-    /// Returns the encoded size of this value in bytes.
-    fn serialized_size(&self) -> usize;
-
-    /// Appends the encoding of this value to `writer`.
-    fn serialize_value(&self, writer: &mut BytesWriter);
-
-    /// Decodes one value from `reader`, advancing it past the bytes consumed.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the value is truncated or malformed.
-    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error>;
-}
-
-impl FrequentItemValue for String {
-    fn serialized_size(&self) -> usize {
-        size_of::<u32>() + self.len()
-    }
-
-    fn serialize_value(&self, writer: &mut BytesWriter) {
-        writer.write_u32_le(self.len() as u32);
-        writer.write_slice(self.as_bytes());
-    }
-
-    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
-        let len = reader
-            .read_u32_le()
-            .map_err(insufficient_data("string item length"))? as usize;
-        let value = reader
-            .read_slice(len)
-            .map_err(insufficient_data("string item payload"))?;
-        let value = std::str::from_utf8(value)
-            .map_err(|_| Error::deserial("invalid UTF-8 string payload"))?
-            .to_owned();
-        Ok(value)
-    }
-}
-
-macro_rules! impl_primitive {
-    ($name:ty, $write:ident, $read:ident) => {
-        impl FrequentItemValue for $name {
-            fn serialized_size(&self) -> usize {
-                size_of::<$name>()
-            }
-
-            fn serialize_value(&self, writer: &mut BytesWriter) {
-                writer.$write(*self);
-            }
-
-            fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
-                reader
-                    .$read()
-                    .map_err(insufficient_data(concat!(stringify!($name), " item")))
-            }
-        }
-    };
-}
-
-impl_primitive!(i64, write_i64_le, read_i64_le);
-impl_primitive!(u64, write_u64_le, read_u64_le);

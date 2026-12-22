@@ -16,13 +16,14 @@
 // under the License.
 
 use std::fs;
+use std::hash::Hash;
 
 use datasketches::codec::BytesReader;
 use datasketches::codec::BytesWriter;
+use datasketches::codec::Value;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
 use datasketches::frequencies::ErrorType;
-use datasketches::frequencies::FrequentItemValue;
 use datasketches::frequencies::FrequentItemsSketch;
 use googletest::assert_that;
 use googletest::prelude::gt;
@@ -33,26 +34,14 @@ use crate::serialization_test_data;
 #[derive(Debug, PartialEq, Eq, Hash)]
 struct NonCloneSerializableItem(i64);
 
-impl FrequentItemValue for NonCloneSerializableItem {
-    fn serialized_size(&self) -> usize {
-        size_of::<i64>()
+impl Value for NonCloneSerializableItem {
+    fn encode(&self, writer: &mut BytesWriter) {
+        self.0.encode(writer);
     }
 
-    fn serialize_value(&self, writer: &mut BytesWriter) {
-        self.0.serialize_value(writer);
+    fn decode(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        i64::decode(reader).map(Self)
     }
-
-    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
-        i64::deserialize_value(reader).map(Self)
-    }
-}
-
-#[test]
-fn test_string_deserialize_rejects_length_larger_than_input() {
-    let bytes = 1024u32.to_le_bytes();
-
-    let error = String::deserialize_value(&mut BytesReader::new(&bytes)).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::InvalidData);
 }
 
 #[test]
@@ -69,7 +58,7 @@ fn test_non_clone_item_round_trip() {
     assert_eq!(restored.estimate(&NonCloneSerializableItem(2)), 5);
 }
 
-fn check_purged_round_trip<T: FrequentItemValue>(make_item: impl Fn(i64) -> T) {
+fn check_purged_round_trip<T: Eq + Hash + Value>(make_item: impl Fn(i64) -> T) {
     // Saturating the map with count-1 items makes the purge median 1, which
     // removes every counter while retaining stream and error state.
     let mut sketch = FrequentItemsSketch::<T>::new(256).unwrap();
@@ -106,7 +95,7 @@ fn test_longs_purged_round_trip() {
     check_purged_round_trip(|item| item);
 }
 
-fn check_purged_compatibility<T: FrequentItemValue>(dir: &str, filename: &str) {
+fn check_purged_compatibility<T: Eq + Hash + Value>(dir: &str, filename: &str) {
     let mut bytes = fs::read(serialization_test_data(dir, filename)).unwrap();
     let sketch = FrequentItemsSketch::<T>::deserialize(&bytes).unwrap();
     assert!(!sketch.is_empty());
@@ -495,7 +484,7 @@ fn test_go_frequent_strings_utf8() {
 
 fn assert_frequent_round_trip<T>(sketch: &FrequentItemsSketch<T>, bytes: &[u8])
 where
-    T: FrequentItemValue + Clone + Ord + std::fmt::Debug,
+    T: Value + Clone + Hash + Ord + std::fmt::Debug,
 {
     if sketch.num_retained() <= 1 {
         assert_eq!(sketch.serialize(), bytes);

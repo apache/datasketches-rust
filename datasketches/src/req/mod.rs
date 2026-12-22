@@ -29,7 +29,7 @@
 //! rejects NaN. Signed zeros compare equal and infinities retain their usual numerical order.
 //!
 //! Custom item types need only [`Clone`] and [`Ord`] for in-memory use. Serialization additionally
-//! requires [`ReqValue`].
+//! requires [`Value`](crate::codec::Value).
 //!
 //! # Examples
 //!
@@ -55,12 +55,11 @@ mod iter;
 mod serialization;
 mod sketch;
 mod sorted_view;
-mod value;
 
 pub use self::iter::ReqSketchIterator;
 pub use self::sketch::ReqSketch;
 pub use self::sorted_view::SortedView;
-pub use self::value::ReqValue;
+
 /// Default value of `k` if not specified. Roughly 1% relative error at 95% confidence.
 const DEFAULT_K: u16 = 12;
 /// Minimum allowed value of `k`.

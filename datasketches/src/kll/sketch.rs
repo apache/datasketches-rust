@@ -20,6 +20,8 @@ use std::fmt;
 
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
+use crate::codec::Value;
+use crate::codec::assert::ensure_payload_size;
 use crate::codec::assert::ensure_preamble_ints_is;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -46,7 +48,6 @@ use crate::kll::serialization::SERIAL_VERSION_1;
 use crate::kll::serialization::SERIAL_VERSION_2;
 use crate::kll::sorted_view::SortedView;
 use crate::kll::sorted_view::build_sorted_view;
-use crate::kll::value::KllValue;
 
 /// KLL sketch for estimating quantiles and ranks.
 ///
@@ -474,105 +475,101 @@ impl<T: Clone + Ord> KllSketch<T> {
     }
 }
 
-fn serialized_size<T: KllValue + Ord>(sketch: &KllSketch<T>) -> usize {
-    if sketch.is_empty() {
-        return EMPTY_SIZE_BYTES;
-    }
-    if sketch.n == 1 {
-        let item = &sketch.levels[0][0];
-        return DATA_START_SINGLE_ITEM + item.serialized_size();
-    }
-
-    let mut size = DATA_START + sketch.levels.len() * 4;
-    if let Some(min_item) = &sketch.min_item {
-        size += min_item.serialized_size();
-    }
-    if let Some(max_item) = &sketch.max_item {
-        size += max_item.serialized_size();
-    }
-    for level in &sketch.levels {
-        for item in level {
-            size += item.serialized_size();
-        }
-    }
-    size
-}
-
-fn serialize_with_serde<T: KllValue + Ord>(sketch: &KllSketch<T>) -> Vec<u8> {
-    let size = serialized_size(sketch);
-    let mut bytes = BytesWriter::with_capacity(size);
-
-    let is_empty = sketch.is_empty();
-    let is_single_item = sketch.n == 1;
-
-    let preamble_ints = if is_empty || is_single_item {
-        PREAMBLE_INTS_SHORT
-    } else {
-        PREAMBLE_INTS_FULL
-    };
-    let serial_version = if is_single_item {
-        SERIAL_VERSION_2
-    } else {
-        SERIAL_VERSION_1
-    };
-
-    let flags = (if is_empty { FLAG_EMPTY } else { 0 })
-        | (if sketch.is_level_zero_sorted {
-            FLAG_LEVEL_ZERO_SORTED
+impl<T: Value> KllSketch<T> {
+    /// Serializes this sketch into bytes in compact form.
+    ///
+    /// The serialized data can be read by other DataSketches implementations when both
+    /// sides use the same [`Value`] item encoding and ordering.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a `String` item exceeds `u32::MAX` bytes.
+    pub fn serialize(&self) -> Vec<u8> {
+        let is_empty = self.n == 0;
+        let is_single_item = self.n == 1;
+        let size = if is_empty {
+            EMPTY_SIZE_BYTES
+        } else if is_single_item {
+            DATA_START_SINGLE_ITEM + self.levels[0][0].encoded_size_hint()
         } else {
-            0
-        })
-        | (if is_single_item { FLAG_SINGLE_ITEM } else { 0 });
+            let item_bytes = self
+                .min_item
+                .iter()
+                .chain(self.max_item.iter())
+                .chain(self.levels.iter().flatten())
+                .map(T::encoded_size_hint)
+                .sum::<usize>();
+            DATA_START + self.levels.len() * 4 + item_bytes
+        };
+        let mut bytes = BytesWriter::with_capacity(size);
 
-    bytes.write_u8(preamble_ints);
-    bytes.write_u8(serial_version);
-    bytes.write_u8(Family::KLL.id);
-    bytes.write_u8(flags);
-    bytes.write_u16_le(sketch.k);
-    bytes.write_u8(DEFAULT_M);
-    bytes.write_u8(0);
+        let preamble_ints = if is_empty || is_single_item {
+            PREAMBLE_INTS_SHORT
+        } else {
+            PREAMBLE_INTS_FULL
+        };
+        let serial_version = if is_single_item {
+            SERIAL_VERSION_2
+        } else {
+            SERIAL_VERSION_1
+        };
 
-    if is_empty {
-        return bytes.into_bytes();
-    }
+        let flags = (if is_empty { FLAG_EMPTY } else { 0 })
+            | (if self.is_level_zero_sorted {
+                FLAG_LEVEL_ZERO_SORTED
+            } else {
+                0
+            })
+            | (if is_single_item { FLAG_SINGLE_ITEM } else { 0 });
 
-    if !is_single_item {
-        bytes.write_u64_le(sketch.n);
-        bytes.write_u16_le(sketch.min_k);
-        bytes.write_u8(sketch.levels.len() as u8);
+        bytes.write_u8(preamble_ints);
+        bytes.write_u8(serial_version);
+        bytes.write_u8(Family::KLL.id);
+        bytes.write_u8(flags);
+        bytes.write_u16_le(self.k);
+        bytes.write_u8(DEFAULT_M);
         bytes.write_u8(0);
 
-        let level_offsets = sketch.level_offsets();
-        for offset in level_offsets.iter().take(sketch.levels.len()) {
-            bytes.write_u32_le(*offset);
+        if is_empty {
+            return bytes.into_bytes();
         }
 
-        if let Some(min_item) = &sketch.min_item {
-            min_item.serialize_value(&mut bytes);
-        }
-        if let Some(max_item) = &sketch.max_item {
-            max_item.serialize_value(&mut bytes);
-        }
-    }
+        if !is_single_item {
+            bytes.write_u64_le(self.n);
+            bytes.write_u16_le(self.min_k);
+            bytes.write_u8(self.levels.len() as u8);
+            bytes.write_u8(0);
 
-    for (level_index, level) in sketch.levels.iter().enumerate() {
-        if level_index == 0 && !sketch.is_level_zero_sorted {
-            for item in level.iter().rev() {
-                item.serialize_value(&mut bytes);
+            // The offsets index a full buffer whose free space precedes level zero.
+            let mut offset = self
+                .capacity
+                .checked_sub(self.num_retained)
+                .expect("KLL retained item count exceeds capacity");
+            for level in &self.levels {
+                bytes.write_u32_le(offset as u32);
+                offset += level.len();
             }
-        } else {
-            for item in level {
-                item.serialize_value(&mut bytes);
+            self.min_item.as_ref().unwrap().encode(&mut bytes);
+            self.max_item.as_ref().unwrap().encode(&mut bytes);
+        }
+
+        for (level_index, level) in self.levels.iter().enumerate() {
+            if level_index == 0 && !self.is_level_zero_sorted {
+                for item in level.iter().rev() {
+                    item.encode(&mut bytes);
+                }
+            } else {
+                for item in level {
+                    item.encode(&mut bytes);
+                }
             }
         }
-    }
 
-    bytes.into_bytes()
+        bytes.into_bytes()
+    }
 }
 
-fn deserialize_with_serde<T: KllValue + Ord>(
-    cursor: &mut BytesReader<'_>,
-) -> Result<KllSketch<T>, Error> {
+fn decode<T: Clone + Ord + Value>(cursor: &mut BytesReader<'_>) -> Result<KllSketch<T>, Error> {
     let preamble_ints = cursor
         .read_u8()
         .map_err(insufficient_data("preamble_ints"))?;
@@ -685,51 +682,27 @@ fn deserialize_with_serde<T: KllValue + Ord>(
         }
     }
 
+    let num_retained = (capacity - level_offsets[0]) as usize;
+    let num_values = if is_single_item { 1 } else { num_retained + 2 };
+    ensure_payload_size(cursor.len(), num_values, T::MIN_ENCODED_SIZE)?;
+
     let min_item = if is_single_item {
         None
     } else {
-        Some(
-            T::deserialize_value(cursor)
-                .map_err(|error| error.with_context("KLL item", "minimum"))?,
-        )
+        Some(T::decode(cursor).map_err(|error| error.with_context("KLL item", "minimum"))?)
     };
     let max_item = if is_single_item {
         None
     } else {
-        Some(
-            T::deserialize_value(cursor)
-                .map_err(|error| error.with_context("KLL item", "maximum"))?,
-        )
+        Some(T::decode(cursor).map_err(|error| error.with_context("KLL item", "maximum"))?)
     };
-
-    let num_retained = (level_offsets[num_levels] - level_offsets[0]) as usize;
-    let min_item_bytes = num_retained
-        .checked_mul(T::MIN_SERIALIZED_SIZE)
-        .ok_or_else(|| {
-            Error::deserial(format!(
-                "minimum serialized size overflows usize: {num_retained} retained items, {} bytes per item",
-                T::MIN_SERIALIZED_SIZE
-            ))
-        })?;
-    let available_item_bytes = cursor.remaining().len();
-    if available_item_bytes < min_item_bytes {
-        return Err(Error::insufficient_data_of(
-            "KLL item payload",
-            format_args!("expected {min_item_bytes} bytes, got {available_item_bytes}"),
-        ));
-    }
 
     let mut levels = Vec::with_capacity(num_levels);
     for level in 0..num_levels {
         let size = (level_offsets[level + 1] - level_offsets[level]) as usize;
-        let mut items = Vec::with_capacity(size);
-        for index in 0..size {
-            items.push(T::deserialize_value(cursor).map_err(|error| {
-                error
-                    .with_context("KLL level", level)
-                    .with_context("item index", index)
-            })?);
-        }
+        let items = cursor
+            .read_values::<T>(size)
+            .map_err(|error| error.with_context("KLL level", level))?;
         levels.push(items);
     }
     if !is_level_zero_sorted {
@@ -758,30 +731,22 @@ fn deserialize_with_serde<T: KllValue + Ord>(
     Ok(sketch)
 }
 
-impl<T: KllValue + Ord> KllSketch<T> {
-    /// Serializes this sketch into bytes in compact form.
-    ///
-    /// The serialized data can be read by other DataSketches implementations when both
-    /// sides use the same [`KllValue`] item encoding.
-    pub fn serialize(&self) -> Vec<u8> {
-        serialize_with_serde(self)
-    }
-
+impl<T: Clone + Ord + Value> KllSketch<T> {
     /// Deserializes a sketch from bytes in compact form.
     ///
     /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
     /// to decode a single frame from a concatenated or padded buffer.
     ///
     /// Also accepts data serialized by other DataSketches implementations when both
-    /// sides use the same [`KllValue`] item encoding.
+    /// sides use the same [`Value`] item encoding and ordering.
     ///
     /// # Errors
     ///
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
     /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. Item
-    /// values must be totally ordered. Errors from [`KllValue::deserialize_value`] are propagated.
+    /// values must be totally ordered. Errors from [`Value::decode`] are propagated.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        BytesReader::decode_complete(bytes, "KLL", deserialize_with_serde)
+        BytesReader::decode_complete(bytes, "KLL", decode)
     }
 
     /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the
@@ -791,9 +756,9 @@ impl<T: KllValue + Ord> KllSketch<T> {
     ///
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
     /// frame is truncated, malformed, or violates the sketch's invariants. Errors from
-    /// [`KllValue::deserialize_value`] are propagated.
+    /// [`Value::decode`] are propagated.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        BytesReader::decode_frame(bytes, deserialize_with_serde)
+        BytesReader::decode_frame(bytes, decode)
     }
 }
 
@@ -821,24 +786,6 @@ impl<T: Clone + Ord> KllSketch<T> {
             min_item,
             max_item,
         }
-    }
-
-    fn level_offsets(&self) -> Vec<u32> {
-        let capacity = self.capacity as u32;
-        let retained = self.num_retained() as u32;
-        assert!(
-            capacity >= retained,
-            "KLL retained item count must not exceed capacity: retained {retained}, capacity {capacity}"
-        );
-
-        let mut offsets = Vec::with_capacity(self.levels.len() + 1);
-        let mut offset = capacity - retained;
-        offsets.push(offset);
-        for level in &self.levels {
-            offset += level.len() as u32;
-            offsets.push(offset);
-        }
-        offsets
     }
 
     fn update_min_max(&mut self, item: &T) {

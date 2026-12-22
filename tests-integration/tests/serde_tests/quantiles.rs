@@ -15,64 +15,21 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use std::cmp::Ordering;
 use std::fmt::Debug;
 use std::fs;
 
-use datasketches::codec::BytesReader;
-use datasketches::codec::BytesWriter;
+use datasketches::codec::Value;
 use datasketches::common::NonNanFloat;
 use datasketches::common::SearchCriteria;
-use datasketches::error::Error;
 use datasketches::error::ErrorKind;
 use datasketches::quantiles::QuantilesDeserializer;
 use datasketches::quantiles::QuantilesSketch;
-use datasketches::quantiles::QuantilesValue;
 
+use crate::NumericString;
 use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
-#[derive(Debug, Clone)]
-struct NumericString(String);
-
-impl Ord for NumericString {
-    fn cmp(&self, other: &Self) -> Ordering {
-        let parse = |value: &str| value.trim_start().parse::<u64>().unwrap();
-        parse(&self.0).cmp(&parse(&other.0))
-    }
-}
-
-impl PartialEq for NumericString {
-    fn eq(&self, other: &Self) -> bool {
-        self.cmp(other).is_eq()
-    }
-}
-
-impl Eq for NumericString {}
-
-impl PartialOrd for NumericString {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl QuantilesValue for NumericString {
-    const MIN_SERIALIZED_SIZE: usize = String::MIN_SERIALIZED_SIZE;
-
-    fn serialized_size(&self) -> usize {
-        self.0.serialized_size()
-    }
-
-    fn serialize_value(&self, writer: &mut BytesWriter) {
-        self.0.serialize_value(writer);
-    }
-
-    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
-        String::deserialize_value(reader).map(Self)
-    }
-}
-
-fn check_snapshots<T: QuantilesValue + Ord + Debug>(item_type: &str, item: impl Fn(u64) -> T) {
+fn check_snapshots<T: Value + Ord + Debug>(item_type: &str, item: impl Fn(u64) -> T) {
     for language in ["cpp", "java", "rust"] {
         for n in [0, 1, 10, 100, 1_000, 10_000, 100_000, 1_000_000] {
             let filename = format!("quantiles_{item_type}_n{n}_{language}.sk");
@@ -234,7 +191,7 @@ fn retained_doubles(sketch: &QuantilesSketch<NonNanFloat<f64>>) -> Vec<(f64, u64
 
 #[test]
 fn default_deserialize_rejects_noncompact_images() {
-    fn check_compact_only<T: QuantilesValue + Ord + Debug>(images: [&[u8]; 2], item: T) {
+    fn check_compact_only<T: Value + Clone + Ord + Debug>(images: [&[u8]; 2], item: T) {
         for image in images {
             let error = QuantilesSketch::<T>::deserialize(image).unwrap_err();
             assert_eq!(error.kind(), ErrorKind::InvalidData);
