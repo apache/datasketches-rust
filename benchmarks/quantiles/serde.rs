@@ -22,6 +22,7 @@ use benchmarks::Runner;
 use datasketches::common::NonNanFloat;
 use datasketches::quantiles::QuantilesSketch;
 
+use super::support::DEFAULT_K;
 use super::support::prepared_sketch;
 
 fn serialize(bencher: Bencher) {
@@ -36,7 +37,24 @@ fn deserialize(bencher: Bencher) {
     });
 }
 
+fn reject_truncated_i64(bencher: Bencher) {
+    let mut sketch = QuantilesSketch::new(DEFAULT_K)
+        .unwrap()
+        .with_random_seed(19);
+    for value in 0..100_000_i64 {
+        sketch.update(value);
+    }
+    let mut bytes = sketch.serialize();
+    bytes.pop();
+    bencher.bench_local(|| QuantilesSketch::<i64>::deserialize(black_box(&bytes)).unwrap_err());
+}
+
 pub fn register(runner: &mut Runner) {
     runner.case("quantiles::serde::serialize", 200_000, serialize);
     runner.case("quantiles::serde::deserialize", 100_000, deserialize);
+    runner.case(
+        "quantiles::serde::reject_truncated_i64",
+        2_000_000,
+        reject_truncated_i64,
+    );
 }
