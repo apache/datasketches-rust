@@ -49,6 +49,7 @@
 //!   * `uddsketch` bounds relative value error reproducibly via uniform bucket collapsing.
 //! * Use `aod` when retained Theta keys need fixed-size `f64` vector summaries, or `tuple` for
 //!   application-defined summary types and combination policies.
+//! * Use `varopt` to retain a weighted sample and estimate total weights for subsets of a stream.
 //!
 //! See each module's documentation for accuracy, memory, serialization, and update examples.
 //!
@@ -107,6 +108,8 @@ pub use self::thetafamily::theta;
 pub use self::thetafamily::tuple;
 #[cfg(feature = "uddsketch")]
 pub mod uddsketch;
+#[cfg(feature = "varopt")]
+pub mod varopt;
 
 #[cfg(feature = "xor")]
 pub mod xor;

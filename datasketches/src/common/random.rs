@@ -96,6 +96,13 @@ impl SplitMix64 {
         value
     }
 
+    #[cfg(any(
+        test,
+        feature = "density",
+        feature = "kll",
+        feature = "quantiles",
+        feature = "req"
+    ))]
     #[inline]
     pub fn random_bit(&mut self) -> bool {
         self.next_u64() & 1 == 1
@@ -109,7 +116,7 @@ impl SplitMix64 {
     /// # Panics
     ///
     /// Panics if `bound == 0` or `bound` cannot be represented as `u64`.
-    #[cfg(any(test, feature = "density", feature = "quantiles"))]
+    #[cfg(any(test, feature = "density", feature = "quantiles", feature = "varopt"))]
     #[inline]
     pub fn random_below(&mut self, bound: usize) -> usize {
         assert!(bound > 0, "bound must be positive");
@@ -121,7 +128,7 @@ impl SplitMix64 {
     }
 }
 
-#[cfg(any(test, feature = "density", feature = "quantiles"))]
+#[cfg(any(test, feature = "density", feature = "quantiles", feature = "varopt"))]
 #[inline]
 fn rejection_sample(range: u64, mut next: impl FnMut() -> u64) -> u64 {
     let mut product = u128::from(next()) * u128::from(range);

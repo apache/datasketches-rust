@@ -38,6 +38,7 @@ mod tdigest;
 mod theta;
 mod tuple;
 mod uddsketch;
+mod varopt;
 mod xor;
 
 const N_STD: [u64; 8] = [0, 1, 10, 100, 1_000, 10_000, 100_000, 1_000_000];
@@ -83,6 +84,8 @@ enum SketchFamily {
     Tuple,
     #[value(name = "uddsketch")]
     UddSketch,
+    #[value(name = "varopt")]
+    VarOpt,
     Xor,
 }
 
@@ -104,6 +107,7 @@ impl SketchFamily {
             Self::Theta => theta::generate(output_dir),
             Self::Tuple => tuple::generate(output_dir),
             Self::UddSketch => uddsketch::generate(output_dir),
+            Self::VarOpt => varopt::generate(output_dir),
             Self::Xor => xor::generate(output_dir),
         }
     }

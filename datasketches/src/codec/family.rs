@@ -61,6 +61,20 @@ impl Family {
         name: "FREQUENCY",
     };
 
+    /// Variance-optimal weighted sampling sketch.
+    #[cfg(feature = "varopt")]
+    pub const VAROPT: Family = Family {
+        id: 13,
+        name: "VAROPT",
+    };
+
+    /// Union of variance-optimal weighted sampling sketches.
+    #[cfg(feature = "varopt")]
+    pub const VAROPT_UNION: Family = Family {
+        id: 14,
+        name: "VAROPT_UNION",
+    };
+
     /// KLL sketch for estimating quantiles and ranks.
     #[cfg(feature = "kll")]
     pub const KLL: Family = Family {
