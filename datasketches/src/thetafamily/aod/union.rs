@@ -60,6 +60,7 @@ use crate::thetafamily::common::sort::sort_by_hash_key;
 /// assert_eq!(result.iter().next().unwrap().values(), &[11.0, 22.0]);
 /// # Ok::<(), datasketches::error::Error>(())
 /// ```
+#[derive(Clone)]
 pub struct ArrayOfDoublesUnion {
     pub(super) table: AodHashTable,
     // None until the union receives a non-empty input sketch.

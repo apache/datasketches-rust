@@ -25,6 +25,7 @@ use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
 use crate::common::NumStdDev;
 use crate::common::SearchCriteria;
+use crate::common::random::SplitMix64;
 use crate::error::Error;
 use crate::req::DEFAULT_K;
 use crate::req::INITIAL_SECTIONS_PER_COMPACTOR;
@@ -52,6 +53,7 @@ use crate::req::value::ReqValue;
 #[derive(Clone)]
 pub struct ReqSketch<T> {
     k: u16,
+    rng: SplitMix64,
     rank_accuracy: RankAccuracy,
     n: u64,
     max_nom_size: usize,
@@ -60,6 +62,42 @@ pub struct ReqSketch<T> {
     promotion_buf: Vec<T>,
     min_item: Option<T>,
     max_item: Option<T>,
+}
+
+impl<T> ReqSketch<T> {
+    /// Sets the seed for this sketch's compaction random number generator.
+    ///
+    /// By default, each sketch draws its seed from a thread-local stream.
+    /// With the same crate version, toolchain, and platform, identically
+    /// configured sketches with the same seed replay the same compaction
+    /// choices for the same sequence of operations and inputs. During
+    /// `merge`, the generator belongs to `self`.
+    ///
+    /// `Clone` copies the generator state. Reseed independent clones to avoid
+    /// correlated compaction choices. Derive a distinct seed for each partition
+    /// you plan to merge. Avoid predictable seeds for adversarial inputs.
+    ///
+    /// The generator state is not serialized. A compactor's alternating coin is
+    /// also omitted, so resuming after an odd number of compactions in that
+    /// compactor can differ from continuing in memory.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use datasketches::req::ReqSketch;
+    ///
+    /// let make = || ReqSketch::<i64>::default().with_random_seed(42);
+    /// let (mut a, mut b) = (make(), make());
+    /// for i in 0..1000 {
+    ///     a.update(i);
+    ///     b.update(i);
+    /// }
+    /// assert_eq!(a.serialize(), b.serialize());
+    /// ```
+    pub fn with_random_seed(mut self, seed: u64) -> Self {
+        self.rng = SplitMix64::from_seed(seed);
+        self
+    }
 }
 
 impl<T: fmt::Debug> fmt::Debug for ReqSketch<T> {
@@ -862,6 +900,7 @@ where
         debug_assert_eq!(k % 2, 0, "k must be even, got {k}");
         let mut sketch = Self {
             k,
+            rng: SplitMix64::from_thread_rng(),
             rank_accuracy,
             n: 0,
             max_nom_size: 0,
@@ -891,7 +930,7 @@ where
                 if h + 1 >= self.compactors.len() {
                     self.grow();
                 }
-                self.compactors[h].compact_into(&mut self.promotion_buf);
+                self.compactors[h].compact_into(&mut self.promotion_buf, &mut self.rng);
                 if !self.promotion_buf.is_empty() {
                     self.compactors[h + 1].sort();
                     self.compactors[h + 1].merge_sorted(&self.promotion_buf);

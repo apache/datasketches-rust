@@ -238,3 +238,28 @@ fn weight_overflow_preserves_state() {
     );
     assert!(sketch.serialize() == before, "overflow changed the sketch");
 }
+
+#[test]
+fn with_random_seed_makes_estimation_mode_builds_and_merges_reproducible() {
+    let build = |seed| {
+        let sketch = ReqSketch::<i64>::new(12, RankAccuracy::HighRank).unwrap();
+        let mut sketch = sketch.with_random_seed(seed);
+        for i in 0..2_000 {
+            sketch.update(i);
+        }
+        sketch
+    };
+
+    let destination = build(42);
+    let source = build(43);
+    assert_eq!(destination.serialize(), build(42).serialize());
+    assert_ne!(destination.serialize(), source.serialize());
+
+    let destination = destination.with_random_seed(7);
+    let merge = || {
+        let mut dst = destination.clone();
+        dst.merge(&source).unwrap();
+        dst.serialize()
+    };
+    assert_eq!(merge(), merge());
+}

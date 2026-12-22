@@ -22,7 +22,7 @@
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
 use crate::codec::assert::insufficient_data;
-use crate::common::random::random_bit;
+use crate::common::random::SplitMix64;
 use crate::error::Error;
 use crate::req::INITIAL_SECTIONS_PER_COMPACTOR;
 use crate::req::MIN_K;
@@ -193,7 +193,7 @@ where
 
     /// Writes promoted samples into `out` and removes their source range from this level.
     #[inline(always)]
-    pub fn compact_into(&mut self, out: &mut Vec<T>) {
+    pub fn compact_into(&mut self, out: &mut Vec<T>, rng: &mut SplitMix64) {
         out.clear();
         self.sort();
 
@@ -208,7 +208,7 @@ where
         if (self.state & 1) == 1 {
             self.coin = !self.coin;
         } else {
-            self.coin = random_bit();
+            self.coin = rng.random_bit();
         }
 
         let mut i = start + usize::from(self.coin);

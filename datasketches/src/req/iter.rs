@@ -35,6 +35,17 @@ pub struct ReqSketchIterator<'a, T> {
     current_weight: u64,
 }
 
+impl<T> Clone for ReqSketchIterator<'_, T> {
+    fn clone(&self) -> Self {
+        Self {
+            compactors: self.compactors,
+            current_level: self.current_level,
+            current_level_iter: self.current_level_iter.clone(),
+            current_weight: self.current_weight,
+        }
+    }
+}
+
 impl<T> fmt::Debug for ReqSketchIterator<'_, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ReqSketchIterator")

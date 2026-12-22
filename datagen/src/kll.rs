@@ -22,11 +22,13 @@ use datasketches::kll::KllFloat;
 use datasketches::kll::KllSketch;
 
 use crate::N_STD;
+use crate::RANDOM_SEED;
 use crate::write_snapshot;
 
 pub fn generate(output_dir: &Path) -> io::Result<()> {
     for n in N_STD {
-        let mut sketch = KllSketch::<KllFloat<f32>>::new(200).unwrap();
+        let sketch = KllSketch::<KllFloat<f32>>::new(200).unwrap();
+        let mut sketch = sketch.with_random_seed(RANDOM_SEED);
         for i in 1..=n {
             sketch.update(KllFloat::<f32>::new(i as f32).unwrap());
         }
@@ -36,7 +38,8 @@ pub fn generate(output_dir: &Path) -> io::Result<()> {
             &sketch.serialize(),
         )?;
 
-        let mut sketch = KllSketch::<KllFloat<f64>>::new(200).unwrap();
+        let sketch = KllSketch::<KllFloat<f64>>::new(200).unwrap();
+        let mut sketch = sketch.with_random_seed(RANDOM_SEED);
         for i in 1..=n {
             sketch.update(KllFloat::<f64>::new(i as f64).unwrap());
         }
@@ -46,7 +49,8 @@ pub fn generate(output_dir: &Path) -> io::Result<()> {
             &sketch.serialize(),
         )?;
 
-        let mut sketch = KllSketch::<i64>::new(200).unwrap();
+        let sketch = KllSketch::<i64>::new(200).unwrap();
+        let mut sketch = sketch.with_random_seed(RANDOM_SEED);
         for i in 1..=n {
             sketch.update(i as i64);
         }
@@ -56,7 +60,8 @@ pub fn generate(output_dir: &Path) -> io::Result<()> {
             &sketch.serialize(),
         )?;
 
-        let mut sketch = KllSketch::<String>::new(200).unwrap();
+        let sketch = KllSketch::<String>::new(200).unwrap();
+        let mut sketch = sketch.with_random_seed(RANDOM_SEED);
         let width = n.to_string().len();
         for i in 1..=n {
             sketch.update(format!("{i:>width$}"));

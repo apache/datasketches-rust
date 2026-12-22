@@ -233,6 +233,7 @@ impl<'a> From<&'a CompactThetaSketch> for ThetaSketchView<'a> {
 /// Mutable theta sketch for building from input data.
 ///
 /// See the [module level documentation](super) for more.
+#[derive(Clone)]
 pub struct ThetaSketch {
     table: ThetaHashTable,
     // Public emptiness tracks update calls, not retained entries: theta may screen every update.

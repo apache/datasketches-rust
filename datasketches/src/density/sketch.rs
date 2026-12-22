@@ -18,8 +18,7 @@
 use std::fmt;
 
 use crate::codec::Deserializer;
-use crate::common::random::random_below;
-use crate::common::random::random_bit;
+use crate::common::random::SplitMix64;
 use crate::density::MAX_LEVELS;
 use crate::density::MIN_K;
 use crate::density::iter::DensitySketchIter;
@@ -47,11 +46,51 @@ impl<T> Default for Level<T> {
 #[derive(Clone)]
 pub struct DensitySketch<T, K = GaussianKernel> {
     k: u16,
+    rng: SplitMix64,
     dim: u32,
     kernel: K,
     num_retained: usize,
     n: u64,
     levels: Vec<Level<T>>,
+}
+
+impl<T, K> DensitySketch<T, K> {
+    /// Sets the seed for this sketch's compaction random number generator.
+    ///
+    /// By default, each sketch draws its seed from a thread-local stream.
+    /// With the same crate version, toolchain, and platform, identically
+    /// configured sketches with the same seed replay the same compaction
+    /// choices for the same sequence of operations and inputs. During
+    /// `merge`, the generator belongs to `self`.
+    ///
+    /// `Clone` copies the generator state. Reseed independent clones to avoid
+    /// correlated compaction choices. Derive a distinct seed for each partition
+    /// you plan to merge. Avoid predictable seeds for adversarial inputs.
+    ///
+    /// The generator state is not serialized. Reproducibility also requires
+    /// a deterministic [`Kernel`] and consistent floating-point evaluation,
+    /// including operations such as `f64::exp`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use datasketches::density::DensitySketch;
+    ///
+    /// let make = || {
+    ///     let sketch = DensitySketch::<f64>::new(16, 1).unwrap();
+    ///     sketch.with_random_seed(42)
+    /// };
+    /// let (mut a, mut b) = (make(), make());
+    /// for i in 0..128 {
+    ///     a.update(&[f64::from(i)]).unwrap();
+    ///     b.update(&[f64::from(i)]).unwrap();
+    /// }
+    /// assert_eq!(a.serialize(), b.serialize());
+    /// ```
+    pub fn with_random_seed(mut self, seed: u64) -> Self {
+        self.rng = SplitMix64::from_seed(seed);
+        self
+    }
 }
 
 impl<T, K: fmt::Debug> fmt::Debug for DensitySketch<T, K> {
@@ -196,6 +235,7 @@ impl<T: DensityValue, K> DensitySketch<T, K> {
         }
         Ok(Self {
             k,
+            rng: SplitMix64::from_thread_rng(),
             dim,
             kernel,
             num_retained: 0,
@@ -280,6 +320,7 @@ impl<T: DensityValue, K> DensitySketch<T, K> {
     ) -> Self {
         Self {
             k,
+            rng: SplitMix64::from_thread_rng(),
             dim,
             kernel,
             num_retained,
@@ -553,7 +594,7 @@ impl<T: DensityValue, K: Kernel<T>> DensitySketch<T, K> {
         debug_assert!(m >= usize::from(self.k));
 
         for i in (1..m).rev() {
-            let j = random_below(i + 1);
+            let j = self.rng.random_below(i + 1);
             if i != j {
                 let (left, right) = level_coords.split_at_mut(i * dim);
                 left[j * dim..j * dim + dim].swap_with_slice(&mut right[..dim]);
@@ -561,7 +602,7 @@ impl<T: DensityValue, K: Kernel<T>> DensitySketch<T, K> {
         }
 
         let mut keep = vec![false; m];
-        keep[0] = random_bit();
+        keep[0] = self.rng.random_bit();
         for i in 1..m {
             let pi = &level_coords[i * dim..(i + 1) * dim];
             let mut delta = 0.0_f64;
@@ -571,7 +612,7 @@ impl<T: DensityValue, K: Kernel<T>> DensitySketch<T, K> {
                 delta += sign * self.kernel.evaluate(pi, pj);
             }
             keep[i] = if delta == 0.0 {
-                random_bit()
+                self.rng.random_bit()
             } else {
                 delta < 0.0
             };

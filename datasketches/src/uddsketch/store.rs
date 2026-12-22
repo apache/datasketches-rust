@@ -282,10 +282,20 @@ impl BucketStore {
                 b_count += right[j].count;
             }
 
-            while i > 0 && self.entries[i - 1].key > b_key {
-                i -= 1;
-                write -= 1;
-                self.entries[write] = self.entries[i];
+            if i > 0 && self.entries[i - 1].key > b_key {
+                // A small incoming sketch can leave long runs of the accumulator intact.
+                // The first key of a sorted block tells us whether the whole block moves.
+                const BLOCK: usize = 8;
+                while i >= BLOCK && self.entries[i - BLOCK].key > b_key {
+                    i -= BLOCK;
+                    write -= BLOCK;
+                    self.entries.copy_within(i..i + BLOCK, write);
+                }
+                while i > 0 && self.entries[i - 1].key > b_key {
+                    i -= 1;
+                    write -= 1;
+                    self.entries[write] = self.entries[i];
+                }
             }
 
             if i > 0 && self.entries[i - 1].key == b_key {
@@ -353,29 +363,76 @@ impl BucketStore {
     }
 }
 
+/// Number of buckets whose counts a seek sums before testing the target, so long walks branch
+/// once per block instead of once per bucket.
+const SEEK_BLOCK: usize = 16;
+
+/// Returns the key of the bucket holding zero-based `target` within `total_weight`.
 #[inline]
-pub fn key_at_rank_in_slice(entries: &[Bucket], total_weight: u64, target: u64) -> i64 {
+pub fn key_at_rank_in_slice(mut entries: &[Bucket], total_weight: u64, target: u64) -> i64 {
     debug_assert!(target < total_weight);
+    // Each bucket has positive weight, so equal totals imply unit counts.
+    if total_weight == entries.len() as u64 {
+        return entries[target as usize].key;
+    }
     // Walk from the nearer end so high-percentile queries (`p90`, `p99`) touch only the tail.
     if target <= total_weight / 2 {
-        let mut acc = 0u64;
-        for bucket in entries {
-            acc += bucket.count;
-            if target < acc {
-                return bucket.key;
-            }
-        }
-        entries.last().unwrap().key
+        let mut acc = 0;
+        seek_front(&mut entries, &mut acc, target)
     } else {
         let mut rem = total_weight;
-        for bucket in entries.iter().rev() {
-            rem -= bucket.count;
-            if target >= rem {
-                return bucket.key;
-            }
-        }
-        entries[0].key
+        seek_back(&mut entries, &mut rem, target)
     }
+}
+
+/// Advances a front-to-back walk to the bucket holding `target`, returning its key.
+///
+/// `entries` holds the unvisited buckets and `*acc` the weight of the buckets before them;
+/// `target` must be at least `*acc` and below the total weight. On return, `entries` starts just
+/// past the returned bucket and `*acc` includes it.
+#[inline(always)]
+pub fn seek_front(entries: &mut &[Bucket], acc: &mut u64, target: u64) -> i64 {
+    // Sum whole blocks without a branch per bucket, then scan the target block.
+    while let Some((block, rest)) = entries.split_first_chunk::<SEEK_BLOCK>() {
+        let weight: u64 = block.iter().map(|bucket| bucket.count).sum();
+        if target < *acc + weight {
+            break;
+        }
+        *acc += weight;
+        *entries = rest;
+    }
+    while let Some((bucket, rest)) = entries.split_first() {
+        *entries = rest;
+        *acc += bucket.count;
+        if target < *acc {
+            return bucket.key;
+        }
+    }
+    unreachable!("target is below the total weight")
+}
+
+/// Mirror of [`seek_front`] walking back to front.
+///
+/// `entries` holds the unvisited buckets and `*rem` their total weight; `target` must be below
+/// `*rem`. On return, `entries` ends just before the returned bucket and `*rem` excludes it.
+#[inline(always)]
+pub fn seek_back(entries: &mut &[Bucket], rem: &mut u64, target: u64) -> i64 {
+    while let Some((rest, block)) = entries.split_last_chunk::<SEEK_BLOCK>() {
+        let weight: u64 = block.iter().map(|bucket| bucket.count).sum();
+        if target >= *rem - weight {
+            break;
+        }
+        *rem -= weight;
+        *entries = rest;
+    }
+    while let Some((bucket, rest)) = entries.split_last() {
+        *entries = rest;
+        *rem -= bucket.count;
+        if target >= *rem {
+            return bucket.key;
+        }
+    }
+    unreachable!("target is below the total weight")
 }
 
 #[inline(always)]
