@@ -19,8 +19,8 @@ use std::cmp::Ordering;
 use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
 
+use datasketches::common::NonNanFloat;
 use datasketches::error::ErrorKind;
-use datasketches::kll::KllFloat;
 use datasketches::kll::KllSketch;
 
 const DEFAULT_K: u16 = 200;
@@ -66,11 +66,11 @@ fn empty_and_reset_state() {
 #[test]
 fn float_adapter_rejects_nan_and_orders_values() {
     assert_eq!(
-        KllFloat::<f32>::new(f32::NAN).unwrap_err().kind(),
+        NonNanFloat::<f32>::new(f32::NAN).unwrap_err().kind(),
         ErrorKind::InvalidArgument
     );
     assert_eq!(
-        KllFloat::<f64>::new(f64::NAN).unwrap_err().kind(),
+        NonNanFloat::<f64>::new(f64::NAN).unwrap_err().kind(),
         ErrorKind::InvalidArgument
     );
 
@@ -78,8 +78,8 @@ fn float_adapter_rejects_nan_and_orders_values() {
     for &left in &f32_values {
         for &right in &f32_values {
             let expected = left.partial_cmp(&right).unwrap();
-            let left_val = KllFloat::<f32>::new(left).unwrap();
-            let right_val = KllFloat::<f32>::new(right).unwrap();
+            let left_val = NonNanFloat::<f32>::new(left).unwrap();
+            let right_val = NonNanFloat::<f32>::new(right).unwrap();
             assert_eq!(left_val.cmp(&right_val), expected);
             assert_eq!(left_val == right_val, expected == Ordering::Equal);
         }
@@ -89,16 +89,16 @@ fn float_adapter_rejects_nan_and_orders_values() {
     for &left in &f64_values {
         for &right in &f64_values {
             let expected = left.partial_cmp(&right).unwrap();
-            let left_val = KllFloat::<f64>::new(left).unwrap();
-            let right_val = KllFloat::<f64>::new(right).unwrap();
+            let left_val = NonNanFloat::<f64>::new(left).unwrap();
+            let right_val = NonNanFloat::<f64>::new(right).unwrap();
             assert_eq!(left_val.cmp(&right_val), expected);
             assert_eq!(left_val == right_val, expected == Ordering::Equal);
         }
     }
 
     let mut sketch = KllSketch::new(DEFAULT_K).unwrap();
-    sketch.update(KllFloat::<f32>::new(0.0).unwrap());
-    assert_eq!(sketch.min_item().map(|value| **value), Some(0.0));
+    sketch.update(NonNanFloat::<f32>::new(-0.0).unwrap());
+    assert_eq!(sketch.min_item().unwrap().to_bits(), (-0.0_f32).to_bits());
 }
 
 #[test]

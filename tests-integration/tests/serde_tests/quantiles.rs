@@ -21,11 +21,11 @@ use std::fs;
 
 use datasketches::codec::BytesReader;
 use datasketches::codec::BytesWriter;
+use datasketches::common::NonNanFloat;
 use datasketches::common::SearchCriteria;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
 use datasketches::quantiles::QuantilesDeserializer;
-use datasketches::quantiles::QuantilesFloat;
 use datasketches::quantiles::QuantilesSketch;
 use datasketches::quantiles::QuantilesValue;
 
@@ -117,7 +117,7 @@ fn check_snapshots<T: QuantilesValue + Ord + Debug>(item_type: &str, item: impl 
 
 #[test]
 fn reads_double_snapshots() {
-    check_snapshots("double", |i| QuantilesFloat::<f64>::new(i as f64).unwrap());
+    check_snapshots("double", |i| NonNanFloat::<f64>::new(i as f64).unwrap());
 }
 
 #[test]
@@ -209,7 +209,7 @@ fn rejects_invalid_headers_and_payload_lengths() {
 #[test]
 fn reads_the_empty_java_direct_compact_preamble() {
     let bytes = [2, 3, 8, 0x0e, 128, 0, 0, 0];
-    let sketch = QuantilesSketch::<QuantilesFloat<f64>>::deserialize(&bytes).unwrap();
+    let sketch = QuantilesSketch::<NonNanFloat<f64>>::deserialize(&bytes).unwrap();
     assert!(sketch.is_empty());
     assert_eq!(sketch.k(), 128);
 }
@@ -223,7 +223,7 @@ fn java_doubles_image(flags: u8, k: u16, total_weight: u64, payload: &[f64]) -> 
     bytes
 }
 
-fn retained_doubles(sketch: &QuantilesSketch<QuantilesFloat<f64>>) -> Vec<(f64, u64)> {
+fn retained_doubles(sketch: &QuantilesSketch<NonNanFloat<f64>>) -> Vec<(f64, u64)> {
     let mut items: Vec<_> = sketch
         .iter()
         .map(|(item, weight)| (item.into_inner(), weight))
@@ -259,10 +259,10 @@ fn default_deserialize_rejects_noncompact_images() {
     assert_eq!(retained_doubles(&sketch), [(value, 1)]);
 
     let images = [&empty[..], &nonempty[..]];
-    check_compact_only(images, QuantilesFloat::<f64>::new(value).unwrap());
+    check_compact_only(images, NonNanFloat::<f64>::new(value).unwrap());
     check_compact_only(images, 42_i64);
     check_compact_only(images, String::from("ABCD"));
-    check_compact_only(images, QuantilesFloat::<f32>::new(42.0).unwrap());
+    check_compact_only(images, NonNanFloat::<f32>::new(42.0).unwrap());
 }
 
 #[test]
@@ -280,7 +280,7 @@ fn reads_java_doubles_across_an_empty_level() {
             1.0, 3.0, // weight 4
         ],
     );
-    let sketch = QuantilesSketch::<QuantilesFloat<f64>>::deserialize(&compact).unwrap();
+    let sketch = QuantilesSketch::<NonNanFloat<f64>>::deserialize(&compact).unwrap();
     assert_eq!(retained_doubles(&sketch), [(1.0, 4), (3.0, 4)]);
     for bytes in [&compact, &noncompact] {
         let sketch =
@@ -360,12 +360,12 @@ fn rejects_noncompact_doubles_with_weight_above_i64_max() {
 
 #[test]
 fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
-    let empty = QuantilesSketch::<QuantilesFloat<f64>>::default().serialize();
+    let empty = QuantilesSketch::<NonNanFloat<f64>>::default().serialize();
     let populated = java_doubles_image(0, 2, 1, &[1.0, 1.0, 1.0, 0.0, 0.0, 0.0]);
     let (decoded_first, decoded_second) = assert_deserialize_frames(
         &empty,
         &populated,
-        QuantilesSketch::<QuantilesFloat<f64>>::deserialize_frame,
+        QuantilesSketch::<NonNanFloat<f64>>::deserialize_frame,
         |bytes| QuantilesSketch::deserialize_frame_with(bytes, QuantilesDeserializer::f64()),
     );
     assert!(decoded_first.is_empty());

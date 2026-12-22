@@ -19,7 +19,7 @@ use std::hint::black_box;
 
 use benchmarks::Bencher;
 use benchmarks::Runner;
-use datasketches::quantiles::QuantilesFloat;
+use datasketches::common::NonNanFloat;
 use datasketches::quantiles::QuantilesSketch;
 
 use super::support::prepared_sketch;
@@ -32,7 +32,7 @@ fn serialize(bencher: Bencher) {
 fn deserialize(bencher: Bencher) {
     let bytes = prepared_sketch().serialize();
     bencher.bench_local(|| {
-        QuantilesSketch::<QuantilesFloat<f64>>::deserialize(black_box(&bytes)).unwrap()
+        QuantilesSketch::<NonNanFloat<f64>>::deserialize(black_box(&bytes)).unwrap()
     });
 }
 

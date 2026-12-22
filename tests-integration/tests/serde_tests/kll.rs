@@ -21,9 +21,9 @@ use std::path::PathBuf;
 
 use datasketches::codec::BytesReader;
 use datasketches::codec::BytesWriter;
+use datasketches::common::NonNanFloat;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
-use datasketches::kll::KllFloat;
 use datasketches::kll::KllSketch;
 use datasketches::kll::KllValue;
 
@@ -91,7 +91,7 @@ impl KllValue for Record {
 
 fn test_f32_file(path: PathBuf, expected_n: usize) {
     let bytes = fs::read(&path).unwrap();
-    let sketch = KllSketch::<KllFloat<f32>>::deserialize(&bytes)
+    let sketch = KllSketch::<NonNanFloat<f32>>::deserialize(&bytes)
         .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
 
     assert_eq!(sketch.k(), DEFAULT_K, "wrong k in {}", path.display());
@@ -137,7 +137,7 @@ fn test_f32_file(path: PathBuf, expected_n: usize) {
 
 fn test_f64_file(path: PathBuf, expected_n: usize) {
     let bytes = fs::read(&path).unwrap();
-    let sketch = KllSketch::<KllFloat<f64>>::deserialize(&bytes)
+    let sketch = KllSketch::<NonNanFloat<f64>>::deserialize(&bytes)
         .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
 
     assert_eq!(sketch.k(), DEFAULT_K, "wrong k in {}", path.display());
@@ -496,19 +496,19 @@ fn test_custom_kll_value_roundtrip() {
 
 #[test]
 fn test_rejects_truncated_or_trailing_data() {
-    let mut sketch = KllSketch::<KllFloat<f32>>::default();
+    let mut sketch = KllSketch::<NonNanFloat<f32>>::default();
     for value in 0..1_000 {
-        sketch.update(KllFloat::<f32>::new(value as f32).unwrap());
+        sketch.update(NonNanFloat::<f32>::new(value as f32).unwrap());
     }
     let bytes = sketch.serialize();
 
     for length in [7, 15, bytes.len() - 1] {
-        assert!(KllSketch::<KllFloat<f32>>::deserialize(&bytes[..length]).is_err());
+        assert!(KllSketch::<NonNanFloat<f32>>::deserialize(&bytes[..length]).is_err());
     }
 
     let mut with_trailing_data = bytes;
     with_trailing_data.push(0);
-    assert!(KllSketch::<KllFloat<f32>>::deserialize(&with_trailing_data).is_err());
+    assert!(KllSketch::<NonNanFloat<f32>>::deserialize(&with_trailing_data).is_err());
 }
 
 #[test]

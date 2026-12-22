@@ -25,8 +25,8 @@ use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
+use crate::common::NonNanFloat;
 use crate::error::Error;
-use crate::quantiles::QuantilesFloat;
 use crate::quantiles::QuantilesSketch;
 use crate::quantiles::QuantilesValue;
 
@@ -97,7 +97,7 @@ impl<T> QuantilesSketch<T> {
     /// # Deserializers
     ///
     /// - [`QuantilesDeserializer::f64()`] reads a compact or noncompact version `3` doubles image
-    ///   into a `QuantilesSketch<QuantilesFloat<f64>>` and rejects trailing bytes.
+    ///   into a `QuantilesSketch<NonNanFloat<f64>>` and rejects trailing bytes.
     ///
     /// # Errors
     ///
@@ -126,7 +126,7 @@ impl<T> QuantilesSketch<T> {
     /// # Deserializers
     ///
     /// - [`QuantilesDeserializer::f64()`] reads one compact or noncompact version `3` doubles frame
-    ///   and returns the `QuantilesSketch<QuantilesFloat<f64>>` and remaining bytes.
+    ///   and returns the `QuantilesSketch<NonNanFloat<f64>>` and remaining bytes.
     ///
     /// # Errors
     ///
@@ -224,7 +224,7 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
         let header = parse_header(input)?;
         if !header.compact {
             return Err(Error::deserial(
-                "noncompact Classic Quantiles images require QuantilesSketch<QuantilesFloat<f64>> \
+                "noncompact Classic Quantiles images require QuantilesSketch<NonNanFloat<f64>> \
                  with QuantilesDeserializer::f64()",
             ));
         }
@@ -311,7 +311,7 @@ impl<T: QuantilesValue + Ord> QuantilesSketch<T> {
     }
 }
 
-impl QuantilesSketch<QuantilesFloat<f64>> {
+impl QuantilesSketch<NonNanFloat<f64>> {
     fn decode_doubles(input: &mut BytesReader<'_>) -> Result<Self, Error> {
         let header = parse_header(input)?;
         Self::decode_body(input, header)
@@ -349,23 +349,23 @@ fn read_noncompact_payload<'a>(
 pub struct QuantilesDeserializer;
 
 impl QuantilesDeserializer {
-    /// Creates a version `3` doubles deserializer for `QuantilesSketch<QuantilesFloat<f64>>`.
+    /// Creates a version `3` doubles deserializer for `QuantilesSketch<NonNanFloat<f64>>`.
     pub fn f64() -> Self {
         Self
     }
 }
 
-impl Deserializer<QuantilesSketch<QuantilesFloat<f64>>> for QuantilesDeserializer {
-    fn deserialize(self, bytes: &[u8]) -> Result<QuantilesSketch<QuantilesFloat<f64>>, Error> {
+impl Deserializer<QuantilesSketch<NonNanFloat<f64>>> for QuantilesDeserializer {
+    fn deserialize(self, bytes: &[u8]) -> Result<QuantilesSketch<NonNanFloat<f64>>, Error> {
         BytesReader::decode_complete(bytes, "Classic Quantiles", QuantilesSketch::decode_doubles)
     }
 }
 
-impl FrameDeserializer<QuantilesSketch<QuantilesFloat<f64>>> for QuantilesDeserializer {
+impl FrameDeserializer<QuantilesSketch<NonNanFloat<f64>>> for QuantilesDeserializer {
     fn deserialize_frame(
         self,
         bytes: &[u8],
-    ) -> Result<(QuantilesSketch<QuantilesFloat<f64>>, &[u8]), Error> {
+    ) -> Result<(QuantilesSketch<NonNanFloat<f64>>, &[u8]), Error> {
         BytesReader::decode_frame(bytes, QuantilesSketch::decode_doubles)
     }
 }

@@ -25,8 +25,8 @@
 //!
 //! The REQ paper defines input items as coming from a totally ordered universe. Accordingly,
 //! sketch items must implement [`Ord`]. Rust's `f32` and `f64` do not implement `Ord` because NaN
-//! is unordered; wrap floating-point items in [`ReqFloat`], whose constructor rejects NaN. Signed
-//! zeros compare equal and infinities retain their usual numerical order.
+//! is unordered. Wrap floating-point items in [`NonNanFloat`](crate::common::NonNanFloat), which
+//! rejects NaN. Signed zeros compare equal and infinities retain their usual numerical order.
 //!
 //! Custom item types need only [`Clone`] and [`Ord`] for in-memory use. Serialization additionally
 //! requires [`ReqValue`].
@@ -34,13 +34,13 @@
 //! # Examples
 //!
 //! ```
+//! use datasketches::common::NonNanFloat;
 //! use datasketches::common::SearchCriteria;
-//! use datasketches::req::ReqFloat;
 //! use datasketches::req::ReqSketch;
 //!
 //! let mut sketch = ReqSketch::default();
 //! for value in [1.0, 2.0, 3.0] {
-//!     sketch.update(ReqFloat::<f64>::new(value)?);
+//!     sketch.update(NonNanFloat::<f64>::new(value)?);
 //! }
 //!
 //! let Some(median) = sketch.quantile(0.5, SearchCriteria::Inclusive)? else {
@@ -60,7 +60,6 @@ mod value;
 pub use self::iter::ReqSketchIterator;
 pub use self::sketch::ReqSketch;
 pub use self::sorted_view::SortedView;
-pub use self::value::ReqFloat;
 pub use self::value::ReqValue;
 /// Default value of `k` if not specified. Roughly 1% relative error at 95% confidence.
 const DEFAULT_K: u16 = 12;

@@ -19,7 +19,7 @@ use std::hint::black_box;
 
 use benchmarks::Bencher;
 use benchmarks::Runner;
-use datasketches::kll::KllFloat;
+use datasketches::common::NonNanFloat;
 use datasketches::kll::KllSketch;
 
 use super::support::prepared_sketch;
@@ -31,7 +31,7 @@ fn serialize(bencher: Bencher) {
 
 fn deserialize(bencher: Bencher) {
     let bytes = prepared_sketch().serialize();
-    bencher.bench_local(|| KllSketch::<KllFloat<f64>>::deserialize(black_box(&bytes)).unwrap());
+    bencher.bench_local(|| KllSketch::<NonNanFloat<f64>>::deserialize(black_box(&bytes)).unwrap());
 }
 
 pub fn register(runner: &mut Runner) {

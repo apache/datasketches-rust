@@ -385,14 +385,14 @@ where
     /// # Examples
     ///
     /// ```
-    /// use datasketches::req::ReqFloat;
+    /// use datasketches::common::NonNanFloat;
     /// use datasketches::req::ReqSketch;
     ///
     /// let mut first = ReqSketch::default();
-    /// first.update(ReqFloat::<f64>::new(1.0)?);
+    /// first.update(NonNanFloat::<f64>::new(1.0)?);
     ///
     /// let mut second = ReqSketch::default();
-    /// second.update(ReqFloat::<f64>::new(2.0)?);
+    /// second.update(NonNanFloat::<f64>::new(2.0)?);
     ///
     /// let mut combined = ReqSketch::default();
     /// combined.merge(&first).unwrap();

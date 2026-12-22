@@ -20,8 +20,8 @@ use std::mem::size_of;
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
 use crate::codec::assert::insufficient_data;
+use crate::common::NonNanFloat;
 use crate::error::Error;
-use crate::quantiles::float::QuantilesFloat;
 
 /// Item encoding for Classic Quantiles sketches.
 ///
@@ -58,7 +58,7 @@ pub trait QuantilesValue: Clone {
     fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error>;
 }
 
-impl QuantilesValue for QuantilesFloat<f32> {
+impl QuantilesValue for NonNanFloat<f32> {
     const MIN_SERIALIZED_SIZE: usize = size_of::<f32>();
 
     fn serialized_size(&self) -> usize {
@@ -77,7 +77,7 @@ impl QuantilesValue for QuantilesFloat<f32> {
     }
 }
 
-impl QuantilesValue for QuantilesFloat<f64> {
+impl QuantilesValue for NonNanFloat<f64> {
     const MIN_SERIALIZED_SIZE: usize = size_of::<f64>();
 
     fn serialized_size(&self) -> usize {

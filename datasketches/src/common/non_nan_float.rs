@@ -21,15 +21,15 @@ use std::ops::Deref;
 
 use crate::error::Error;
 
-// TODO: Unify QuantilesFloat, KllFloat, and ReqFloat in a separate refactor.
-/// A non-NaN float with a total order for quantile queries.
+/// A floating-point item with a total order for quantile sketches.
 ///
-/// Infinities sort numerically. `-0.0` and `+0.0` compare equal and retain their signs.
+/// Construction rejects NaN. Infinities sort numerically. `-0.0` and `+0.0` compare equal and
+/// retain their signs.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, PartialOrd)]
-pub struct QuantilesFloat<T>(T);
+pub struct NonNanFloat<T>(T);
 
-impl<T> QuantilesFloat<T> {
+impl<T> NonNanFloat<T> {
     /// Returns the wrapped floating-point value.
     #[inline(always)]
     pub fn into_inner(self) -> T {
@@ -37,7 +37,7 @@ impl<T> QuantilesFloat<T> {
     }
 }
 
-impl<T> Deref for QuantilesFloat<T> {
+impl<T> Deref for NonNanFloat<T> {
     type Target = T;
 
     fn deref(&self) -> &Self::Target {
@@ -45,22 +45,22 @@ impl<T> Deref for QuantilesFloat<T> {
     }
 }
 
-impl<T: fmt::Debug> fmt::Debug for QuantilesFloat<T> {
+impl<T: fmt::Debug> fmt::Debug for NonNanFloat<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(f)
     }
 }
 
-impl<T: fmt::Display> fmt::Display for QuantilesFloat<T> {
+impl<T: fmt::Display> fmt::Display for NonNanFloat<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(f)
     }
 }
 
-macro_rules! impl_quantiles_float {
+macro_rules! impl_non_nan_float {
     ($float:ty) => {
-        impl QuantilesFloat<$float> {
-            /// Wraps a floating-point value for use in a quantiles sketch.
+        impl NonNanFloat<$float> {
+            /// Wraps a non-NaN floating-point value.
             ///
             /// # Errors
             ///
@@ -76,9 +76,9 @@ macro_rules! impl_quantiles_float {
             }
         }
 
-        impl Eq for QuantilesFloat<$float> {}
+        impl Eq for NonNanFloat<$float> {}
 
-        impl Ord for QuantilesFloat<$float> {
+        impl Ord for NonNanFloat<$float> {
             #[inline(always)]
             fn cmp(&self, other: &Self) -> Ordering {
                 // Construction rules out NaN, so these comparisons cover every possible value.
@@ -94,5 +94,5 @@ macro_rules! impl_quantiles_float {
     };
 }
 
-impl_quantiles_float!(f32);
-impl_quantiles_float!(f64);
+impl_non_nan_float!(f32);
+impl_non_nan_float!(f64);

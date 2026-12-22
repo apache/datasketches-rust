@@ -23,9 +23,9 @@
 //!
 //! The compact binary serialization format supports cross-language interchange.
 //!
-//! Items must implement [`Ord`]. Wrap `f32` or `f64` values in [`KllFloat`], which rejects NaN and
-//! provides their ordinary numerical order. Custom ordering should be expressed with a newtype
-//! that implements [`Ord`], keeping the ordering semantics part of the item type.
+//! Items must implement [`Ord`]. For `f32` and `f64`, use [`NonNanFloat`](crate::common::NonNanFloat).
+//! It rejects NaN and provides ordinary numerical ordering. Use a newtype that implements [`Ord`]
+//! for custom ordering.
 //!
 //! # Examples
 //!
@@ -51,7 +51,6 @@ mod value;
 
 pub use self::sketch::KllSketch;
 pub use self::sorted_view::SortedView;
-pub use self::value::KllFloat;
 pub use self::value::KllValue;
 /// Default value of parameter k.
 const DEFAULT_K: u16 = 200;

@@ -20,9 +20,9 @@ use std::path::Path;
 
 use datasketches::codec::BytesReader;
 use datasketches::codec::BytesWriter;
+use datasketches::common::NonNanFloat;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
-use datasketches::quantiles::QuantilesFloat;
 use datasketches::quantiles::QuantilesSketch;
 use datasketches::quantiles::QuantilesValue;
 
@@ -62,7 +62,7 @@ pub fn generate(output_dir: &Path) -> io::Result<()> {
         let mut doubles = QuantilesSketch::default().with_random_seed(RANDOM_SEED);
         let mut strings = QuantilesSketch::default().with_random_seed(RANDOM_SEED);
         for i in 1..=n {
-            doubles.update(QuantilesFloat::<f64>::new(i as f64).unwrap());
+            doubles.update(NonNanFloat::<f64>::new(i as f64).unwrap());
             strings.update(NumericString(i));
         }
 

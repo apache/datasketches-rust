@@ -15,10 +15,10 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use datasketches::common::NonNanFloat;
 use datasketches::common::SearchCriteria::Exclusive;
 use datasketches::common::SearchCriteria::Inclusive;
 use datasketches::error::ErrorKind;
-use datasketches::quantiles::QuantilesFloat;
 use datasketches::quantiles::QuantilesSketch;
 
 #[test]
@@ -148,7 +148,7 @@ fn estimation_mode_rank_cdf_and_pmf_account_for_item_weights_and_ties() {
 fn quantile_endpoints_return_the_recorded_extrema() {
     let mut sketch = QuantilesSketch::new(2).unwrap();
     for item in [0.0, -0.0, -0.0, -0.0, -0.0] {
-        sketch.update(QuantilesFloat::<f64>::new(item).unwrap());
+        sketch.update(NonNanFloat::<f64>::new(item).unwrap());
     }
 
     // Signed zeros compare equal. The recorded minimum and maximum both keep the initial +0.0.

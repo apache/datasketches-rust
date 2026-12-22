@@ -188,21 +188,6 @@ fn estimation_mode_compresses_and_keeps_min_max() {
 }
 
 #[test]
-fn req_float_adapts_the_non_nan_numeric_order() {
-    assert!(ReqF32::new(f32::NAN).is_err());
-    assert!(ReqF64::new(f64::NAN).is_err());
-
-    let negative_zero = req_f64(-0.0);
-    let positive_zero = req_f64(0.0);
-    assert_eq!(negative_zero, positive_zero);
-    assert_eq!(negative_zero.cmp(&positive_zero), std::cmp::Ordering::Equal);
-
-    let negative_infinity = req_f64(f64::NEG_INFINITY);
-    let infinity = req_f64(f64::INFINITY);
-    assert!(negative_infinity < infinity);
-}
-
-#[test]
 fn new_validates_k() {
     assert_that!(
         ReqSketch::<ReqF64>::new(0, RankAccuracy::HighRank),

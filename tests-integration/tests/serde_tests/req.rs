@@ -18,9 +18,9 @@
 use std::fs;
 use std::path::PathBuf;
 
+use datasketches::common::NonNanFloat;
 use datasketches::common::SearchCriteria;
 use datasketches::req::RankAccuracy;
-use datasketches::req::ReqFloat;
 use datasketches::req::ReqSketch;
 use datasketches::req::ReqValue;
 use googletest::assert_that;
@@ -31,15 +31,15 @@ use googletest::prelude::ok;
 use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
-type ReqF32 = ReqFloat<f32>;
-type ReqF64 = ReqFloat<f64>;
+type ReqF32 = NonNanFloat<f32>;
+type ReqF64 = NonNanFloat<f64>;
 
 fn req_f32(value: f32) -> ReqF32 {
-    ReqFloat::<f32>::new(value).unwrap()
+    NonNanFloat::<f32>::new(value).unwrap()
 }
 
 fn req_f64(value: f64) -> ReqF64 {
-    ReqFloat::<f64>::new(value).unwrap()
+    NonNanFloat::<f64>::new(value).unwrap()
 }
 
 // ---------- Rust ↔ Rust round-trip ----------
@@ -538,11 +538,11 @@ fn validate_cross_language_fixture(path: PathBuf, expected_n: u64) {
 
     if expected_n > 0 {
         assert_eq!(
-            sketch.min_item().copied().map(ReqFloat::into_inner),
+            sketch.min_item().copied().map(NonNanFloat::into_inner),
             Some(1.0)
         );
         assert_eq!(
-            sketch.max_item().copied().map(ReqFloat::into_inner),
+            sketch.max_item().copied().map(NonNanFloat::into_inner),
             Some(expected_n as f32)
         );
         sketch
