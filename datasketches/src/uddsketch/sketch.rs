@@ -257,13 +257,15 @@ impl UddSketch {
             return;
         }
 
-        if canonical > 0.0 {
-            let key = self.mapping.key_at_level(canonical, self.num_collapses);
-            self.pos.insert(key, weight);
+        let key = self
+            .mapping
+            .key_at_level(canonical.abs(), self.num_collapses);
+        let store = if canonical > 0.0 {
+            &mut self.pos
         } else {
-            let key = self.mapping.key_at_level(-canonical, self.num_collapses);
-            self.neg.insert(key, weight);
-        }
+            &mut self.neg
+        };
+        store.insert(key, weight);
 
         self.enforce_budget();
     }
