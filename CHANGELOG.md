@@ -15,6 +15,8 @@ All significant changes to this project will be documented in this file.
 
 ### New features
 
+* Add `ks_delta`, `ks_threshold`, and `ks_test` to KLL and Classic Quantiles for comparing sketched distributions.
+
 * Add `UddSketch::merge_all` to combine an iterator of owned partial sketches.
 * Add Classic Quantiles (`QuantilesSketch`, `quantiles` feature) for ordered items, with exact extrema, merging across precisions, compact interchange with DataSketches Java and C++, and `QuantilesDeserializer::doubles()` for reading both compact and noncompact `f64` images.
 * Add `with_random_seed` on `KllSketch`, `ReqSketch`, `QuantilesSketch`, and `DensitySketch` to configure each sketch's internal compaction RNG seed for reproducible builds and merges.

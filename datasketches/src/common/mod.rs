@@ -18,6 +18,8 @@
 //! Data structures and functions that may be used across all the sketch families.
 
 mod jaccard_similarity;
+#[cfg(any(feature = "kll", feature = "quantiles"))]
+pub(crate) mod kolmogorov_smirnov;
 mod non_nan_float;
 mod num_std_dev;
 mod resize;

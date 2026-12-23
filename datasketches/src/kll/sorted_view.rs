@@ -84,6 +84,12 @@ impl<T: Clone + Ord> SortedView<T> {
         self.total_weight
     }
 
+    pub(crate) fn cumulative_weights(&self) -> impl Iterator<Item = (&T, u64)> {
+        self.entries
+            .iter()
+            .map(|entry| (&entry.item, entry.cumulative_weight))
+    }
+
     /// Returns the approximate normalized rank of `item`.
     ///
     /// Returns `None` if the view is empty.

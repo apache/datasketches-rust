@@ -478,3 +478,81 @@ fn sorted_view_supports_repeated_and_batch_queries() {
         Some(999)
     );
 }
+
+#[test]
+fn kolmogorov_smirnov_matches_exact_cdfs_with_ties() {
+    let left_items = [-2, 0, 0, 2, 3];
+    let right_items = [0, 1, 1, 1, 7, 8];
+    let mut left = KllSketch::default();
+    let mut right = KllSketch::default();
+    for value in left_items {
+        left.update(value);
+    }
+    for value in right_items {
+        right.update(value);
+    }
+
+    // Evaluate the empirical CDFs independently at every point in the combined support.
+    let expected = left_items
+        .into_iter()
+        .chain(right_items)
+        .map(|x| {
+            let l = left_items.iter().filter(|&&v| v <= x).count() as f64 / left_items.len() as f64;
+            let r =
+                right_items.iter().filter(|&&v| v <= x).count() as f64 / right_items.len() as f64;
+            (l - r).abs()
+        })
+        .fold(0.0, f64::max);
+    assert!((left.ks_delta(&right).unwrap() - expected).abs() <= f64::EPSILON);
+    assert_eq!(left.ks_delta(&right), right.ks_delta(&left));
+    assert_eq!(left.ks_delta(&left), Some(0.0));
+
+    // Equal point masses should not appear different while duplicate counts are consumed.
+    let mut tied_left = KllSketch::default();
+    let mut tied_right = KllSketch::default();
+    tied_left.update(5);
+    tied_right.update(5);
+    tied_right.update(5);
+    assert_eq!(tied_left.ks_delta(&tied_right), Some(0.0));
+}
+
+#[test]
+fn kolmogorov_smirnov_rejects_separated_streams_and_validates_empty_inputs() {
+    let mut left = KllSketch::default();
+    let mut right = KllSketch::default();
+    for i in 0..1000 {
+        left.update(i);
+        right.update(i + 2000);
+    }
+
+    assert!(left.is_estimation_mode());
+    assert!(right.is_estimation_mode());
+    assert_eq!(left.ks_delta(&right), Some(1.0));
+    let threshold = left.ks_threshold(&right, 0.05).unwrap().unwrap();
+    assert!((0.0..1.0).contains(&threshold));
+    assert!(left.ks_threshold(&right, 0.01).unwrap().unwrap() > threshold);
+    assert!(left.ks_test(&right, 0.05).unwrap());
+    assert!(!left.ks_test(&left, 0.05).unwrap());
+
+    let empty = KllSketch::default();
+    assert_eq!(left.ks_delta(&empty), None);
+    assert_eq!(empty.ks_threshold(&right, 0.05).unwrap(), None);
+    assert!(!empty.ks_test(&right, 0.05).unwrap());
+    for invalid in [0.0, 1.0, -0.2, 1.1, f64::NAN, f64::INFINITY] {
+        assert_eq!(
+            empty.ks_test(&right, invalid).unwrap_err().kind(),
+            ErrorKind::InvalidArgument
+        );
+    }
+}
+
+#[test]
+fn kolmogorov_smirnov_retains_a_tiny_weighted_difference() {
+    let mut left = KllSketch::default();
+    let mut right = KllSketch::default();
+    let weight = 1u64 << 60;
+    left.update_with_weight(0, weight);
+    left.update(1);
+    right.update_with_weight(0, weight);
+    assert_eq!(left.ks_delta(&right), Some(1.0 / (weight + 1) as f64));
+}
