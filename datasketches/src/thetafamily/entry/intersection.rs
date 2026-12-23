@@ -20,7 +20,6 @@ use std::fmt;
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::hash::compute_seed_hash;
-use crate::thetafamily::common::constants::HASH_TABLE_REBUILD_THRESHOLD;
 use crate::thetafamily::common::constants::MAX_THETA;
 use crate::thetafamily::entry::EntrySketch;
 use crate::thetafamily::entry::SketchEntry;
@@ -78,7 +77,7 @@ where
         let seed_hash = compute_seed_hash(seed, ErrorKind::InvalidArgument)?;
         Ok(Self {
             result_state: IntersectionResultState::Uninitialized,
-            table: SketchHashTable::for_set_operation(0, 0, MAX_THETA, seed, seed_hash),
+            table: SketchHashTable::for_intersection(0, MAX_THETA, seed, seed_hash),
             policy,
         })
     }
@@ -98,15 +97,6 @@ where
             return Ok(());
         }
 
-        let empty_table = |theta| {
-            SketchHashTable::for_set_operation(
-                0,
-                0,
-                theta,
-                self.table.seed(),
-                self.table.seed_hash(),
-            )
-        };
         let ThetaFamilySketchMetadata::NonEmpty {
             theta,
             ordered,
@@ -114,7 +104,12 @@ where
             ..
         } = metadata
         else {
-            self.table = empty_table(MAX_THETA);
+            self.table = SketchHashTable::for_intersection(
+                0,
+                MAX_THETA,
+                self.table.seed(),
+                self.table.seed_hash(),
+            );
             self.result_state = IntersectionResultState::Empty;
             return Ok(());
         };
@@ -126,13 +121,7 @@ where
             return Ok(());
         }
 
-        if num_retained == 0 {
-            self.table = empty_table(theta);
-            self.result_state = IntersectionResultState::NonEmpty;
-            return Ok(());
-        }
-
-        if self.result_state == IntersectionResultState::Uninitialized {
+        if num_retained == 0 || self.result_state == IntersectionResultState::Uninitialized {
             self.table = self.build_table(theta, num_retained, sketch.entries())?;
             self.result_state = IntersectionResultState::NonEmpty;
             return Ok(());
@@ -162,42 +151,35 @@ where
             }
         }
 
-        if matches.is_empty() {
-            self.table = empty_table(theta);
-            if theta == MAX_THETA {
-                self.result_state = IntersectionResultState::Empty;
-            }
-        } else {
-            self.table = self.build_table(theta, matches.len(), matches)?;
+        self.table = self.build_table(theta, matches.len(), matches)?;
+        if self.table.num_retained() == 0 && theta == MAX_THETA {
+            self.result_state = IntersectionResultState::Empty;
         }
         Ok(())
     }
 
-    // An unordered image can contain duplicate hashes. Finish inserting before replacing the
-    // result.
+    // The input view and the buffer of matches both give an exact count up front.
+    // Build separately so a duplicate in an unordered image leaves the old result intact.
     fn build_table(
         &self,
         theta: u64,
         count: usize,
         entries: impl IntoIterator<Item = E>,
     ) -> Result<SketchHashTable<E>, Error> {
-        let lg_size = SketchHashTable::<E>::lg_size_from_count_for_rebuild(
+        let mut table = SketchHashTable::for_intersection(
             count,
-            HASH_TABLE_REBUILD_THRESHOLD,
-        );
-        let mut table = SketchHashTable::for_set_operation(
-            lg_size,
-            lg_size - 1,
             theta,
             self.table.seed(),
             self.table.seed_hash(),
         );
         for entry in entries {
-            if !table.upsert_entry(entry.hash(), |existing| existing.is_none().then_some(entry)) {
+            let Some((slot, false)) = table.probe_slot(entry.hash()) else {
                 return Err(Error::invalid_argument(
                     "duplicate hash in intersection input",
                 ));
-            }
+            };
+            table.slots_mut()[slot] = Some(entry);
+            table.finish_presized_insert();
         }
         Ok(table)
     }

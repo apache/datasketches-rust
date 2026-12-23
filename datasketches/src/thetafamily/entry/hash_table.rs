@@ -20,6 +20,7 @@ use std::slice;
 
 use crate::common::ResizeFactor;
 use crate::error::Error;
+use crate::thetafamily::common::constants::HASH_TABLE_REBUILD_THRESHOLD;
 use crate::thetafamily::common::hash_table::RawHashTable;
 use crate::thetafamily::common::hash_table::TableSlots;
 use crate::thetafamily::common::hash_table::lg_size_from_count_for_rebuild;
@@ -108,16 +109,15 @@ impl<E: SketchEntry> SketchHashTable<E> {
         )
     }
 
-    pub fn for_set_operation(
-        lg_cur_size: u8,
-        lg_nom_size: u8,
-        retention_theta: u64,
-        seed: u64,
-        seed_hash: u16,
-    ) -> Self {
+    pub fn for_intersection(count: usize, retention_theta: u64, seed: u64, seed_hash: u16) -> Self {
+        let lg_size = if count == 0 {
+            0
+        } else {
+            lg_size_from_count_for_rebuild(count, HASH_TABLE_REBUILD_THRESHOLD)
+        };
         Self::for_set_operation_with_slots(
-            lg_cur_size,
-            lg_nom_size,
+            lg_size,
+            lg_size.saturating_sub(1),
             retention_theta,
             seed,
             seed_hash,
@@ -199,9 +199,5 @@ impl<E: SketchEntry> SketchHashTable<E> {
         debug_assert_eq!(len, self.num_retained());
         hashes.truncate(len);
         hashes
-    }
-
-    pub fn lg_size_from_count_for_rebuild(count: usize, load_factor: f64) -> u8 {
-        lg_size_from_count_for_rebuild(count, load_factor)
     }
 }
