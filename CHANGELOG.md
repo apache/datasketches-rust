@@ -16,9 +16,9 @@ All significant changes to this project will be documented in this file.
 ### New features
 
 * Add `UddSketch::merge_all` to combine an iterator of owned partial sketches.
-* Add Classic Quantiles (`QuantilesSketch`, `quantiles` feature) for ordered items, with exact extrema, merging across precisions, compact interchange with DataSketches Java and C++, and `DoublesDeserializer::new()` for reading Java's compact and noncompact doubles images.
+* Add Classic Quantiles (`QuantilesSketch`, `quantiles` feature) for ordered items, with exact extrema, merging across precisions, compact interchange with DataSketches Java and C++, and `QuantilesDeserializer::doubles()` for reading Java's compact and noncompact doubles images.
 * Add `with_random_seed` on `KllSketch`, `ReqSketch`, `QuantilesSketch`, and `DensitySketch` to configure each sketch's internal compaction RNG seed for reproducible builds and merges.
-* Add `codec::Deserializer<T>`, `codec::FrameDeserializer<T>`, `codec::SeededDeserializer`, `ddsketch::DatadogDeserializer`, `density::DensityDeserializer`, `quantiles::DoublesDeserializer`, and `tdigest::TDigestDeserializer`, and add `deserialize_frame` (plus `deserialize_with` and `deserialize_frame_with` where options apply) across the 15 self-delimiting sketch families to decode consecutive or embedded sketches directly from `&[u8]`.
+* Add `codec::Deserializer<T>`, `codec::FrameDeserializer<T>`, `codec::SeededDeserializer`, `ddsketch::DatadogDeserializer`, `density::DensityDeserializer`, `quantiles::QuantilesDeserializer`, and `tdigest::TDigestDeserializer`, and add `deserialize_frame` (plus `deserialize_with` and `deserialize_frame_with` where options apply) across the 15 self-delimiting sketch families to decode consecutive or embedded sketches directly from `&[u8]`.
 
 ### Improvements
 
