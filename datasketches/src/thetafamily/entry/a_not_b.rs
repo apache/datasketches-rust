@@ -18,8 +18,6 @@
 use std::collections::HashSet;
 
 use crate::error::Error;
-use crate::error::ErrorKind;
-use crate::hash::check_seed_hash;
 use crate::thetafamily::common::constants::MAX_THETA;
 use crate::thetafamily::common::fold_hash::FoldHashState;
 use crate::thetafamily::entry::EntrySketch;
@@ -44,46 +42,31 @@ where
     A: EntrySketch,
     B: KeySketch,
 {
-    // If A is empty the result is empty. As with the union and intersection, an empty input
-    // carries no keys, so its seed is not validated and the result uses this operator's seed hash.
-    let (a_seed_hash, a_theta, a_ordered) = match a.metadata() {
-        ThetaFamilySketchMetadata::Empty => {
-            return Ok(CompactSketchState::empty(seed_hash));
-        }
-        ThetaFamilySketchMetadata::NonEmpty {
-            seed_hash,
-            theta,
-            ordered,
-            ..
-        } => (seed_hash, theta, ordered),
+    let a_metadata = a.checked_metadata(seed_hash, "A")?;
+    let b_metadata = b.checked_metadata(seed_hash, "B")?;
+    let ThetaFamilySketchMetadata::NonEmpty {
+        theta: a_theta,
+        ordered: a_ordered,
+        ..
+    } = a_metadata
+    else {
+        return Ok(CompactSketchState::empty(seed_hash));
     };
-
-    // A is non-empty, so its seed must be compatible.
-    check_seed_hash(seed_hash, a_seed_hash, "A", ErrorKind::InvalidArgument)?;
-
-    // An empty B subtracts nothing, so the result is simply a copy of A. This also covers the
-    // "A is non-empty but has no retained keys" state: B's seed and theta must not influence
-    // the result.
-    let (b_seed_hash, b_theta, b_ordered, b_num_retained) = match b.metadata() {
-        ThetaFamilySketchMetadata::Empty => {
-            return Ok(CompactSketchState::compact(
-                a.entries().collect(),
-                a_theta,
-                a_seed_hash,
-                a_ordered,
-                ordered,
-            ));
-        }
-        ThetaFamilySketchMetadata::NonEmpty {
+    let ThetaFamilySketchMetadata::NonEmpty {
+        theta: b_theta,
+        ordered: b_ordered,
+        num_retained: b_num_retained,
+        ..
+    } = b_metadata
+    else {
+        return Ok(CompactSketchState::compact(
+            a.entries().collect(),
+            a_theta,
             seed_hash,
-            theta,
+            a_ordered,
             ordered,
-            num_retained,
-        } => (seed_hash, theta, ordered, num_retained),
+        ));
     };
-
-    // B is non-empty, so its seed must be compatible.
-    check_seed_hash(seed_hash, b_seed_hash, "B", ErrorKind::InvalidArgument)?;
 
     let theta = a_theta.min(b_theta);
 

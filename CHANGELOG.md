@@ -35,6 +35,7 @@ All significant changes to this project will be documented in this file.
 
 * `CpcWrapper::new` now validates CPC compressed preamble coupon counts and flavor flags consistently with `CpcSketch::deserialize`, rejecting corrupt images with contradictory empty/table/window flags or out-of-range coupon counts.
 * `CompactThetaSketch` and `CompactTupleSketch` now reject ordered images with duplicate or descending hashes. Compressed Theta images are always decoded as ordered, even when the ordered flag is clear.
+* Theta and Tuple intersections and set differences now reject non-empty inputs with a mismatched seed hash even when the result is already known to be empty. Failed intersection updates preserve the previous result.
 * `TDigest` and `TDigestMut` deserializers now validate payload length before allocating centroid storage for reference compatibility images.
 * `KllSketch` and `FrequentItemsSketch` now panic if a `String` exceeds `u32::MAX` bytes, preventing a truncated length prefix.
 

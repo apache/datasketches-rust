@@ -18,6 +18,8 @@
 //! Per-entry (Array-of-Structs) traits and state machines shared by Theta and Tuple sketches.
 
 use crate::error::Error;
+use crate::error::ErrorKind;
+use crate::hash::check_seed_hash;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
 use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
 use crate::thetafamily::entry::sketch_state::sort_copy_by_hash;
@@ -69,6 +71,18 @@ impl<E: SketchEntry> SketchEntry for &E {
 
 pub trait KeySketch: Copy {
     fn metadata(self) -> ThetaFamilySketchMetadata;
+
+    fn checked_metadata(
+        self,
+        expected: u16,
+        name: &'static str,
+    ) -> Result<ThetaFamilySketchMetadata, Error> {
+        let metadata = self.metadata();
+        if let ThetaFamilySketchMetadata::NonEmpty { seed_hash, .. } = metadata {
+            check_seed_hash(expected, seed_hash, name, ErrorKind::InvalidArgument)?;
+        }
+        Ok(metadata)
+    }
 
     fn hashes(self) -> impl Iterator<Item = u64>;
 

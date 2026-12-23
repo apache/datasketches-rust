@@ -17,6 +17,7 @@
 
 use datasketches::common::NumStdDev;
 use datasketches::error::ErrorKind;
+use datasketches::tuple::CompactTupleSketch;
 use datasketches::tuple::SummaryCombinePolicy;
 use datasketches::tuple::SummaryPolicy;
 use datasketches::tuple::TupleIntersection;
@@ -144,10 +145,37 @@ fn only_non_empty_inputs_require_the_operator_seed() {
 
     let mut intersection = TupleIntersection::with_seed(SumPolicy, 1).unwrap();
     intersection.update(&empty_other_seed).unwrap();
-
-    let mut intersection = TupleIntersection::with_seed(SumPolicy, 1).unwrap();
     let err = intersection.update(&non_empty_other_seed).unwrap_err();
     assert_eq!(err.kind(), ErrorKind::InvalidArgument);
+    assert!(intersection.to_sketch(true).unwrap().is_empty());
+}
+
+#[test]
+fn duplicate_matches_leave_the_intersection_unchanged() {
+    let exact = tuple_sketch_with_range(0, 32);
+    let mut sampled = default_tuple_sketch_builder()
+        .sampling_probability(0.5)
+        .build()
+        .unwrap();
+    for key in 0..32u64 {
+        sampled.update(key, 1u64);
+    }
+
+    // Unordered images are read without checking uniqueness. Repeat the first retained hash.
+    let mut bytes = sampled.compact(false).serialize();
+    bytes.copy_within(24..32, 40);
+    let duplicate = CompactTupleSketch::<u64>::deserialize(&bytes).unwrap();
+
+    let mut intersection = TupleIntersection::new(SumPolicy);
+    let err = intersection.update(&duplicate).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidArgument);
+    assert!(!intersection.has_result());
+
+    intersection.update(&exact).unwrap();
+    let err = intersection.update(&duplicate).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidArgument);
+    let result = intersection.to_sketch(true).unwrap();
+    assert_eq!(result.serialize(), exact.compact(true).serialize());
 }
 
 #[test]
