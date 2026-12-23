@@ -15,56 +15,56 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use std::ops::AddAssign;
-
 use crate::codec::SketchBytes;
 use crate::codec::SketchSlice;
 use crate::codec::assert::insufficient_data;
 use crate::error::Error;
 
-mod sealed {
-    pub trait Sealed {}
-
-    impl Sealed for f32 {}
-    impl Sealed for f64 {}
-}
-
 /// A fixed-width numeric value supported by the ArrayOfNumbers compact wire format.
 ///
 /// This trait is sealed and currently implemented only for `f32` and `f64`.
-pub trait ArrayOfNumbersValue: sealed::Sealed + Copy + Default + AddAssign + 'static {
-    #[doc(hidden)]
-    /// Writes this value using the compact ArrayOfNumbers little-endian encoding.
-    fn write_le(self, bytes: &mut SketchBytes);
+pub trait ArrayOfNumbersValue: private::ArrayOfNumbersValue {}
 
-    #[doc(hidden)]
-    /// Reads this value from the compact ArrayOfNumbers little-endian encoding.
-    fn read_le(cursor: &mut SketchSlice<'_>) -> Result<Self, Error>;
-}
+mod private {
+    use std::fmt;
 
-impl ArrayOfNumbersValue for f32 {
-    fn write_le(self, bytes: &mut SketchBytes) {
-        bytes.write_f32_le(self);
-    }
+    use crate::codec::SketchBytes;
+    use crate::codec::SketchSlice;
+    use crate::error::Error;
 
-    fn read_le(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        cursor
-            .read_f32_le()
-            .map_err(insufficient_data("entry_values"))
+    pub trait ArrayOfNumbersValue: Copy + Send + Sync + fmt::Debug + PartialEq + 'static {
+        const ZERO: Self;
+
+        fn add_assign_value(&mut self, value: Self);
+        fn write_le(self, bytes: &mut SketchBytes);
+        fn read_le(cursor: &mut SketchSlice<'_>) -> Result<Self, Error>;
     }
 }
 
-impl ArrayOfNumbersValue for f64 {
-    fn write_le(self, bytes: &mut SketchBytes) {
-        bytes.write_f64_le(self);
-    }
+macro_rules! impl_array_of_numbers_value {
+    ($ty:ty, $write_fn:ident, $read_fn:ident) => {
+        impl private::ArrayOfNumbersValue for $ty {
+            const ZERO: Self = 0.0;
 
-    fn read_le(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        cursor
-            .read_f64_le()
-            .map_err(insufficient_data("entry_values"))
-    }
+            fn add_assign_value(&mut self, value: Self) {
+                *self += value;
+            }
+
+            fn write_le(self, bytes: &mut SketchBytes) {
+                bytes.$write_fn(self);
+            }
+
+            fn read_le(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
+                cursor.$read_fn().map_err(insufficient_data("entry_values"))
+            }
+        }
+
+        impl ArrayOfNumbersValue for $ty {}
+    };
 }
+
+impl_array_of_numbers_value!(f32, write_f32_le, read_f32_le);
+impl_array_of_numbers_value!(f64, write_f64_le, read_f64_le);
 
 /// Combines value arrays of type `T` for keys shared by two ArrayOfNumbers sketches during
 /// intersection.
