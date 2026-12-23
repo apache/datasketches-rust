@@ -27,7 +27,6 @@ use std::hash::Hasher;
 use crate::hash::MurmurHash3X64128;
 
 const LOAD_FACTOR: f64 = 0.75;
-const DRIFT_LIMIT: usize = 1024;
 const MAX_SAMPLE_SIZE: usize = 1024;
 
 /// Linear-probing hash map for (item, count) pairs with reverse purge support.
@@ -37,7 +36,7 @@ pub struct ReversePurgeItemHashMap<T> {
     load_threshold: usize,
     keys: Vec<Option<T>>,
     values: Vec<u64>,
-    states: Vec<u16>,
+    states: Vec<u32>,
     num_active: usize,
 }
 
@@ -106,11 +105,24 @@ impl<T: Eq + Hash> ReversePurgeItemHashMap<T> {
         if self.states[probe] == 0 {
             self.keys[probe] = Some(key);
             self.values[probe] = adjust_amount;
-            self.states[probe] = drift as u16;
+            self.states[probe] = drift as u32;
             self.num_active += 1;
         } else {
             self.values[probe] += adjust_amount;
         }
+    }
+
+    /// Inserts a new key and returns `false` if the key already exists.
+    pub fn insert_unique(&mut self, key: T, value: u64) -> bool {
+        let (probe, drift) = self.find_probe_or_empty(&key);
+        if self.states[probe] > 0 {
+            return false;
+        }
+        self.keys[probe] = Some(key);
+        self.values[probe] = value;
+        self.states[probe] = drift as u32;
+        self.num_active += 1;
+        true
     }
 
     /// Adds `adjust_amount` to the value for a borrowed `key`, inserting if absent.
@@ -123,7 +135,7 @@ impl<T: Eq + Hash> ReversePurgeItemHashMap<T> {
         if self.states[probe] == 0 {
             self.keys[probe] = Some(key.to_owned());
             self.values[probe] = adjust_amount;
-            self.states[probe] = drift as u16;
+            self.states[probe] = drift as u32;
             self.num_active += 1;
         } else {
             self.values[probe] += adjust_amount;
@@ -212,11 +224,14 @@ impl<T: Eq + Hash> ReversePurgeItemHashMap<T> {
         while self.states[probe] > 0 {
             probe = (probe + 1) & mask;
             drift += 1;
-            debug_assert!(drift < DRIFT_LIMIT, "drift limit exceeded");
+            debug_assert!(
+                drift <= self.keys.len(),
+                "probe drift exceeded table length"
+            );
         }
         self.keys[probe] = Some(key);
         self.values[probe] = value;
-        self.states[probe] = drift as u16;
+        self.states[probe] = drift as u32;
         self.num_active += 1;
     }
 
@@ -234,7 +249,7 @@ impl<T: Eq + Hash> ReversePurgeItemHashMap<T> {
     pub fn estimated_size(&self) -> usize {
         self.keys.capacity() * size_of::<Option<T>>()
             + self.values.capacity() * size_of::<u64>()
-            + self.states.capacity() * size_of::<u16>()
+            + self.states.capacity() * size_of::<u32>()
     }
 
     /// Returns an iterator over active keys and values.
@@ -264,7 +279,10 @@ impl<T: Eq + Hash> ReversePurgeItemHashMap<T> {
             }
             probe = (probe + 1) & mask;
             drift += 1;
-            debug_assert!(drift < DRIFT_LIMIT, "drift limit exceeded");
+            debug_assert!(
+                drift <= self.keys.len(),
+                "probe drift exceeded table length"
+            );
         }
         (probe, drift)
     }
@@ -279,14 +297,17 @@ impl<T: Eq + Hash> ReversePurgeItemHashMap<T> {
             if self.states[probe] as usize > drift {
                 self.keys[delete_probe] = self.keys[probe].take();
                 self.values[delete_probe] = self.values[probe];
-                self.states[delete_probe] = self.states[probe] - drift as u16;
+                self.states[delete_probe] = self.states[probe] - drift as u32;
                 self.states[probe] = 0;
                 drift = 0;
                 delete_probe = probe;
             }
             probe = (probe + 1) & mask;
             drift += 1;
-            debug_assert!(drift < DRIFT_LIMIT, "drift limit exceeded");
+            debug_assert!(
+                drift <= self.keys.len(),
+                "probe drift exceeded table length"
+            );
         }
     }
 }
@@ -341,4 +362,44 @@ fn hash_item<T: Hash + ?Sized>(item: &T) -> u64 {
     let mut hasher = MurmurHash3X64128::default();
     item.hash(&mut hasher);
     hasher.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(PartialEq, Eq)]
+    struct CollidingKey(u64);
+
+    impl Hash for CollidingKey {
+        fn hash<H: Hasher>(&self, state: &mut H) {
+            state.write_u8(0);
+        }
+    }
+
+    #[test]
+    fn long_probe_chain_survives_resize_and_purge() {
+        let mut map = ReversePurgeItemHashMap::new(2048);
+        for id in 1..=1200 {
+            assert!(map.insert_unique(CollidingKey(id), id));
+        }
+
+        let check_entries = |map: &ReversePurgeItemHashMap<CollidingKey>, decrement: u64| {
+            for id in 1_u64..=1200 {
+                assert_eq!(map.get(&CollidingKey(id)), id.saturating_sub(decrement));
+            }
+            let mut entries = map.active_entries();
+            entries.sort_unstable_by_key(|(key, _)| key.0);
+            assert_eq!(entries.len(), (1200 - decrement) as usize);
+            for (id, (key, value)) in (decrement + 1..=1200).zip(entries) {
+                assert_eq!((key.0, value), (id, id - decrement));
+            }
+        };
+
+        check_entries(&map, 0);
+        map.resize(4096);
+        check_entries(&map, 0);
+        let median = map.purge(1024);
+        check_entries(&map, median);
+    }
 }

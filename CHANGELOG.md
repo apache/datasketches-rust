@@ -34,6 +34,7 @@ All significant changes to this project will be documented in this file.
 ### Bug fixes
 
 * `CpcWrapper::new` now validates CPC compressed preamble coupon counts and flavor flags consistently with `CpcSketch::deserialize`, rejecting corrupt images with contradictory empty/table/window flags or out-of-range coupon counts.
+* `FrequentItemsSketch::deserialize` and `FrequentItemsSketch::deserialize_frame` now size backing map storage for retained items instead of eagerly allocating from an untrusted header `lg_cur_map_size` on post-purge images, and return `InvalidData` for duplicate keys, unaccounted stream weight when `maximum_error() == 0`, or unreachable `lg_cur_map_size` values without a prior purge.
 * `TDigest` and `TDigestMut` deserializers now validate payload length before allocating centroid storage for reference compatibility images.
 * `KllSketch` and `FrequentItemsSketch` now panic if a `String` exceeds `u32::MAX` bytes, preventing a truncated length prefix.
 
