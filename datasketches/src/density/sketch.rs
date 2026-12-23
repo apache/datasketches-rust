@@ -205,7 +205,7 @@ impl<T: DensityValue, K> DensitySketch<T, K> {
     /// let bytes = sketch.serialize();
     /// let decoded = DensitySketch::<f64, _>::deserialize_with(
     ///     &bytes,
-    ///     DensityDeserializer::with_kernel(GaussianKernel),
+    ///     DensityDeserializer::new(GaussianKernel),
     /// )?;
     /// assert_eq!(decoded.total_weight(), 1);
     /// # Ok::<(), datasketches::error::Error>(())
@@ -349,14 +349,14 @@ impl<T: DensityValue, K> DensitySketch<T, K> {
 /// It implements [`Deserializer`] for a complete, externally framed image. Legacy DataSketches C++
 /// images can contain trailing empty top levels, so it does not implement
 /// [`FrameDeserializer`](crate::codec::FrameDeserializer).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct DensityDeserializer<K> {
     kernel: K,
 }
 
 impl<K> DensityDeserializer<K> {
     /// Creates a deserializer that uses `kernel` to restore the sketch.
-    pub fn with_kernel(kernel: K) -> Self {
+    pub fn new(kernel: K) -> Self {
         Self { kernel }
     }
 }

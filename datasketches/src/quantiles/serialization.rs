@@ -96,8 +96,9 @@ impl<T> QuantilesSketch<T> {
     ///
     /// # Deserializers
     ///
-    /// - [`QuantilesDeserializer::allow_noncompact()`] reads a compact or noncompact version `3`
-    ///   doubles image into a `QuantilesSketch<NonNanFloat<f64>>` and rejects trailing bytes.
+    /// - [`DoublesDeserializer::new()`] reads a compact or noncompact version `3` DataSketches Java
+    ///   `QuantilesDoublesSketch` (`f64`) image into a `QuantilesSketch<NonNanFloat<f64>>` and
+    ///   rejects trailing bytes.
     ///
     /// # Errors
     ///
@@ -106,12 +107,11 @@ impl<T> QuantilesSketch<T> {
     /// # Examples
     ///
     /// ```
-    /// use datasketches::quantiles::QuantilesDeserializer;
+    /// use datasketches::quantiles::DoublesDeserializer;
     /// use datasketches::quantiles::QuantilesSketch;
     ///
     /// let bytes = [1, 3, 8, 4, 128, 0, 0, 0]; // Empty noncompact doubles image.
-    /// let sketch =
-    ///     QuantilesSketch::deserialize_with(&bytes, QuantilesDeserializer::allow_noncompact())?;
+    /// let sketch = QuantilesSketch::deserialize_with(&bytes, DoublesDeserializer::new())?;
     /// assert!(sketch.is_empty());
     /// # Ok::<(), datasketches::error::Error>(())
     /// ```
@@ -126,8 +126,9 @@ impl<T> QuantilesSketch<T> {
     ///
     /// # Deserializers
     ///
-    /// - [`QuantilesDeserializer::allow_noncompact()`] reads one compact or noncompact version `3`
-    ///   doubles frame and returns the `QuantilesSketch<NonNanFloat<f64>>` and remaining bytes.
+    /// - [`DoublesDeserializer::new()`] reads one compact or noncompact version `3` DataSketches
+    ///   Java `QuantilesDoublesSketch` (`f64`) frame and returns the decoded
+    ///   `QuantilesSketch<NonNanFloat<f64>>` and remaining bytes.
     ///
     /// # Errors
     ///
@@ -194,7 +195,7 @@ impl<T: Value + Ord> QuantilesSketch<T> {
     ///
     /// Use [`Self::deserialize_frame`] for a concatenated or padded buffer. To read a noncompact
     /// image from DataSketches Java's `QuantilesDoublesSketch.toByteArray(false)`, use
-    /// [`Self::deserialize_with`] with [`QuantilesDeserializer::allow_noncompact()`].
+    /// [`Self::deserialize_with`] with [`DoublesDeserializer::new()`].
     ///
     /// # Errors
     ///
@@ -226,7 +227,7 @@ impl<T: Value + Ord> QuantilesSketch<T> {
         if !header.compact {
             return Err(Error::deserial(
                 "noncompact Classic Quantiles images require QuantilesSketch<NonNanFloat<f64>> \
-                 with QuantilesDeserializer::allow_noncompact()",
+                 with DoublesDeserializer::new()",
             ));
         }
         Self::decode_body(input, header)
@@ -328,26 +329,28 @@ fn read_noncompact_payload<'a>(
     Ok((payload, base_slots))
 }
 
-/// A deserializer for compact and noncompact Classic Quantiles doubles images.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// A deserializer for compact and noncompact version `3` DataSketches Java
+/// `QuantilesDoublesSketch` (`f64`) images.
+#[derive(Debug, Clone)]
 #[non_exhaustive]
-pub struct QuantilesDeserializer;
+pub struct DoublesDeserializer;
 
-impl QuantilesDeserializer {
-    /// Creates a version `3` doubles deserializer for `QuantilesSketch<NonNanFloat<f64>>`
-    /// that accepts both compact and noncompact images.
-    pub fn allow_noncompact() -> Self {
+impl DoublesDeserializer {
+    /// Creates a deserializer that reads both compact and noncompact version `3` DataSketches Java
+    /// `QuantilesDoublesSketch` (`f64`) images into `QuantilesSketch<NonNanFloat<f64>>`.
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
         Self
     }
 }
 
-impl Deserializer<QuantilesSketch<NonNanFloat<f64>>> for QuantilesDeserializer {
+impl Deserializer<QuantilesSketch<NonNanFloat<f64>>> for DoublesDeserializer {
     fn deserialize(self, bytes: &[u8]) -> Result<QuantilesSketch<NonNanFloat<f64>>, Error> {
         BytesReader::decode_complete(bytes, "Classic Quantiles", QuantilesSketch::decode_doubles)
     }
 }
 
-impl FrameDeserializer<QuantilesSketch<NonNanFloat<f64>>> for QuantilesDeserializer {
+impl FrameDeserializer<QuantilesSketch<NonNanFloat<f64>>> for DoublesDeserializer {
     fn deserialize_frame(
         self,
         bytes: &[u8],

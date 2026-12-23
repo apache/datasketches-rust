@@ -6,7 +6,7 @@ All significant changes to this project will be documented in this file.
 
 ### Breaking changes
 
-* Consolidate non-default sketch deserialization entry points (`deserialize_with_seed`, `deserialize_f32`, `deserialize_compat`, and `deserialize_with_kernel`) into `deserialize_with` and `deserialize_frame_with` using stateless `codec::SeededDeserializer`, `tdigest::TDigestDeserializer`, `ddsketch::DdSketchDeserializer`, and `density::DensityDeserializer`.
+* Consolidate non-default sketch deserialization entry points (`deserialize_with_seed`, `deserialize_f32`, `deserialize_compat`, and `deserialize_with_kernel`) into `deserialize_with` and `deserialize_frame_with` using stateless `codec::SeededDeserializer`, `tdigest::TDigestDeserializer`, `ddsketch::DatadogDeserializer`, and `density::DensityDeserializer`, and rename `DdSketch::serialize_compat` to `DdSketch::serialize_datadog_binary`.
 * Replace `codec::SketchBytes` and `codec::SketchSlice` with `codec::BytesWriter` and `codec::BytesReader`. `BytesWriter` renames `write(&[u8])` to `write_slice(&[u8])` (update existing calls so they do not resolve to `std::io::Write::write`) and adds `new`, `len`, `is_empty`, `as_slice`, `as_mut_vec`, `std::io::Write`, `AsRef<[u8]>`, and `Vec<u8>` conversions. `BytesReader` returns `Result<_, Error>` directly from inherent read methods instead of `std::io::Result<_>`, and adds `len`, `is_empty`, `read_slice`, `From<&[u8]>`, `std::io::Read`, and `'a`-lifetime `remaining()`.
 * Replace `kll::KllFloat` and `req::ReqFloat` with `common::NonNanFloat`. Use the same wrapper for non-NaN `f32` and `f64` items in KLL, REQ, Classic Quantiles, and Frequent Items.
 * Replace `FrequentItemValue`, `KllValue`, `ReqValue`, and `TupleSummaryValue` with `codec::Value`. Implement `encode(&self, &mut BytesWriter)` and `decode(&mut BytesReader<'_>) -> Result<Self, Error>` once per value type; built-in implementations cover `i32`, `i64`, `u32`, `u64`, `f32`, `f64`, `NonNanFloat<f32>`, `NonNanFloat<f64>`, and `String` across all five families.
@@ -15,9 +15,9 @@ All significant changes to this project will be documented in this file.
 
 ### New features
 
-* Add Classic Quantiles (`QuantilesSketch`, `quantiles` feature) for ordered items, with exact extrema, merging across precisions, compact interchange with DataSketches Java and C++, and `QuantilesDeserializer::allow_noncompact()` for reading Java's compact and noncompact doubles images.
+* Add Classic Quantiles (`QuantilesSketch`, `quantiles` feature) for ordered items, with exact extrema, merging across precisions, compact interchange with DataSketches Java and C++, and `DoublesDeserializer::new()` for reading Java's compact and noncompact doubles images.
 * Add `with_random_seed` on `KllSketch`, `ReqSketch`, `QuantilesSketch`, and `DensitySketch` to configure each sketch's internal compaction RNG seed for reproducible builds and merges.
-* Add `codec::Deserializer<T>`, `codec::FrameDeserializer<T>`, `codec::SeededDeserializer`, `ddsketch::DdSketchDeserializer`, `density::DensityDeserializer`, and `tdigest::TDigestDeserializer`, and add `deserialize_frame` (plus `deserialize_with` and `deserialize_frame_with` where options apply) across the 15 self-delimiting sketch families to decode consecutive or embedded sketches directly from `&[u8]`.
+* Add `codec::Deserializer<T>`, `codec::FrameDeserializer<T>`, `codec::SeededDeserializer`, `ddsketch::DatadogDeserializer`, `density::DensityDeserializer`, `quantiles::DoublesDeserializer`, and `tdigest::TDigestDeserializer`, and add `deserialize_frame` (plus `deserialize_with` and `deserialize_frame_with` where options apply) across the 15 self-delimiting sketch families to decode consecutive or embedded sketches directly from `&[u8]`.
 
 ### Improvements
 

@@ -46,7 +46,7 @@ pub trait FrameDeserializer<T>: Deserializer<T> {
 /// It implements [`Deserializer`] and [`FrameDeserializer`] for seeded sketch families. Decoding
 /// returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the seed's 16-bit
 /// hash is `0` or differs from a seed hash validated by the image format.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone)]
 pub struct SeededDeserializer {
     seed: u64,
 }
@@ -58,7 +58,8 @@ impl SeededDeserializer {
     }
 
     /// Returns the configured hash seed.
-    pub fn seed(&self) -> u64 {
+    #[allow(dead_code)] // unused when no seeded sketch feature is enabled
+    pub(crate) fn seed(&self) -> u64 {
         self.seed
     }
 }
