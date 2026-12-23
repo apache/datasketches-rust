@@ -20,7 +20,6 @@
 //! This module provides ThetaSketch (mutable) and CompactThetaSketch (immutable)
 //! for cardinality estimation.
 
-use std::collections::HashSet;
 use std::fmt;
 use std::hash::Hash;
 use std::iter::FusedIterator;
@@ -51,10 +50,10 @@ use crate::thetafamily::common::constants::DEFAULT_LG_K;
 use crate::thetafamily::common::constants::FLAGS_IS_EMPTY;
 use crate::thetafamily::common::constants::FLAGS_IS_ORDERED;
 use crate::thetafamily::common::constants::MAX_THETA;
-use crate::thetafamily::common::fold_hash::FoldHashState;
 use crate::thetafamily::entry::EntrySketch;
 use crate::thetafamily::entry::KeySketch;
 use crate::thetafamily::entry::SketchEntry;
+use crate::thetafamily::entry::check_retained_hash;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
 use crate::thetafamily::entry::hash_table::SketchHashTableIter;
 use crate::thetafamily::entry::sketch_state::CompactSketchState;
@@ -480,6 +479,9 @@ impl ThetaSketch {
 ///
 /// This is the serialized-friendly form of a theta sketch: a compact array of retained hash values
 /// plus theta and a 16-bit seed hash. It can be ordered (sorted ascending) or unordered.
+///
+/// Built-in deserializers check that retained hashes are in `(0, theta)` and strictly increasing
+/// for ordered images. They assume hashes in unordered images are unique.
 #[derive(Clone)]
 pub struct CompactThetaSketch {
     compact_state: CompactSketchState<u64>,
@@ -726,27 +728,12 @@ impl CompactThetaSketch {
             .read_slice(required_bytes)
             .map_err(insufficient_data("Theta entries"))?;
         let mut entries = Vec::with_capacity(num_entries);
-        let mut prev_hash: Option<u64> = None;
-        let mut seen = (!ordered && num_entries > 1).then(|| {
-            HashSet::<u64, FoldHashState>::with_capacity_and_hasher(
-                num_entries,
-                FoldHashState::new(),
-            )
-        });
+        let mut lower_bound = 0;
         for chunk in payload.chunks_exact(size_of::<u64>()) {
             let hash = u64::from_le_bytes(chunk.try_into().unwrap());
-            if hash == 0 || hash >= theta {
-                return Err(Error::deserial("corrupted: invalid retained hash value"));
-            }
+            check_retained_hash(hash, lower_bound, theta)?;
             if ordered {
-                if prev_hash.is_some_and(|prev| hash <= prev) {
-                    return Err(Error::deserial(
-                        "corrupted: ordered hashes are not strictly increasing",
-                    ));
-                }
-                prev_hash = Some(hash);
-            } else if seen.as_mut().is_some_and(|seen| !seen.insert(hash)) {
-                return Err(Error::deserial("corrupted: duplicate retained hash"));
+                lower_bound = hash;
             }
             entries.push(hash);
         }
@@ -943,12 +930,6 @@ impl CompactThetaSketch {
             )));
         }
         let flags = cursor.read_u8().map_err(insufficient_data("flags"))?;
-        let ordered = (flags & FLAGS_IS_ORDERED) != 0;
-        if !ordered {
-            return Err(Error::deserial(
-                "corrupted: Theta v4 sketch must be ordered",
-            ));
-        }
         let seed_hash = cursor
             .read_u16_le()
             .map_err(insufficient_data("seed_hash"))?;
@@ -1002,7 +983,8 @@ impl CompactThetaSketch {
         let compact_state = if empty {
             CompactSketchState::empty(expected_seed_hash)
         } else {
-            CompactSketchState::non_empty(entries, theta, seed_hash, ordered)
+            // Version 4 encodes ordered deltas regardless of the ordered flag.
+            CompactSketchState::non_empty(entries, theta, seed_hash, true)
         };
         Ok(Self::from_compact_state(compact_state))
     }
@@ -1152,17 +1134,9 @@ fn unpack_deltas(
     let mut entries = vec![0u64; num_entries];
     let mut previous = 0u64;
     let mut accept = |slot: &mut u64, delta: u64| -> Result<(), Error> {
-        if delta == 0 {
-            return Err(Error::deserial(
-                "corrupted: zero delta in compressed Theta sketch",
-            ));
-        }
-        let value = previous
-            .checked_add(delta)
-            .ok_or_else(|| Error::deserial("Theta entry delta overflows"))?;
-        if value >= theta {
-            return Err(Error::deserial("corrupted: invalid retained hash value"));
-        }
+        // Both operands fit in 63 bits: the previous hash is below theta and entry_bits <= 63.
+        let value = previous + delta;
+        check_retained_hash(value, previous, theta)?;
         previous = value;
         *slot = value;
         Ok(())

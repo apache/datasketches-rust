@@ -254,26 +254,22 @@ fn malformed_input_is_rejected() {
 }
 
 #[test]
-fn compact_hashes_must_be_unique_and_strictly_increasing_when_ordered() {
+fn ordered_hashes_must_be_strictly_increasing() {
     let mut sketch = TupleSketchBuilder::new(DefaultUpdatePolicy::<u64>::default())
         .build()
         .unwrap();
     sketch.update(1, 10);
     sketch.update(2, 20);
 
-    let mut swapped = sketch.compact(true).serialize();
+    let mut bytes = sketch.compact(true).serialize();
     // Each entry after the two-word preamble contains a hash and a u64 summary.
-    swapped[16..].rotate_left(16);
-    let err = CompactTupleSketch::<u64>::deserialize(&swapped).unwrap_err();
+    bytes[16..].rotate_left(16);
+    let err = CompactTupleSketch::<u64>::deserialize(&bytes).unwrap_err();
     assert_eq!(err.kind(), ErrorKind::InvalidData);
 
-    for ordered in [true, false] {
-        let mut bytes = sketch.compact(ordered).serialize();
-        assert_eq!(bytes[5] & 0x10 != 0, ordered);
-        bytes.copy_within(16..24, 32);
-        let err = CompactTupleSketch::<u64>::deserialize(&bytes).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::InvalidData);
-    }
+    bytes.copy_within(16..24, 32);
+    let err = CompactTupleSketch::<u64>::deserialize(&bytes).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
 }
 
 #[test]

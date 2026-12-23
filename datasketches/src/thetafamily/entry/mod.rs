@@ -17,6 +17,7 @@
 
 //! Per-entry (Array-of-Structs) traits and state machines shared by Theta and Tuple sketches.
 
+use crate::error::Error;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
 use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
 use crate::thetafamily::entry::sketch_state::sort_copy_by_hash;
@@ -27,6 +28,15 @@ pub mod intersection;
 pub mod jaccard_similarity;
 pub mod sketch_state;
 pub mod union;
+
+/// The exclusive lower bound is zero for unordered images and the preceding hash for ordered ones.
+#[inline]
+pub fn check_retained_hash(hash: u64, lower_bound: u64, theta: u64) -> Result<(), Error> {
+    if hash <= lower_bound || hash >= theta {
+        return Err(Error::deserial("corrupted: invalid retained hash value"));
+    }
+    Ok(())
+}
 
 /// Minimal entry behavior required by the shared hash table, compaction, and set operations.
 pub trait SketchEntry: Sized {
