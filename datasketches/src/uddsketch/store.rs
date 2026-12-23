@@ -38,37 +38,27 @@ pub struct BucketStore {
     entries: Vec<Bucket>,
     total_weight: u64,
     slots: Vec<u32>,
+    previous_len: u32,
     sorted: bool,
     sorted_cache: OnceLock<Box<[Bucket]>>,
 }
 
 impl Default for BucketStore {
     fn default() -> Self {
-        Self {
-            entries: Vec::new(),
-            total_weight: 0,
-            slots: Vec::new(),
-            sorted: true,
-            sorted_cache: OnceLock::new(),
-        }
+        Self::from_sorted_unchecked(Vec::new(), 0)
     }
 }
 
 impl Clone for BucketStore {
     fn clone(&self) -> Self {
         if let Some(cached) = self.sorted_cache.get() {
-            Self {
-                entries: cached.to_vec(),
-                total_weight: self.total_weight,
-                slots: Vec::new(),
-                sorted: true,
-                sorted_cache: OnceLock::new(),
-            }
+            Self::from_sorted_unchecked(cached.to_vec(), self.total_weight)
         } else {
             Self {
                 entries: self.entries.clone(),
                 total_weight: self.total_weight,
                 slots: self.slots.clone(),
+                previous_len: self.previous_len,
                 sorted: self.sorted,
                 sorted_cache: OnceLock::new(),
             }
@@ -82,6 +72,7 @@ impl BucketStore {
             entries,
             total_weight,
             slots: Vec::new(),
+            previous_len: 0,
             sorted: true,
             sorted_cache: OnceLock::new(),
         }
@@ -113,6 +104,7 @@ impl BucketStore {
     }
 
     pub fn reset(&mut self) {
+        self.previous_len = self.entries.len() as u32;
         self.entries.clear();
         self.total_weight = 0;
         // Retain allocated capacity without zeroing unused slots for subsequent small streams.
@@ -186,7 +178,7 @@ impl BucketStore {
         } else {
             self.sorted_cache.get_or_init(|| {
                 let mut sorted = self.entries.clone().into_boxed_slice();
-                sorted.sort_unstable_by_key(|b| b.key);
+                sort_buckets(&mut sorted);
                 sorted
             })
         }
@@ -230,14 +222,28 @@ impl BucketStore {
 
     /// Merges `other`'s buckets (collapsed on the fly by `other_shift` levels) into `self` (first
     /// collapsed by `self_shift` levels). Caller validates combined weight overflow beforehand.
-    pub fn merge_collapsed(&mut self, self_shift: u8, other: &Self, other_shift: u8) {
+    pub fn merge_collapsed<const ALLOW_INDEX: bool>(
+        &mut self,
+        self_shift: u8,
+        other: &Self,
+        other_shift: u8,
+    ) {
         if self_shift > 0 {
             self.collapse(self_shift);
         }
-        self.ensure_sorted();
         if other.is_empty() {
             return;
         }
+        // Building the index pays off for smaller partials. Once built, keep
+        // using it for similar-sized inputs to avoid sorting between merges.
+        let ratio = if self.slots.is_empty() { 2 } else { 1 };
+        if ALLOW_INDEX && self.len() >= ratio * other.len() {
+            for bucket in &other.entries {
+                self.insert(collapse_key(bucket.key, other_shift), bucket.count);
+            }
+            return;
+        }
+        self.ensure_sorted();
         if self.is_empty() && other_shift == 0 {
             self.clone_from_store(other);
             return;
@@ -311,22 +317,21 @@ impl BucketStore {
             self.slots.clear();
             self.sorted = true;
         } else if !self.sorted {
-            if self.entries.len() > 1 {
-                self.entries.sort_unstable_by_key(|b| b.key);
-            }
+            sort_buckets(&mut self.entries);
             self.slots.clear();
             self.sorted = true;
         }
     }
 
     fn rebuild_slots(&mut self) {
-        // Reuse spare capacity to skip up to three rounds of rehashing after reset.
-        // Clearing the full allocation would penalize small groups after a large one.
+        // Leave headroom for groups similar to the previous one without clearing
+        // the largest group's table for every small group after a reset.
         let minimum = (self.entries.len() * 2).max(MIN_SLOTS_CAP);
+        let reuse_limit = (self.previous_len as usize * 4).max(minimum * 8);
         let needed = self
             .slots
             .capacity()
-            .clamp(minimum, minimum * 8)
+            .clamp(minimum, reuse_limit)
             .next_power_of_two();
         self.slots.clear();
         self.slots.resize(needed, EMPTY_SLOT);
@@ -354,6 +359,55 @@ impl BucketStore {
             }
             probe = (probe + 1) & mask;
         }
+    }
+}
+
+// Two base-512 digits cover 262,144 consecutive keys, including ranges crossing zero.
+const RADIX: usize = 512;
+
+fn sort_buckets(entries: &mut [Bucket]) {
+    // Small inputs cost less to compare than to initialize both histograms.
+    if entries.len() >= 128 {
+        if entries.is_sorted_by(|a, b| a.key > b.key) {
+            entries.reverse();
+            return;
+        }
+        let (min, max) = entries.iter().fold((i64::MAX, i64::MIN), |(lo, hi), b| {
+            (lo.min(b.key), hi.max(b.key))
+        });
+        if max.abs_diff(min) < (RADIX * RADIX) as u64 {
+            radix_sort(entries, min);
+            return;
+        }
+    }
+    entries.sort_unstable_by_key(|b| b.key);
+}
+
+fn radix_sort(entries: &mut [Bucket], min: i64) {
+    let offset = |bucket: &Bucket| (bucket.key - min) as usize;
+    let mut low = [0usize; RADIX];
+    let mut high = [0usize; RADIX];
+    for bucket in entries.iter() {
+        let key = offset(bucket);
+        low[key % RADIX] += 1;
+        high[key / RADIX] += 1;
+    }
+    for i in 1..RADIX {
+        low[i] += low[i - 1];
+        high[i] += high[i - 1];
+    }
+
+    let mut scratch = vec![Bucket { key: 0, count: 0 }; entries.len()];
+    for bucket in entries.iter() {
+        let end = &mut low[offset(bucket) % RADIX];
+        *end -= 1;
+        scratch[*end] = *bucket;
+    }
+    // Walk backwards so filling from the end preserves low-digit order within each bin.
+    for &bucket in scratch.iter().rev() {
+        let end = &mut high[offset(&bucket) / RADIX];
+        *end -= 1;
+        entries[*end] = bucket;
     }
 }
 
