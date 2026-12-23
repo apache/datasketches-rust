@@ -50,6 +50,41 @@ pub struct Compactor<T> {
     coin: bool,
 }
 
+impl<T> Compactor<T> {
+    /// Returns the number of items currently in this compactor.
+    pub fn num_items(&self) -> usize {
+        self.items.len()
+    }
+
+    /// Returns whether the items are currently sorted.
+    pub fn is_sorted(&self) -> bool {
+        self.is_sorted
+    }
+
+    /// Returns an iterator over the items in this compactor.
+    pub fn iter(&self) -> impl Iterator<Item = &T> {
+        self.items.iter()
+    }
+
+    /// Serialize this compactor (preamble + items) into the byte buffer.
+    pub fn serialize_into(&self, bytes: &mut BytesWriter)
+    where
+        T: Value,
+    {
+        let num_items =
+            u32::try_from(self.num_items()).expect("REQ compactor item count exceeds u32::MAX");
+        bytes.write_u64_le(self.state);
+        bytes.write_f32_le(self.section_size_raw);
+        bytes.write_u8(self.lg_weight);
+        bytes.write_u8(self.num_sections);
+        bytes.write_u16_le(0); // padding
+        bytes.write_u32_le(num_items);
+        for item in self.iter() {
+            item.encode(bytes);
+        }
+    }
+}
+
 impl<T> Compactor<T>
 where
     T: Clone + Ord,
@@ -78,19 +113,9 @@ where
         }
     }
 
-    /// Returns the number of items currently in this compactor.
-    pub fn num_items(&self) -> usize {
-        self.items.len()
-    }
-
     /// Returns the nominal capacity of this compactor.
     pub fn nominal_capacity(&self) -> usize {
         2 * self.section_size * usize::from(self.num_sections)
-    }
-
-    /// Returns whether the items are currently sorted.
-    pub fn is_sorted(&self) -> bool {
-        self.is_sorted
     }
 
     /// Appends an item to this compactor.
@@ -227,11 +252,6 @@ where
         self.ensure_enough_sections();
     }
 
-    /// Returns an iterator over the items in this compactor.
-    pub fn iter(&self) -> impl Iterator<Item = &T> {
-        self.items.iter()
-    }
-
     /// Returns a slice of items for zero-allocation iteration.
     pub fn items_slice(&self) -> &[T] {
         &self.items
@@ -287,24 +307,6 @@ where
                 let low = non_compact.min(self.items.len());
                 (low, self.items.len())
             }
-        }
-    }
-
-    /// Serialize this compactor (preamble + items) into the byte buffer.
-    pub fn serialize_into(&self, bytes: &mut BytesWriter)
-    where
-        T: Value,
-    {
-        let num_items =
-            u32::try_from(self.num_items()).expect("REQ compactor item count exceeds u32::MAX");
-        bytes.write_u64_le(self.state);
-        bytes.write_f32_le(self.section_size_raw);
-        bytes.write_u8(self.lg_weight);
-        bytes.write_u8(self.num_sections);
-        bytes.write_u16_le(0); // padding
-        bytes.write_u32_le(num_items);
-        for item in self.iter() {
-            item.encode(bytes);
         }
     }
 
