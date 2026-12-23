@@ -434,10 +434,8 @@ mod tests {
 
         // Test odd slot (high nibble)
         data.put_raw(1, 7);
+        assert_eq!(data.get_raw(0), 5);
         assert_eq!(data.get_raw(1), 7);
-
-        // Both values should be stored in the same byte
-        assert_eq!(data.bytes[0], 0x75); // 0111_0101 = 7 << 4 | 5
 
         data.put_raw(2, 15);
         data.put_raw(3, 3);
