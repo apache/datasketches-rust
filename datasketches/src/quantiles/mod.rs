@@ -42,9 +42,10 @@
 //!
 //! [`QuantilesSketch::deserialize`] and [`QuantilesSketch::deserialize_frame`] read compact images
 //! for all supported item types, including `NonNanFloat<f64>`.
-//! [`QuantilesDeserializer::doubles()`] creates a [`QuantilesDeserializer`] for both compact and
-//! noncompact DataSketches Java `QuantilesDoublesSketch` (`f64`) images. Pass it to
-//! [`QuantilesSketch::deserialize_with`] or [`QuantilesSketch::deserialize_frame_with`].
+//! [`QuantilesDeserializer::doubles()`] creates a [`QuantilesDeserializer`] specialized for
+//! `f64` (`NonNanFloat<f64>`) images. Pass it to [`QuantilesSketch::deserialize_with`] or
+//! [`QuantilesSketch::deserialize_frame_with`] to read both compact and noncompact layouts,
+//! including the noncompact format of DataSketches Java's `QuantilesDoublesSketch`.
 //!
 //! # Examples
 //!
