@@ -130,13 +130,13 @@ pub fn register(runner: &mut Runner) {
     // Reuse each union for repeated serialization, including fixture construction in timing.
     // Cover exact results and estimation results with different retained sizes.
     for (rows, lg_k, u64_rounds, labels_rounds) in [
-        (0, 12, 10_000_000, 10_000_000),
-        (4, 12, 2_000_000, 500_000),
-        (100, 12, 300_000, 20_000),
-        (1_000, 12, 30_000, 2_000),
-        (80_000, 8, 100_000, 6_000),
-        (80_000, 12, 5_000, 500),
-        (80_000, 16, 250, 20),
+        (0, 12, 20_000_000, 20_000_000),
+        (4, 12, 4_000_000, 600_000),
+        (100, 12, 400_000, 30_000),
+        (1_000, 12, 35_000, 3_000),
+        (80_000, 8, 150_000, 6_000),
+        (80_000, 12, 10_000, 500),
+        (80_000, 16, 500, 100),
     ] {
         register_order::<false>(runner, rows, lg_k, u64_rounds, labels_rounds);
         register_order::<true>(runner, rows, lg_k, u64_rounds, labels_rounds);

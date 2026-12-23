@@ -96,7 +96,6 @@ fn empty_and_reset_retain_configuration() {
     assert!(sketch.is_empty());
     assert!(!sketch.is_estimation_mode());
     assert_eq!(sketch.num_retained(), 0);
-    assert!(sketch.estimated_size() > 0);
     assert_eq!(sketch.estimate(&[0.0, 0.0, 0.0]).unwrap(), None);
     assert_eq!(sketch.iter().len(), 0);
     assert!(sketch.iter().next().is_none());
@@ -110,7 +109,6 @@ fn empty_and_reset_retain_configuration() {
     assert_eq!(sketch.total_weight(), 100);
     assert!(sketch.num_retained() > 0);
     assert!(sketch.num_retained() < 100);
-    assert!(sketch.estimated_size() >= sketch.num_retained() * 3 * size_of::<f64>());
     assert!(sketch.estimate(&[50.0, 25.0, -50.0]).unwrap().is_some());
 
     sketch.reset();

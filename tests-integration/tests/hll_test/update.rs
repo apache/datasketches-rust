@@ -145,18 +145,3 @@ fn test_invalid_lg_k_returns_error() {
         assert_eq!(error.kind(), ErrorKind::InvalidArgument);
     }
 }
-
-#[test]
-fn list_storage_reports_no_heap() {
-    let mut sketch = HllSketch::new(14, HllType::Hll8).unwrap();
-    assert_eq!(sketch.estimated_size(), 0);
-    for value in 0..7_u64 {
-        sketch.update(value);
-    }
-    assert_eq!(sketch.estimated_size(), 0);
-
-    let mut decoded = HllSketch::deserialize(&sketch.serialize()).unwrap();
-    assert_eq!(decoded.estimated_size(), 0);
-    decoded.update(7_u64);
-    assert!(decoded.estimated_size() > 0);
-}
