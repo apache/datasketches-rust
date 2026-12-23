@@ -53,6 +53,7 @@ use crate::thetafamily::entry::SketchEntry;
 use crate::thetafamily::entry::check_retained_hash;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
 use crate::thetafamily::entry::hash_table::SketchHashTableIter;
+use crate::thetafamily::entry::read_count_and_theta;
 use crate::thetafamily::entry::sketch_state::CompactSketchState;
 use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
 use crate::tuple::hash_table::TupleEntry;
@@ -791,31 +792,16 @@ impl<S> CompactTupleSketch<S> {
             )?;
         }
 
-        let mut theta = MAX_THETA;
-        let num_entries = if pre_longs == 1 {
-            1
+        let (num_entries, theta) = if pre_longs == 1 {
+            (1, MAX_THETA)
         } else {
-            let n = cursor
-                .read_u32_le()
-                .map_err(insufficient_data("num_entries"))? as usize;
-            if empty && n != 0 {
+            let (count, theta) = read_count_and_theta(cursor, pre_longs)?;
+            if empty && count != 0 {
                 return Err(Error::deserial(
                     "empty Tuple sketch has nonzero num_entries",
                 ));
             }
-            cursor
-                .read_u32_le()
-                .map_err(insufficient_data("<unused_u32>"))?;
-            if pre_longs > 2 {
-                let value = cursor.read_u64_le().map_err(insufficient_data("theta"))?;
-                if !(1..=MAX_THETA).contains(&value) {
-                    return Err(Error::deserial(format!(
-                        "corrupted: theta must be in [1, {MAX_THETA}], got {value}"
-                    )));
-                }
-                theta = value;
-            }
-            n
+            (count, theta)
         };
 
         if empty {
@@ -824,6 +810,24 @@ impl<S> CompactTupleSketch<S> {
             )));
         }
 
+        // Specialize once per image so unordered entries need no running lower bound.
+        if ordered {
+            Self::read_entries::<true>(cursor, num_entries, theta, seed_hash)
+        } else {
+            Self::read_entries::<false>(cursor, num_entries, theta, seed_hash)
+        }
+        .map(Self::from_compact_state)
+    }
+
+    fn read_entries<const ORDERED: bool>(
+        cursor: &mut BytesReader<'_>,
+        num_entries: usize,
+        theta: u64,
+        seed_hash: u16,
+    ) -> Result<CompactSketchState<TupleEntry<S>>, Error>
+    where
+        S: Value,
+    {
         // Every entry includes a hash, even if the summary encodes to zero bytes.
         if num_entries > cursor.len() / size_of::<u64>() {
             return Err(Error::deserial("insufficient data for Tuple entry hashes"));
@@ -836,19 +840,19 @@ impl<S> CompactTupleSketch<S> {
                 .read_u64_le()
                 .map_err(insufficient_data("entry_hash"))?;
             check_retained_hash(hash, lower_bound, theta)?;
-            if ordered {
+            if ORDERED {
                 lower_bound = hash;
             }
             let summary = S::decode(cursor)?;
             retained_entries.push(TupleEntry::new(hash, summary));
         }
 
-        Ok(Self::from_compact_state(CompactSketchState::non_empty(
+        Ok(CompactSketchState::non_empty(
             retained_entries,
             theta,
             seed_hash,
-            ordered,
-        )))
+            ORDERED,
+        ))
     }
 }
 

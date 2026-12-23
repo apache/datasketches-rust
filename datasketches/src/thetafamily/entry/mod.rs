@@ -17,9 +17,12 @@
 
 //! Per-entry (Array-of-Structs) traits and state machines shared by Theta and Tuple sketches.
 
+use crate::codec::BytesReader;
+use crate::codec::assert::insufficient_data;
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::hash::check_seed_hash;
+use crate::thetafamily::common::constants::MAX_THETA;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
 use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
 use crate::thetafamily::entry::sketch_state::sort_copy_by_hash;
@@ -30,6 +33,35 @@ pub mod intersection;
 pub mod jaccard_similarity;
 pub mod sketch_state;
 pub mod union;
+
+pub fn read_theta(cursor: &mut BytesReader<'_>) -> Result<u64, Error> {
+    let theta = cursor.read_u64_le().map_err(insufficient_data("theta"))?;
+    if !(1..=MAX_THETA).contains(&theta) {
+        return Err(Error::deserial(format!(
+            "corrupted: theta must be in [1, {MAX_THETA}], got {theta}"
+        )));
+    }
+    Ok(theta)
+}
+
+/// Reads the remaining words of a two- or three-word uncompressed preamble.
+pub fn read_count_and_theta(
+    cursor: &mut BytesReader<'_>,
+    pre_longs: u8,
+) -> Result<(usize, u64), Error> {
+    let count = cursor
+        .read_u32_le()
+        .map_err(insufficient_data("num_entries"))? as usize;
+    cursor
+        .read_u32_le()
+        .map_err(insufficient_data("<unused_u32>"))?;
+    let theta = if pre_longs == 3 {
+        read_theta(cursor)?
+    } else {
+        MAX_THETA
+    };
+    Ok((count, theta))
+}
 
 /// The exclusive lower bound is zero for unordered images and the preceding hash for ordered ones.
 #[inline]
