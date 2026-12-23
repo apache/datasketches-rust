@@ -34,6 +34,7 @@ pub(crate) mod inv_pow2;
     feature = "density",
     feature = "kll",
     feature = "quantiles",
-    feature = "req"
+    feature = "req",
+    feature = "xor"
 ))]
 pub(crate) mod random;
