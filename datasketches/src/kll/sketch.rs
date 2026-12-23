@@ -18,6 +18,9 @@
 use std::cmp::Ordering;
 use std::fmt;
 
+use super::sorted_view::pmf_from_cdf;
+use super::sorted_view::validate_rank;
+use super::sorted_view::validate_split_points;
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
 use crate::codec::Value;
@@ -368,11 +371,7 @@ impl<T: Clone + Ord> KllSketch<T> {
     /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`, even if the sketch is
     /// empty.
     pub fn quantile(&self, rank: f64, criteria: SearchCriteria) -> Result<Option<T>, Error> {
-        if !(0.0..=1.0).contains(&rank) {
-            return Err(Error::invalid_argument(format!(
-                "rank must be in [0.0, 1.0], got {rank}"
-            )));
-        }
+        validate_rank(rank)?;
         if self.is_empty() {
             return Ok(None);
         }
@@ -382,7 +381,7 @@ impl<T: Clone + Ord> KllSketch<T> {
         if rank == 1.0 {
             return Ok(Some(self.max_item.as_ref().unwrap().clone()));
         }
-        self.sorted_view().quantile(rank, criteria)
+        Ok(self.sorted_view().quantile_at_valid_rank(rank, criteria))
     }
 
     /// Returns approximate quantiles for the given normalized ranks.
@@ -402,7 +401,16 @@ impl<T: Clone + Ord> KllSketch<T> {
         ranks: &[f64],
         criteria: SearchCriteria,
     ) -> Result<Option<Vec<T>>, Error> {
-        self.sorted_view().quantiles(ranks, criteria)
+        ranks.iter().copied().try_for_each(validate_rank)?;
+        if self.is_empty() {
+            return Ok(None);
+        }
+        if ranks.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        Ok(Some(
+            self.sorted_view().quantiles_at_valid_ranks(ranks, criteria),
+        ))
     }
 
     /// Returns the approximate CDF for the given split points.
@@ -419,7 +427,17 @@ impl<T: Clone + Ord> KllSketch<T> {
         split_points: &[T],
         criteria: SearchCriteria,
     ) -> Result<Option<Vec<f64>>, Error> {
-        self.sorted_view().cdf(split_points, criteria)
+        validate_split_points(split_points)?;
+        if self.is_empty() {
+            return Ok(None);
+        }
+        if split_points.is_empty() {
+            return Ok(Some(vec![1.0]));
+        }
+        Ok(Some(
+            self.sorted_view()
+                .cdf_at_valid_split_points(split_points, criteria),
+        ))
     }
 
     /// Returns the approximate PMF for the given split points.
@@ -436,7 +454,7 @@ impl<T: Clone + Ord> KllSketch<T> {
         split_points: &[T],
         criteria: SearchCriteria,
     ) -> Result<Option<Vec<f64>>, Error> {
-        self.sorted_view().pmf(split_points, criteria)
+        Ok(self.cdf(split_points, criteria)?.map(pmf_from_cdf))
     }
 
     /// Returns an owned, sorted snapshot of the current sketch state.
