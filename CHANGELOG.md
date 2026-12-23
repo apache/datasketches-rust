@@ -33,6 +33,7 @@ All significant changes to this project will be documented in this file.
 
 ### Bug fixes
 
+* `CpcSketch` deserialization and surprise-table growth now support full direct-mapped tables at small `lg_k` (such as `lg_k = 4` with 385 or more surprise pairs) without panicking, and sliding-flavor deserialization rejects out-of-range window offsets even when the surprise table is empty.
 * `CpcWrapper::new` now validates CPC compressed preamble coupon counts and flavor flags consistently with `CpcSketch::deserialize`, rejecting corrupt images with contradictory empty/table/window flags or out-of-range coupon counts.
 * `TDigest` and `TDigestMut` deserializers now validate payload length before allocating centroid storage for reference compatibility images.
 * `KllSketch` and `FrequentItemsSketch` now panic if a `String` exceeds `u32::MAX` bytes, preventing a truncated length prefix.

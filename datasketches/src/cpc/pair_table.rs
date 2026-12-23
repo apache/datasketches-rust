@@ -42,8 +42,8 @@ impl PairTable {
             "lg_size must be in [2, 26], got {lg_size}"
         );
         assert!(
-            ((lg_size + 1)..=32).contains(&num_valid_bits),
-            "num_valid_bits must be in [lg_size + 1, 32], got {num_valid_bits} where lg_size = {lg_size}"
+            (lg_size..=32).contains(&num_valid_bits),
+            "num_valid_bits must be in [lg_size, 32], got {num_valid_bits} where lg_size = {lg_size}"
         );
         Self {
             lg_size,
@@ -58,17 +58,26 @@ impl PairTable {
         if slots.len() < num_items as usize {
             return Err(Error::deserial("CPC pair table contains too few slots"));
         }
+        let num_valid_bits = 6 + lg_size;
+        if u64::from(num_items) > (1u64 << num_valid_bits) {
+            return Err(Error::deserial("CPC pair table is too large"));
+        }
+        let max_lg_slots = num_valid_bits.min(26);
         let mut lg_num_slots = 2;
         while u64::from(UPSIZE_DENOMINATOR) * u64::from(num_items)
             > u64::from(UPSIZE_NUMERATOR) * (1u64 << lg_num_slots)
         {
-            if lg_num_slots == 26 {
+            if lg_num_slots == max_lg_slots {
+                // With one slot per possible pair, even a full table has no collisions.
+                if max_lg_slots == num_valid_bits {
+                    break;
+                }
                 return Err(Error::deserial("CPC pair table is too large"));
             }
             lg_num_slots += 1;
         }
 
-        let mut table = Self::new(lg_num_slots, 6 + lg_size);
+        let mut table = Self::new(lg_num_slots, num_valid_bits);
 
         // Note: there is a possible "snowplow effect" here because the caller is passing in a
         // sorted pairs array. However, we are starting out with the correct final table size, so
@@ -139,7 +148,9 @@ impl PairTable {
         );
         self.slots[index] = item;
         self.num_items += 1;
-        while (UPSIZE_DENOMINATOR * self.num_items) > (UPSIZE_NUMERATOR * (1 << self.lg_size)) {
+        while self.lg_size < self.num_valid_bits
+            && (UPSIZE_DENOMINATOR * self.num_items) > (UPSIZE_NUMERATOR * (1 << self.lg_size))
+        {
             self.rebuild(self.lg_size + 1);
         }
         true
@@ -237,8 +248,8 @@ impl PairTable {
             "lg_size must be in [2, 26], got {lg_size}"
         );
         assert!(
-            ((lg_size + 1)..=32).contains(&self.num_valid_bits),
-            "num_valid_bits must be in [lg_size + 1, 32], got {} where lg_size = {lg_size}",
+            (lg_size..=32).contains(&self.num_valid_bits),
+            "num_valid_bits must be in [lg_size, 32], got {} where lg_size = {lg_size}",
             self.num_valid_bits
         );
 
@@ -261,5 +272,44 @@ impl PairTable {
     /// Returns an estimate of memory usage in bytes.
     pub fn estimated_size(&self) -> usize {
         self.slots.capacity() * size_of::<u32>()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PairTable;
+    use crate::error::ErrorKind;
+
+    #[test]
+    fn direct_mapped_from_slots_and_shrink() {
+        for count in [385, 769, 1024] {
+            let items: Vec<_> = (0..count).collect();
+            let mut table = PairTable::from_slots(4, count, items.clone()).unwrap();
+            assert_eq!(table.lg_size, 10);
+            let mut extracted = table.unwrapping_get_items();
+            extracted.sort_unstable();
+            assert_eq!(extracted, items);
+
+            for item in 255..count {
+                assert!(table.maybe_delete(item));
+            }
+            assert_eq!(table.lg_size, 9);
+            assert_eq!(table.unwrapping_get_items(), items[..255]);
+        }
+
+        let err = PairTable::from_slots(4, 1025, (0..1025).collect()).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn insert_stops_growing_at_direct_mapping() {
+        let mut table = PairTable::new(2, 10);
+        for item in 0..896 {
+            assert!(table.maybe_insert(item));
+        }
+        assert_eq!(table.lg_size, 10);
+        let mut items = table.unwrapping_get_items();
+        items.sort_unstable();
+        assert_eq!(items, (0..896).collect::<Vec<_>>());
     }
 }

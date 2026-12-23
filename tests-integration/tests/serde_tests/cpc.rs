@@ -340,6 +340,76 @@ fn test_rust_compatibility() {
 }
 
 #[test]
+fn sliding_direct_mapped_tables_and_offset_limit() {
+    const TABLE: u8 = 1 << 3;
+    const HIP: u8 = 1 << 2;
+
+    // At lg_k = 4, 70, 390, 774 and 950 coupons all use window phase 6.
+    let mut donor = CpcSketch::new(4).unwrap();
+    let bytes = (0..10_000)
+        .find_map(|value| {
+            donor.update(value);
+            let bytes = donor.serialize();
+            (bytes[8..12] == 70u32.to_le_bytes()).then_some(bytes)
+        })
+        .unwrap();
+    let start = usize::from(bytes[0]) * 4;
+    let length = if bytes[5] & TABLE != 0 { 36 } else { 12 };
+    let window_words = &bytes[length..length + 4];
+    let words = u32::from_le_bytes(window_words.try_into().unwrap()) as usize;
+    let window = &bytes[start..start + words * 4];
+
+    for (coupons, entries) in [(390u32, 385u32), (774, 769), (950, 0), (950, 385)] {
+        // Build a compressed image without HIP, with the window preceding the pairs.
+        let mut image = bytes[..8].to_vec();
+        image[0] = if entries == 0 { 4 } else { 6 };
+        image[5] &= !(HIP | TABLE);
+        image.extend_from_slice(&coupons.to_le_bytes());
+        let mut pairs = Vec::new();
+        if entries > 0 {
+            image[5] |= TABLE;
+            image.extend_from_slice(&entries.to_le_bytes());
+            // Fill 56 consecutive columns per row. Each pair has a zero column delta
+            // and a unary row delta, with one extra zero at every row transition.
+            let bits = 2 * entries + (entries - 1) / 56 + 10;
+            let table_words = bits.div_ceil(32);
+            image.extend_from_slice(&table_words.to_le_bytes());
+            pairs.resize(table_words as usize * 4, 0u8);
+            for i in 0..entries {
+                let bit = (2 * i + i / 56 + 1) as usize;
+                pairs[bit / 8] |= 1 << (bit % 8);
+            }
+        }
+        image.extend_from_slice(window_words);
+        image.extend_from_slice(window);
+        image.extend_from_slice(&pairs);
+
+        if coupons == 950 {
+            assert_eq!(
+                CpcSketch::deserialize(&image).unwrap_err().kind(),
+                ErrorKind::InvalidData
+            );
+        } else {
+            let sketch = CpcSketch::deserialize(&image).unwrap();
+            let decoded = CpcSketch::deserialize(&sketch.serialize()).unwrap();
+            assert_eq!(decoded.serialize(), image);
+        }
+    }
+}
+
+#[test]
+fn high_cardinality_round_trip_at_minimum_lg_k() {
+    let mut sketch = CpcSketch::new(4).unwrap();
+    for value in 0..10_000 {
+        sketch.update(value);
+    }
+    let bytes = sketch.serialize();
+    let decoded = CpcSketch::deserialize(&bytes).unwrap();
+    assert_eq!(decoded.estimate(), sketch.estimate());
+    assert_eq!(decoded.serialize(), bytes);
+}
+
+#[test]
 fn rejects_coupon_counts_inconsistent_with_compressed_preamble() {
     const TABLE: u8 = 1 << 3;
     const WINDOW: u8 = 1 << 4;
