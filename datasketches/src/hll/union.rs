@@ -263,6 +263,8 @@ impl HllUnion {
     /// The image retains the effective `lg_k` and estimate, but not the union's configured maximum
     /// `lg_k`. It can be read with [`HllSketch::deserialize`].
     ///
+    /// The serialized data can be read by other DataSketches implementations.
+    ///
     /// # Examples
     ///
     /// ```

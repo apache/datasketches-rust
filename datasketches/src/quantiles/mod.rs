@@ -40,10 +40,13 @@
 //! At rank `1.0`, this sketch returns `4` and DataSketches C++ returns `3`.
 //! The exclusive rank of `4` is `0.75` here and `1.0` in DataSketches C++.
 //!
-//! [`QuantilesSketch::deserialize`] and [`QuantilesSketch::deserialize_frame`] read compact images.
-//! To read noncompact images from DataSketches Java's `QuantilesDoublesSketch.toByteArray(false)`,
-//! use [`QuantilesSketch::deserialize_with`] or [`QuantilesSketch::deserialize_frame_with`] with
-//! [`DoublesDeserializer::new()`].
+//! [`QuantilesSketch::deserialize`] and [`QuantilesSketch::deserialize_frame`] read compact images
+//! for all supported item types, including `NonNanFloat<f64>`.
+//! [`DoublesDeserializer`] is named after DataSketches Java's `QuantilesDoublesSketch`, which
+//! stores `f64` values.
+//! If images may use the noncompact layout from `QuantilesDoublesSketch.toByteArray(false)`, use
+//! [`QuantilesSketch::deserialize_with`] or [`QuantilesSketch::deserialize_frame_with`] with
+//! [`DoublesDeserializer::new()`] to read both compact and noncompact `f64` images.
 //!
 //! # Examples
 //!

@@ -410,6 +410,8 @@ impl TDigestMut {
 
     /// Serializes this t-digest into bytes in double precision.
     ///
+    /// Compresses any buffered samples in place before encoding.
+    ///
     /// The serialized data can be read by other DataSketches implementations.
     ///
     /// # Examples

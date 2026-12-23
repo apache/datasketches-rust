@@ -35,8 +35,8 @@ use crate::error::Error;
 
 /// A deserializer for [`DdSketch`] images in Datadog's compact binary format.
 ///
-/// It implements [`Deserializer`] for a complete, externally framed image. The reference format has
-/// no end-of-sketch delimiter, so it does not implement
+/// It implements [`Deserializer`] for a complete, externally framed image. Datadog's compact binary
+/// format has no end-of-sketch delimiter, so this type does not implement
 /// [`FrameDeserializer`](crate::codec::FrameDeserializer).
 #[derive(Debug, Clone)]
 pub struct DatadogDeserializer {
@@ -79,10 +79,10 @@ impl DatadogDeserializer {
     /// slack before flooring to accept `sketches-go` `1 / math.Log2(gamma)` rounding near domain
     /// limits.
     ///
-    /// Because reference images do not record [`StoreKind`] and encode sparse bins as compact index
-    /// deltas, a small compatibility payload can span up to `67_108_864` bins (`512 MiB` of
-    /// counters) when decoded into [`StoreKind::UnboundedDense`]; decode untrusted inputs into a
-    /// bounded collapsing store (`StoreKind::default()`) or [`StoreKind::Sparse`].
+    /// Datadog's compact binary format omits [`StoreKind`] and encodes sparse bins as compact index
+    /// deltas. A small image can therefore span up to `67_108_864` bins (`512 MiB` of counters)
+    /// when decoded into [`StoreKind::UnboundedDense`]. Decode untrusted inputs into a bounded
+    /// collapsing store (`StoreKind::default()`) or [`StoreKind::Sparse`].
     pub fn binary(store: StoreKind) -> Self {
         Self { store }
     }
@@ -853,6 +853,9 @@ impl<W: DdSketchWeight> DdSketch<W> {
     ///   store. Supply exactly one externally framed image. Decoding consumes the entire slice,
     ///   merging repeated compatible blocks and rejecting invalid trailing data.
     ///
+    /// `deserialize_frame_with` is not provided because Datadog's compact binary format has no
+    /// end-of-sketch delimiter.
+    ///
     /// # Errors
     ///
     /// Returns any error produced by `deserializer`. [`DatadogDeserializer`] returns
@@ -891,11 +894,11 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// [`ErrorKind::InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if
     /// [`zero_weight`](Self::zero_weight), any retained bucket weight, or (when exact summary
     /// statistics are present) [`total_weight`](Self::total_weight) exceeds `2^53 - 1`
-    /// (`9_007_199_254_740_991`), the maximum integer representable without rounding in the
-    /// compatibility format's `v + 1.0` floating-point counter encoding. For `f64` weights, counts
-    /// are encoded directly with `varfloat64` (`v + 1.0`), which rounds fractional weights to the
-    /// precision of `v + 1.0` (weights at or below `2^-53` round to `0.0`, matching the Java and Go
-    /// reference implementations), and returns
+    /// (`9_007_199_254_740_991`), the maximum integer representable without rounding in
+    /// Datadog's compact binary format's `v + 1.0` floating-point counter encoding. For `f64`
+    /// weights, counts are encoded directly with `varfloat64` (`v + 1.0`), which rounds fractional
+    /// weights to the precision of `v + 1.0` (weights at or below `2^-53` round to `0.0`, matching
+    /// the Java and Go reference implementations), and returns
     /// [`ErrorKind::InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if a non-empty
     /// sketch has no retained bucket or [`zero_weight`](Self::zero_weight) above `2^-53` (so every
     /// weight would encode as `0.0`).

@@ -136,6 +136,9 @@ where
     /// place instead of being cloned into an intermediate sketch, so `P::Summary` does not need to
     /// implement [`Clone`].
     ///
+    /// The serialized data can be read by other DataSketches implementations when both sides
+    /// use the same [`Value`] summary encoding.
+    ///
     /// # Panics
     ///
     /// Panics if encoding a summary exceeds a length limit of its [`Value`] implementation
