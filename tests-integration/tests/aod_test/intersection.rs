@@ -52,6 +52,14 @@ fn result_before_first_update_returns_none() {
 
 #[test]
 fn custom_combiner_controls_shared_values() {
+    {
+        use datasketches::aod::*;
+
+        let mut existing = [3.0, 9.0];
+        MaxCombiner.combine(&mut existing, &[4.0, 8.0]);
+        assert_eq!(existing, [4.0, 9.0]);
+    }
+
     let mut a = ArrayOfDoublesSketchBuilder::default()
         .num_values(2)
         .build()

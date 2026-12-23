@@ -66,24 +66,13 @@ impl ArrayOfNumbersValue for f64 {
     }
 }
 
-/// Combines value arrays of type `T` for keys shared by two ArrayOfNumbers sketches.
-pub trait ArrayOfNumbersCombiner<T> {
-    /// Combines `incoming` into `existing` in place.
-    fn combine(&self, existing: &mut [T], incoming: &[T]);
-}
-
-/// Combines the value arrays of keys shared by two ArrayOfDoubles sketches during intersection.
-pub trait ArrayOfDoublesCombiner {
+/// Combines value arrays of type `T` for keys shared by two ArrayOfNumbers sketches during
+/// intersection.
+pub trait ArrayOfNumbersCombiner<T = f64> {
     /// Combines `incoming` into `existing` in place.
     ///
     /// Both slices have length equal to the intersection operator's configured `num_values`.
-    fn combine(&self, existing: &mut [f64], incoming: &[f64]);
-}
-
-impl<C: ArrayOfDoublesCombiner> ArrayOfNumbersCombiner<f64> for C {
-    fn combine(&self, existing: &mut [f64], incoming: &[f64]) {
-        ArrayOfDoublesCombiner::combine(self, existing, incoming);
-    }
+    fn combine(&self, existing: &mut [T], incoming: &[T]);
 }
 
 pub fn validate_num_values(num_values: u8) -> Result<(), Error> {
