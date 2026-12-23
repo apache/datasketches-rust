@@ -232,6 +232,8 @@ impl CpcUnion {
     /// Produces the same bytes as [`Self::to_sketch`] followed by [`CpcSketch::serialize`]
     /// without constructing an intermediate sketch.
     ///
+    /// The serialized data can be read by other DataSketches implementations.
+    ///
     /// # Examples
     ///
     /// ```

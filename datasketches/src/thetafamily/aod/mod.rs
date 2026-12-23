@@ -32,6 +32,10 @@
 //!
 //! # Cross-language compatibility
 //!
+//! `ArrayOfDoubles` retains the name of DataSketches Java's `ArrayOfDoublesSketch` and stores
+//! `f64` values in Rust. Its counterparts are `compact_array_tuple_sketch` in DataSketches C++
+//! and `ArrayOfDoublesSketch` in DataSketches Go.
+//!
 //! * Interchange uses the compact ArrayOfDoubles binary format (`Family::TUPLE`, `sketch_type =
 //!   3`). DataSketches Java's updatable `ArrayOfDoublesUpdatableSketch.toByteArray()` (`sketch_type
 //!   = 2`) and `ArrayOfDoublesUnion.toByteArray()` (`sketch_type = 4`) must be compacted via

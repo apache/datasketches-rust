@@ -96,13 +96,16 @@ impl<T> QuantilesSketch<T> {
     ///
     /// # Deserializers
     ///
-    /// - [`DoublesDeserializer::new()`] reads a compact or noncompact version `3` DataSketches Java
-    ///   `QuantilesDoublesSketch` (`f64`) image into a `QuantilesSketch<NonNanFloat<f64>>` and
-    ///   rejects trailing bytes.
+    /// * [`DoublesDeserializer`], created with [`DoublesDeserializer::new()`], decodes the entire
+    ///   slice as one version `3` DataSketches Java `QuantilesDoublesSketch` (`f64`) image and
+    ///   rejects trailing bytes. It accepts both compact and noncompact images and returns a
+    ///   `QuantilesSketch<NonNanFloat<f64>>`.
     ///
     /// # Errors
     ///
-    /// Propagates errors from [`Deserializer::deserialize`].
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
+    /// malformed, violates the sketch's invariants, or contains trailing bytes.
     ///
     /// # Examples
     ///
@@ -126,13 +129,15 @@ impl<T> QuantilesSketch<T> {
     ///
     /// # Deserializers
     ///
-    /// - [`DoublesDeserializer::new()`] reads one compact or noncompact version `3` DataSketches
-    ///   Java `QuantilesDoublesSketch` (`f64`) frame and returns the decoded
-    ///   `QuantilesSketch<NonNanFloat<f64>>` and remaining bytes.
+    /// * [`DoublesDeserializer`] reads one compact or noncompact version `3` DataSketches Java
+    ///   `QuantilesDoublesSketch` (`f64`) frame and returns `(sketch, remaining)`, where `sketch`
+    ///   is a `QuantilesSketch<NonNanFloat<f64>>` and `remaining` contains the unread bytes.
     ///
     /// # Errors
     ///
-    /// Propagates errors from [`FrameDeserializer::deserialize_frame`].
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
+    /// truncated, malformed, or violates the sketch's invariants.
     pub fn deserialize_frame_with<D: FrameDeserializer<Self>>(
         bytes: &[u8],
         deserializer: D,
@@ -193,9 +198,12 @@ impl<T: Value + Ord> QuantilesSketch<T> {
 
     /// Deserializes one complete compact version `3` Classic Quantiles image.
     ///
-    /// Use [`Self::deserialize_frame`] for a concatenated or padded buffer. To read a noncompact
-    /// image from DataSketches Java's `QuantilesDoublesSketch.toByteArray(false)`, use
-    /// [`Self::deserialize_with`] with [`DoublesDeserializer::new()`].
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// for a concatenated or padded buffer.
+    ///
+    /// This method reads compact `f64` images directly. For noncompact DataSketches Java
+    /// `QuantilesDoublesSketch` (`f64`) images, use [`Self::deserialize_with`] or
+    /// [`Self::deserialize_frame_with`] with [`DoublesDeserializer`].
     ///
     /// # Errors
     ///
@@ -212,6 +220,9 @@ impl<T: Value + Ord> QuantilesSketch<T> {
     }
 
     /// Deserializes a compact version `3` frame and returns the sketch and remaining bytes.
+    ///
+    /// For noncompact DataSketches Java `QuantilesDoublesSketch` (`f64`) frames, use
+    /// [`Self::deserialize_frame_with`] with [`DoublesDeserializer`].
     ///
     /// # Errors
     ///
@@ -329,15 +340,26 @@ fn read_noncompact_payload<'a>(
     Ok((payload, base_slots))
 }
 
-/// A deserializer for compact and noncompact version `3` DataSketches Java
-/// `QuantilesDoublesSketch` (`f64`) images.
+/// A deserializer for compact and noncompact version `3` images of DataSketches Java's
+/// `QuantilesDoublesSketch`.
+///
+/// The name comes from `QuantilesDoublesSketch`, which stores `f64` values.
+/// This type implements [`Deserializer`] and [`FrameDeserializer`] for
+/// `QuantilesSketch<NonNanFloat<f64>>`.
+///
+/// Compact `f64` images can also be read directly with
+/// [`QuantilesSketch::<NonNanFloat<f64>>::deserialize`](QuantilesSketch::deserialize) or
+/// [`deserialize_frame`](QuantilesSketch::deserialize_frame).
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct DoublesDeserializer;
 
 impl DoublesDeserializer {
-    /// Creates a deserializer that reads both compact and noncompact version `3` DataSketches Java
-    /// `QuantilesDoublesSketch` (`f64`) images into `QuantilesSketch<NonNanFloat<f64>>`.
+    /// Creates a [`DoublesDeserializer`] for compact and noncompact version `3` DataSketches Java
+    /// `QuantilesDoublesSketch` (`f64`) images.
+    ///
+    /// For compact images alone, use [`QuantilesSketch::deserialize`] or
+    /// [`QuantilesSketch::deserialize_frame`] with `NonNanFloat<f64>` items.
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
         Self
