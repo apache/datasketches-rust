@@ -1004,22 +1004,38 @@ impl<T: Clone + Ord> KllSketch<T> {
 
             // A sorted level lies within its first and last items; fall back to the full scan
             // for unsorted level zero or to locate the first out-of-bounds item.
-            let within_bounds = must_be_sorted
-                && level
-                    .first()
-                    .is_none_or(|first| first.cmp(min_item) != Ordering::Less)
-                && level
-                    .last()
-                    .is_none_or(|last| last.cmp(max_item) != Ordering::Greater);
+            let within_bounds = if must_be_sorted {
+                let first = level.first().map(|item| item.cmp(min_item));
+                let last = level.last().map(|item| item.cmp(max_item));
+                if self.levels.len() == 1
+                    && (first != Some(Ordering::Equal) || last != Some(Ordering::Equal))
+                {
+                    return Err(Error::deserial(
+                        "exact sketch must retain both the minimum and maximum items",
+                    ));
+                }
+                first != Some(Ordering::Less) && last != Some(Ordering::Greater)
+            } else {
+                false
+            };
             if !within_bounds {
+                let mut has_min = false;
+                let mut has_max = false;
                 for (item_index, item) in level.iter().enumerate() {
-                    if item.cmp(min_item) == Ordering::Less
-                        || item.cmp(max_item) == Ordering::Greater
-                    {
+                    let cmp_min = item.cmp(min_item);
+                    let cmp_max = item.cmp(max_item);
+                    if cmp_min == Ordering::Less || cmp_max == Ordering::Greater {
                         return Err(Error::deserial(format!(
                             "retained item at level {level_index}, index {item_index} is outside the serialized minimum and maximum"
                         )));
                     }
+                    has_min |= cmp_min == Ordering::Equal;
+                    has_max |= cmp_max == Ordering::Equal;
+                }
+                if self.levels.len() == 1 && !(has_min && has_max) {
+                    return Err(Error::deserial(
+                        "exact sketch must retain both the minimum and maximum items",
+                    ));
                 }
             }
 
