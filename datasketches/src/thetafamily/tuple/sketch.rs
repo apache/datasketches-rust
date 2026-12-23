@@ -824,24 +824,6 @@ impl<S> CompactTupleSketch<S> {
             )));
         }
 
-        let retained_entries = Self::read_entries(cursor, num_entries, theta, ordered)?;
-        Ok(Self::from_compact_state(CompactSketchState::non_empty(
-            retained_entries,
-            theta,
-            seed_hash,
-            ordered,
-        )))
-    }
-
-    fn read_entries(
-        cursor: &mut BytesReader<'_>,
-        num_entries: usize,
-        theta: u64,
-        ordered: bool,
-    ) -> Result<Vec<TupleEntry<S>>, Error>
-    where
-        S: Value,
-    {
         // Every entry includes a hash, even if the summary encodes to zero bytes.
         if num_entries > cursor.len() / size_of::<u64>() {
             return Err(Error::deserial("insufficient data for Tuple entry hashes"));
@@ -861,7 +843,12 @@ impl<S> CompactTupleSketch<S> {
             retained_entries.push(TupleEntry::new(hash, summary));
         }
 
-        Ok(retained_entries)
+        Ok(Self::from_compact_state(CompactSketchState::non_empty(
+            retained_entries,
+            theta,
+            seed_hash,
+            ordered,
+        )))
     }
 }
 
