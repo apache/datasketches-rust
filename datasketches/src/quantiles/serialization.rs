@@ -353,7 +353,7 @@ fn read_noncompact_payload<'a>(
 /// `QuantilesDoublesSketch`.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
-pub struct QuantilesDeserializer;
+pub struct QuantilesDeserializer {}
 
 impl QuantilesDeserializer {
     /// Creates a [`QuantilesDeserializer`] specialized for compact and noncompact version `3`
@@ -363,7 +363,7 @@ impl QuantilesDeserializer {
     /// levels, so it applies only to `NonNanFloat<f64>` items. Compact images can also be read
     /// directly with [`QuantilesSketch::deserialize`] or [`QuantilesSketch::deserialize_frame`].
     pub fn doubles() -> Self {
-        Self
+        Self {}
     }
 }
 
