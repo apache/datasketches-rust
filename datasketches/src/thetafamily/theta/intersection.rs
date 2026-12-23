@@ -30,6 +30,7 @@ use crate::thetafamily::entry::intersection::IntersectionState;
 /// A newly created operator has no result. [`has_result`](Self::has_result) returns `false` and
 /// [`to_sketch`](Self::to_sketch) returns `None` until the first successful
 /// [`update`](Self::update).
+#[derive(Clone)]
 pub struct ThetaIntersection {
     state: IntersectionState<ThetaEntry, NoopIntersectionPolicy>,
 }
@@ -46,7 +47,7 @@ impl Default for ThetaIntersection {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct NoopIntersectionPolicy;
 
 impl IntersectionMergePolicy<ThetaEntry> for NoopIntersectionPolicy {

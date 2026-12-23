@@ -21,10 +21,12 @@ use std::fmt;
 
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
+use crate::codec::Value;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
 use crate::common::NumStdDev;
 use crate::common::SearchCriteria;
+use crate::common::random::SplitMix64;
 use crate::error::Error;
 use crate::req::DEFAULT_K;
 use crate::req::INITIAL_SECTIONS_PER_COMPACTOR;
@@ -44,7 +46,6 @@ use crate::req::serialization::SERIAL_VERSION;
 use crate::req::serialization::check_preamble_ints;
 use crate::req::serialization::check_serial_version;
 use crate::req::sorted_view::SortedView;
-use crate::req::value::ReqValue;
 
 /// A Relative Error Quantiles sketch for approximate quantile estimation.
 ///
@@ -52,6 +53,7 @@ use crate::req::value::ReqValue;
 #[derive(Clone)]
 pub struct ReqSketch<T> {
     k: u16,
+    rng: SplitMix64,
     rank_accuracy: RankAccuracy,
     n: u64,
     max_nom_size: usize,
@@ -60,6 +62,42 @@ pub struct ReqSketch<T> {
     promotion_buf: Vec<T>,
     min_item: Option<T>,
     max_item: Option<T>,
+}
+
+impl<T> ReqSketch<T> {
+    /// Sets the seed for this sketch's compaction random number generator.
+    ///
+    /// By default, each sketch draws its seed from a thread-local stream.
+    /// With the same crate version, toolchain, and platform, identically
+    /// configured sketches with the same seed replay the same compaction
+    /// choices for the same sequence of operations and inputs. During
+    /// `merge`, the generator belongs to `self`.
+    ///
+    /// `Clone` copies the generator state. Reseed independent clones to avoid
+    /// correlated compaction choices. Derive a distinct seed for each partition
+    /// you plan to merge. Avoid predictable seeds for adversarial inputs.
+    ///
+    /// The generator state is not serialized. A compactor's alternating coin is
+    /// also omitted, so resuming after an odd number of compactions in that
+    /// compactor can differ from continuing in memory.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use datasketches::req::ReqSketch;
+    ///
+    /// let make = || ReqSketch::<i64>::default().with_random_seed(42);
+    /// let (mut a, mut b) = (make(), make());
+    /// for i in 0..1000 {
+    ///     a.update(i);
+    ///     b.update(i);
+    /// }
+    /// assert_eq!(a.serialize(), b.serialize());
+    /// ```
+    pub fn with_random_seed(mut self, seed: u64) -> Self {
+        self.rng = SplitMix64::from_seed(seed);
+        self
+    }
 }
 
 impl<T: fmt::Debug> fmt::Debug for ReqSketch<T> {
@@ -347,14 +385,14 @@ where
     /// # Examples
     ///
     /// ```
-    /// use datasketches::req::ReqFloat;
+    /// use datasketches::common::NonNanFloat;
     /// use datasketches::req::ReqSketch;
     ///
     /// let mut first = ReqSketch::default();
-    /// first.update(ReqFloat::<f64>::new(1.0)?);
+    /// first.update(NonNanFloat::<f64>::new(1.0)?);
     ///
     /// let mut second = ReqSketch::default();
-    /// second.update(ReqFloat::<f64>::new(2.0)?);
+    /// second.update(NonNanFloat::<f64>::new(2.0)?);
     ///
     /// let mut combined = ReqSketch::default();
     /// combined.merge(&first).unwrap();
@@ -519,10 +557,12 @@ where
             rank <= exact_rank_thresh
         }
     }
+}
 
+impl<T> ReqSketch<T> {
     fn flags_byte(&self) -> u8 {
         let mut flags = 0u8;
-        if self.is_empty() {
+        if self.n == 0 {
             flags |= FLAG_IS_EMPTY;
         }
         if matches!(self.rank_accuracy, RankAccuracy::HighRank) {
@@ -540,80 +580,60 @@ where
     fn is_raw_items(&self) -> bool {
         self.n <= RAW_ITEMS_THRESHOLD && self.compactors.len() == 1
     }
+}
 
-    /// Returns the number of bytes required to serialize the sketch.
-    fn serialized_size_bytes(&self) -> usize
-    where
-        T: ReqValue,
-    {
-        // Fixed sketch preamble: 8 bytes (preamble_ints, serial_version, family,
-        // flags, k(2), num_levels, num_raw_items).
-        let mut size = 8;
-        if self.is_empty() {
-            return size;
-        }
-        if self.is_estimation_mode() {
-            size += 8; // n
-            size += self.min_item.as_ref().unwrap().serialized_size();
-            size += self.max_item.as_ref().unwrap().serialized_size();
-        }
-        if self.is_raw_items() {
-            for item in self.compactors[0].iter() {
-                size += item.serialized_size();
-            }
-        } else {
-            for c in &self.compactors {
-                // 20-byte compactor preamble + items
-                size += 20;
-                for item in c.iter() {
-                    size += item.serialized_size();
-                }
-            }
-        }
-        size
-    }
-
+impl<T: Value> ReqSketch<T> {
     /// Serializes this sketch into bytes in the REQ wire format.
     ///
     /// The serialized data can be read by other DataSketches implementations when both
-    /// sides use the same [`ReqValue`] item encoding.
-    pub fn serialize(&self) -> Vec<u8>
-    where
-        T: ReqValue,
-    {
-        let mut out = BytesWriter::with_capacity(self.serialized_size_bytes());
-        let preamble_ints = if self.is_estimation_mode() {
-            PREAMBLE_INTS_ESTIMATION
+    /// sides use the same [`Value`] item encoding and ordering.
+    ///
+    /// # Panics
+    ///
+    /// Panics if encoding an item exceeds a length limit of its [`Value`] implementation
+    /// (for example, a `String` longer than `u32::MAX` bytes).
+    pub fn serialize(&self) -> Vec<u8> {
+        let is_estimation_mode = self.compactors.len() > 1;
+        let (preamble_ints, num_values) = if is_estimation_mode {
+            (PREAMBLE_INTS_ESTIMATION, self.num_retained + 2)
         } else {
-            PREAMBLE_INTS_EXACT
+            (PREAMBLE_INTS_EXACT, self.num_retained)
         };
+        let num_levels = if self.n == 0 {
+            0
+        } else {
+            self.compactors.len()
+        };
+        // Each compactor has a 20-byte header, omitted entirely in raw mode.
+        let compactor_bytes = if self.is_raw_items() {
+            0
+        } else {
+            num_levels * 20
+        };
+        let fixed_bytes = usize::from(preamble_ints) * 4 + compactor_bytes;
+        let mut out = BytesWriter::with_capacity_for::<T>(fixed_bytes, num_values);
         out.write_u8(preamble_ints);
         out.write_u8(SERIAL_VERSION);
         out.write_u8(Family::REQ.id);
         out.write_u8(self.flags_byte());
         out.write_u16_le(self.k);
-        let num_levels = if self.is_empty() {
-            0
-        } else {
-            self.compactors.len() as u8
-        };
-        out.write_u8(num_levels);
+        out.write_u8(num_levels as u8);
         let num_raw_items = if self.is_raw_items() { self.n as u8 } else { 0 };
         out.write_u8(num_raw_items);
 
-        if self.is_empty() {
+        if self.n == 0 {
             return out.into_bytes();
         }
 
-        if self.is_estimation_mode() {
+        if is_estimation_mode {
             out.write_u64_le(self.n);
-            self.min_item.as_ref().unwrap().serialize_value(&mut out);
-            self.max_item.as_ref().unwrap().serialize_value(&mut out);
+            self.min_item.as_ref().unwrap().encode(&mut out);
+            self.max_item.as_ref().unwrap().encode(&mut out);
         }
 
         if self.is_raw_items() {
             for item in self.compactors[0].iter() {
-                item.serialize_value(&mut out);
+                item.encode(&mut out);
             }
         } else {
             for c in &self.compactors {
@@ -623,24 +643,29 @@ where
 
         out.into_bytes()
     }
+}
 
+impl<T> ReqSketch<T>
+where
+    T: Clone + Ord,
+{
     /// Deserializes a sketch from bytes in the REQ wire format.
     ///
     /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
     /// to decode a single frame from a concatenated or padded buffer.
     ///
     /// Also accepts data serialized by other DataSketches implementations when both
-    /// sides use the same [`ReqValue`] item encoding.
+    /// sides use the same [`Value`] item encoding and ordering.
     ///
     /// # Errors
     ///
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
     /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. The
     /// serialized REQ state must be internally consistent. Errors from
-    /// [`ReqValue::deserialize_value`] are propagated.
+    /// [`Value::decode`] are propagated.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error>
     where
-        T: ReqValue,
+        T: Value,
     {
         BytesReader::decode_complete(bytes, "REQ", Self::decode)
     }
@@ -652,17 +677,17 @@ where
     ///
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
     /// frame is truncated, malformed, or violates the sketch's invariants. Errors from
-    /// [`ReqValue::deserialize_value`] are propagated.
+    /// [`Value::decode`] are propagated.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error>
     where
-        T: ReqValue,
+        T: Value,
     {
         BytesReader::decode_frame(bytes, Self::decode)
     }
 
     fn decode(cursor: &mut BytesReader<'_>) -> Result<Self, Error>
     where
-        T: ReqValue,
+        T: Value,
     {
         let preamble_ints = cursor
             .read_u8()
@@ -750,8 +775,8 @@ where
 
         if num_levels > 1 {
             n = cursor.read_u64_le().map_err(insufficient_data("n"))?;
-            min_item = Some(T::deserialize_value(cursor)?);
-            max_item = Some(T::deserialize_value(cursor)?);
+            min_item = Some(T::decode(cursor)?);
+            max_item = Some(T::decode(cursor)?);
             let min = min_item.as_ref().unwrap();
             let max = max_item.as_ref().unwrap();
             if min > max {
@@ -765,10 +790,7 @@ where
 
         if raw_items {
             // Single compactor at level 0; items follow directly.
-            let mut items = Vec::with_capacity(num_raw_items as usize);
-            for _ in 0..num_raw_items {
-                items.push(T::deserialize_value(cursor)?);
-            }
+            let items = cursor.read_values::<T>(num_raw_items as usize)?;
             let c =
                 Compactor::<T>::raw_items_compactor(k, rank_accuracy, items, is_level_zero_sorted);
             compactors.push(c);
@@ -862,6 +884,7 @@ where
         debug_assert_eq!(k % 2, 0, "k must be even, got {k}");
         let mut sketch = Self {
             k,
+            rng: SplitMix64::from_thread_rng(),
             rank_accuracy,
             n: 0,
             max_nom_size: 0,
@@ -891,7 +914,7 @@ where
                 if h + 1 >= self.compactors.len() {
                     self.grow();
                 }
-                self.compactors[h].compact_into(&mut self.promotion_buf);
+                self.compactors[h].compact_into(&mut self.promotion_buf, &mut self.rng);
                 if !self.promotion_buf.is_empty() {
                     self.compactors[h + 1].sort();
                     self.compactors[h + 1].merge_sorted(&self.promotion_buf);

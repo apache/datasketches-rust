@@ -19,13 +19,13 @@
 //!
 //! [`QuantilesSketch`] estimates ranks and quantiles in one pass and can merge independent streams.
 //! Items must implement [`Clone`] and [`Ord`].
-//! Wrap `f32` or `f64` values in [`QuantilesFloat`] to use them as items.
+//! Wrap `f32` or `f64` values in [`NonNanFloat`](crate::common::NonNanFloat) to use them as items.
 //!
 //! # Cross-language compatibility
 //!
 //! The Classic Quantiles doubles sketch in DataSketches Java and the floating-point sketch in
 //! DataSketches C++ skip NaN inputs.
-//! To match them, skip NaNs before constructing a [`QuantilesFloat`].
+//! To match them, skip NaNs before constructing a `NonNanFloat`.
 //!
 //! Rust uses the `f64` product `rank * total_weight` directly in quantile queries.
 //! For up to `10_000_000` items, DataSketches Java rounds it to the nearest multiple of `1e-7`.
@@ -39,6 +39,14 @@
 //! For example, suppose the stream `[1, 2, 3, 4]` retains `1` and `3` with weight `2` each.
 //! At rank `1.0`, this sketch returns `4` and DataSketches C++ returns `3`.
 //! The exclusive rank of `4` is `0.75` here and `1.0` in DataSketches C++.
+//!
+//! [`QuantilesSketch::deserialize`] and [`QuantilesSketch::deserialize_frame`] read compact images
+//! for all supported item types, including `NonNanFloat<f64>`.
+//! [`DoublesDeserializer`] is named after DataSketches Java's `QuantilesDoublesSketch`, which
+//! stores `f64` values.
+//! If images may use the noncompact layout from `QuantilesDoublesSketch.toByteArray(false)`, use
+//! [`QuantilesSketch::deserialize_with`] or [`QuantilesSketch::deserialize_frame_with`] with
+//! [`DoublesDeserializer::new()`] to read both compact and noncompact `f64` images.
 //!
 //! # Examples
 //!
@@ -56,14 +64,11 @@
 //! # Ok::<(), datasketches::error::Error>(())
 //! ```
 
-mod float;
 mod query;
 mod serialization;
 mod sketch;
 mod sorted_view;
-mod value;
 
-pub use self::float::QuantilesFloat;
+pub use self::serialization::DoublesDeserializer;
 pub use self::sketch::QuantilesSketch;
 pub use self::sorted_view::SortedView;
-pub use self::value::QuantilesValue;

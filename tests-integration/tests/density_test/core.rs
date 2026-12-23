@@ -307,3 +307,40 @@ fn update_weight_overflow_panics_without_mutating() {
     assert_eq!(sketch.total_weight(), u64::MAX);
     assert_eq!(sketch.serialize(), before);
 }
+
+#[test]
+fn with_random_seed_makes_estimation_mode_builds_and_merges_reproducible() {
+    let points = || (0..200).map(|i| [i as f64, (i % 17) as f64]);
+    let build = |seed| {
+        let sketch = DensitySketch::<f64>::new(16, 2).unwrap();
+        let mut sketch = sketch.with_random_seed(seed);
+        for point in points() {
+            sketch.update(&point).unwrap();
+        }
+        sketch
+    };
+
+    let destination = build(42);
+    let source = build(43);
+    assert_eq!(destination.serialize(), build(42).serialize());
+    assert_ne!(destination.serialize(), source.serialize());
+
+    let build_custom = || {
+        let kernel = TaggedKernel { id: 1, gamma: 0.25 };
+        let sketch = DensitySketch::with_kernel(16, 2, kernel).unwrap();
+        let mut sketch = sketch.with_random_seed(42);
+        for point in points() {
+            sketch.update(&point).unwrap();
+        }
+        sketch.serialize()
+    };
+    assert_eq!(build_custom(), build_custom());
+
+    let destination = destination.with_random_seed(7);
+    let merge = || {
+        let mut dst = destination.clone();
+        dst.merge(&source).unwrap();
+        dst.serialize()
+    };
+    assert_eq!(merge(), merge());
+}

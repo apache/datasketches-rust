@@ -20,6 +20,7 @@
 use std::io;
 use std::io::Read;
 
+use crate::codec::Value;
 use crate::error::Error;
 
 #[cold]
@@ -235,6 +236,28 @@ impl Read for BytesReader<'_> {
 }
 
 impl BytesReader<'_> {
+    // Budget initial storage separately from wire validation. An empty String expands from
+    // four bytes to 24 on a 64-bit target. Larger custom items can grow the vector as they decode.
+    #[allow(dead_code)]
+    pub(crate) fn initial_capacity<T>(&self, count: usize) -> usize {
+        const MAX_INITIAL_EXPANSION: usize = 8;
+        let budget = self
+            .len()
+            .saturating_mul(MAX_INITIAL_EXPANSION)
+            .min(isize::MAX as usize);
+        count.min(budget / size_of::<T>().max(1))
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn read_values<T: Value>(&mut self, count: usize) -> Result<Vec<T>, Error> {
+        let mut values = Vec::with_capacity(self.initial_capacity::<T>(count));
+        for index in 0..count {
+            let item = T::decode(self).map_err(|error| error.with_context("item index", index))?;
+            values.push(item);
+        }
+        Ok(values)
+    }
+
     /// Checks that the decoder consumed the entire sketch image.
     #[allow(dead_code)]
     pub(crate) fn ensure_consumed(&self, context: &str) -> Result<(), Error> {

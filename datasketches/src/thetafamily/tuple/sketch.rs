@@ -31,6 +31,7 @@ use crate::codec::BytesReader;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
+use crate::codec::Value;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -61,7 +62,6 @@ use crate::tuple::serialization::SERIAL_VERSION;
 use crate::tuple::serialization::SERIAL_VERSION_LEGACY;
 use crate::tuple::serialization::SKETCH_TYPE;
 use crate::tuple::serialization::SKETCH_TYPE_LEGACY;
-use crate::tuple::serialization::TupleSummaryValue;
 use crate::tuple::serialization::serialize_compact_uncompressed;
 
 /// Read-only view of a mutable or compact Tuple sketch.
@@ -299,6 +299,20 @@ where
     // Public emptiness tracks update calls, not retained entries: theta may screen every update.
     is_empty: bool,
     policy: P,
+}
+
+impl<P> Clone for TupleSketch<P>
+where
+    P: SummaryPolicy + Clone,
+    P::Summary: Clone,
+{
+    fn clone(&self) -> Self {
+        Self {
+            table: self.table.clone(),
+            is_empty: self.is_empty,
+            policy: self.policy.clone(),
+        }
+    }
 }
 
 impl<P: SummaryPolicy> fmt::Debug for TupleSketch<P> {
@@ -610,9 +624,14 @@ impl<S> CompactTupleSketch<S> {
     /// Serializes this sketch into bytes in the compact Tuple binary format.
     ///
     /// The serialized data can be read by other DataSketches implementations when both
-    /// sides use the same [`TupleSummaryValue`] summary encoding.
+    /// sides use the same [`Value`] summary encoding.
     ///
     /// Empty sketches serialize with a zero seed hash.
+    ///
+    /// # Panics
+    ///
+    /// Panics if encoding a summary exceeds a length limit of its [`Value`] implementation
+    /// (for example, a `String` longer than `u32::MAX` bytes).
     ///
     /// # Examples
     ///
@@ -628,7 +647,7 @@ impl<S> CompactTupleSketch<S> {
     /// ```
     pub fn serialize(&self) -> Vec<u8>
     where
-        S: TupleSummaryValue,
+        S: Value,
     {
         serialize_compact_uncompressed(&self.compact_state)
     }
@@ -641,17 +660,17 @@ impl<S> CompactTupleSketch<S> {
     /// seed.
     ///
     /// Also accepts data serialized by other DataSketches implementations when both
-    /// sides use the same [`TupleSummaryValue`] summary encoding.
+    /// sides use the same [`Value`] summary encoding.
     ///
     /// # Errors
     ///
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
     /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. For
     /// non-empty images, the stored seed hash must match the default seed hash. Errors from
-    /// [`TupleSummaryValue::deserialize_value`] are propagated.
+    /// [`Value::decode`] are propagated.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error>
     where
-        S: TupleSummaryValue,
+        S: Value,
     {
         Self::deserialize_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
     }
@@ -671,7 +690,7 @@ impl<S> CompactTupleSketch<S> {
     /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
     /// malformed, violates the sketch's invariants, or contains trailing bytes. The supplied seed's
     /// 16-bit hash must be nonzero and match any seed hash validated by the format. Errors from
-    /// [`TupleSummaryValue::deserialize_value`] are propagated.
+    /// [`Value::decode`] are propagated.
     pub fn deserialize_with<D: Deserializer<Self>>(
         bytes: &[u8],
         deserializer: D,
@@ -690,10 +709,10 @@ impl<S> CompactTupleSketch<S> {
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
     /// frame is truncated, malformed, or violates the sketch's invariants. For non-empty images,
     /// the stored seed hash must match the default seed hash. Errors from
-    /// [`TupleSummaryValue::deserialize_value`] are propagated.
+    /// [`Value::decode`] are propagated.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error>
     where
-        S: TupleSummaryValue,
+        S: Value,
     {
         Self::deserialize_frame_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
     }
@@ -714,7 +733,7 @@ impl<S> CompactTupleSketch<S> {
     /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
     /// truncated, malformed, or violates the sketch's invariants. The supplied seed's 16-bit hash
     /// must be nonzero and match any seed hash validated by the format. Errors from
-    /// [`TupleSummaryValue::deserialize_value`] are propagated.
+    /// [`Value::decode`] are propagated.
     pub fn deserialize_frame_with<D: FrameDeserializer<Self>>(
         bytes: &[u8],
         deserializer: D,
@@ -724,7 +743,7 @@ impl<S> CompactTupleSketch<S> {
 
     fn deserialize_inner(cursor: &mut BytesReader<'_>, seed: u64) -> Result<Self, Error>
     where
-        S: TupleSummaryValue,
+        S: Value,
     {
         let expected_seed_hash = compute_seed_hash(seed, ErrorKind::InvalidData)?;
         let pre_longs = cursor
@@ -801,28 +820,7 @@ impl<S> CompactTupleSketch<S> {
             )));
         }
 
-        let required_hash_bytes = num_entries
-            .checked_mul(size_of::<u64>())
-            .ok_or_else(|| Error::deserial("Tuple entry payload length overflows"))?;
-        let available_bytes = cursor.len();
-        if available_bytes < required_hash_bytes {
-            return Err(Error::insufficient_data_of(
-                "Tuple entry hashes",
-                format_args!("expected {required_hash_bytes} bytes, got {available_bytes}"),
-            ));
-        }
-        let mut retained_entries = Vec::with_capacity(num_entries);
-        for _ in 0..num_entries {
-            let hash = cursor
-                .read_u64_le()
-                .map_err(insufficient_data("entry_hash"))?;
-            if hash == 0 || hash >= theta {
-                return Err(Error::deserial("corrupted: invalid retained hash value"));
-            }
-            let summary = S::deserialize_value(cursor)?;
-            retained_entries.push(TupleEntry::new(hash, summary));
-        }
-
+        let retained_entries = Self::read_entries(cursor, num_entries, theta)?;
         Ok(Self::from_compact_state(CompactSketchState::non_empty(
             retained_entries,
             theta,
@@ -830,9 +828,37 @@ impl<S> CompactTupleSketch<S> {
             ordered,
         )))
     }
+
+    fn read_entries(
+        cursor: &mut BytesReader<'_>,
+        num_entries: usize,
+        theta: u64,
+    ) -> Result<Vec<TupleEntry<S>>, Error>
+    where
+        S: Value,
+    {
+        // Every entry includes a hash, even if the summary encodes to zero bytes.
+        if num_entries > cursor.len() / size_of::<u64>() {
+            return Err(Error::deserial("insufficient data for Tuple entry hashes"));
+        }
+        let mut retained_entries =
+            Vec::with_capacity(cursor.initial_capacity::<TupleEntry<S>>(num_entries));
+        for _ in 0..num_entries {
+            let hash = cursor
+                .read_u64_le()
+                .map_err(insufficient_data("entry_hash"))?;
+            if hash == 0 || hash >= theta {
+                return Err(Error::deserial("corrupted: invalid retained hash value"));
+            }
+            let summary = S::decode(cursor)?;
+            retained_entries.push(TupleEntry::new(hash, summary));
+        }
+
+        Ok(retained_entries)
+    }
 }
 
-impl<S: TupleSummaryValue> Deserializer<CompactTupleSketch<S>> for SeededDeserializer {
+impl<S: Value> Deserializer<CompactTupleSketch<S>> for SeededDeserializer {
     fn deserialize(self, bytes: &[u8]) -> Result<CompactTupleSketch<S>, Error> {
         BytesReader::decode_complete(bytes, "Tuple", |cursor| {
             CompactTupleSketch::deserialize_inner(cursor, self.seed())
@@ -840,7 +866,7 @@ impl<S: TupleSummaryValue> Deserializer<CompactTupleSketch<S>> for SeededDeseria
     }
 }
 
-impl<S: TupleSummaryValue> FrameDeserializer<CompactTupleSketch<S>> for SeededDeserializer {
+impl<S: Value> FrameDeserializer<CompactTupleSketch<S>> for SeededDeserializer {
     fn deserialize_frame(self, bytes: &[u8]) -> Result<(CompactTupleSketch<S>, &[u8]), Error> {
         BytesReader::decode_frame(bytes, |cursor| {
             CompactTupleSketch::deserialize_inner(cursor, self.seed())

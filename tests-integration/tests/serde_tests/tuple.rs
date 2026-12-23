@@ -23,6 +23,7 @@ use std::path::PathBuf;
 use datasketches::codec::BytesReader;
 use datasketches::codec::BytesWriter;
 use datasketches::codec::SeededDeserializer;
+use datasketches::codec::Value;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
 use datasketches::tuple::CompactTupleSketch;
@@ -32,7 +33,6 @@ use datasketches::tuple::SummaryCombinePolicy;
 use datasketches::tuple::SummaryPolicy;
 use datasketches::tuple::SummaryUpdatePolicy;
 use datasketches::tuple::TupleSketchBuilder;
-use datasketches::tuple::TupleSummaryValue;
 use datasketches::tuple::TupleUnionBuilder;
 use googletest::assert_that;
 use googletest::prelude::each;
@@ -208,6 +208,18 @@ fn round_trip_preserves_summaries() {
     assert_eq!(restored.num_retained(), 50);
     let summaries: Vec<_> = restored.iter().map(|entry| *entry.summary()).collect();
     assert_that!(summaries, each(eq(&3)));
+
+    // Raw float summaries can represent NaNs, including a caller-defined payload.
+    let mut floats = TupleSketchBuilder::new(DefaultUpdatePolicy::<f64>::default())
+        .build()
+        .unwrap();
+    floats.update(1, f64::from_bits(0x7ff8_0000_0000_0042));
+    let compact = floats.compact(true);
+    let restored = CompactTupleSketch::<f64>::deserialize(&compact.serialize()).unwrap();
+    assert_eq!(
+        restored.iter().next().unwrap().summary().to_bits(),
+        compact.iter().next().unwrap().summary().to_bits()
+    );
 }
 
 #[test]
@@ -260,7 +272,7 @@ fn declared_entry_payload_is_checked_before_allocating() {
 /// list the same entries in a different order.
 fn assert_same_compact_result<S>(actual: &[u8], expected: &[u8], seed: u64)
 where
-    S: TupleSummaryValue + PartialEq + Debug,
+    S: Value + PartialEq + Debug,
 {
     let actual =
         CompactTupleSketch::<S>::deserialize_with(actual, SeededDeserializer::new(seed)).unwrap();
@@ -354,27 +366,19 @@ impl Clone for Tags {
     }
 }
 
-impl TupleSummaryValue for Tags {
-    fn serialized_size(&self) -> usize {
-        4 + self.0.iter().map(|tag| 4 + tag.len()).sum::<usize>()
-    }
-
-    fn serialize_value(&self, writer: &mut BytesWriter) {
-        writer.write_u32_le(self.0.len() as u32);
+impl Value for Tags {
+    fn encode(&self, writer: &mut BytesWriter) {
+        writer.write_u32_le(u32::try_from(self.0.len()).unwrap());
         for tag in &self.0 {
-            writer.write_u32_le(tag.len() as u32);
-            writer.write_slice(tag.as_bytes());
+            tag.encode(writer);
         }
     }
 
-    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+    fn decode(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
         let count = reader.read_u32_le()?;
         let mut tags = Vec::new();
         for _ in 0..count {
-            let len = reader.read_u32_le()? as usize;
-            let tag = std::str::from_utf8(reader.read_slice(len)?)
-                .map_err(|_| Error::new(ErrorKind::InvalidData, "tag is not UTF-8"))?;
-            tags.push(tag.to_owned());
+            tags.push(String::decode(reader)?);
         }
         Ok(Self(tags))
     }

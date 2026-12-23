@@ -410,6 +410,8 @@ impl TDigestMut {
 
     /// Serializes this t-digest into bytes in double precision.
     ///
+    /// Compresses any buffered samples in place before encoding.
+    ///
     /// The serialized data can be read by other DataSketches implementations.
     ///
     /// # Examples
@@ -2404,15 +2406,9 @@ impl TDigestMut {
 /// A deserializer for DataSketches and reference implementation t-digest images.
 ///
 /// It implements [`Deserializer`] and [`FrameDeserializer`] for [`TDigest`] and [`TDigestMut`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone)]
 pub struct TDigestDeserializer {
     is_f32: bool,
-}
-
-impl Default for TDigestDeserializer {
-    fn default() -> Self {
-        Self::f64()
-    }
 }
 
 impl TDigestDeserializer {

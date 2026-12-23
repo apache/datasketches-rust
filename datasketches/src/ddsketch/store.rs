@@ -65,8 +65,8 @@ pub enum StoreKind {
     ///
     /// Offers constant-time updates inside the observed index span while preserving relative
     /// accuracy across all indexed values. Memory scales with the logarithmic span of observed
-    /// magnitudes; when decoding untrusted inputs in the reference compatibility format with
-    /// [`DdSketchDeserializer::compat`](crate::ddsketch::DdSketchDeserializer::compat), prefer a
+    /// magnitudes; when decoding untrusted inputs in Datadog's compact binary format with
+    /// [`DatadogDeserializer::binary`](crate::ddsketch::DatadogDeserializer::binary), prefer a
     /// bounded collapsing store or [`StoreKind::Sparse`] because a compact two-bin delta stream can
     /// span up to `67_108_864` bins (`512 MiB`).
     UnboundedDense,

@@ -21,6 +21,7 @@ use benchmarks::Bencher;
 use benchmarks::Runner;
 use datasketches::codec::BytesReader;
 use datasketches::codec::BytesWriter;
+use datasketches::codec::Value;
 use datasketches::error::Error;
 use datasketches::tuple::DefaultUnionPolicy;
 use datasketches::tuple::DefaultUpdatePolicy;
@@ -28,7 +29,6 @@ use datasketches::tuple::SummaryCombinePolicy;
 use datasketches::tuple::SummaryPolicy;
 use datasketches::tuple::SummaryUpdatePolicy;
 use datasketches::tuple::TupleSketchBuilder;
-use datasketches::tuple::TupleSummaryValue;
 use datasketches::tuple::TupleUnion;
 use datasketches::tuple::TupleUnionBuilder;
 
@@ -62,20 +62,15 @@ fn serialize_union_via_sketch<const ORDERED: bool>(bencher: Bencher, rows: u64, 
 #[derive(Clone, Default)]
 struct Labels(Vec<String>);
 
-impl TupleSummaryValue for Labels {
-    fn serialized_size(&self) -> usize {
-        4 + self.0.iter().map(|label| 4 + label.len()).sum::<usize>()
-    }
-
-    fn serialize_value(&self, writer: &mut BytesWriter) {
-        writer.write_u32_le(self.0.len() as u32);
+impl Value for Labels {
+    fn encode(&self, writer: &mut BytesWriter) {
+        writer.write_u32_le(u32::try_from(self.0.len()).unwrap());
         for label in &self.0 {
-            writer.write_u32_le(label.len() as u32);
-            writer.write_slice(label.as_bytes());
+            label.encode(writer);
         }
     }
 
-    fn deserialize_value(_reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+    fn decode(_reader: &mut BytesReader<'_>) -> Result<Self, Error> {
         unimplemented!("only serialization is benchmarked")
     }
 }

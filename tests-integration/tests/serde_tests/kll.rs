@@ -15,53 +15,22 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use std::cmp::Ordering;
 use std::fs;
 use std::path::PathBuf;
 
 use datasketches::codec::BytesReader;
 use datasketches::codec::BytesWriter;
+use datasketches::codec::Value;
+use datasketches::common::NonNanFloat;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
-use datasketches::kll::KllFloat;
 use datasketches::kll::KllSketch;
-use datasketches::kll::KllValue;
 
+use crate::NumericString;
 use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
 const DEFAULT_K: u16 = 200;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct NumericString(String);
-
-impl Ord for NumericString {
-    fn cmp(&self, other: &Self) -> Ordering {
-        parse_string_value(&self.0).cmp(&parse_string_value(&other.0))
-    }
-}
-
-impl PartialOrd for NumericString {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl KllValue for NumericString {
-    const MIN_SERIALIZED_SIZE: usize = String::MIN_SERIALIZED_SIZE;
-
-    fn serialized_size(&self) -> usize {
-        self.0.serialized_size()
-    }
-
-    fn serialize_value(&self, writer: &mut BytesWriter) {
-        self.0.serialize_value(writer);
-    }
-
-    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
-        String::deserialize_value(reader).map(Self)
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Record {
@@ -69,21 +38,15 @@ struct Record {
     category: u16,
 }
 
-impl KllValue for Record {
-    const MIN_SERIALIZED_SIZE: usize = 10;
-
-    fn serialized_size(&self) -> usize {
-        10
-    }
-
-    fn serialize_value(&self, writer: &mut BytesWriter) {
-        self.key.serialize_value(writer);
+impl Value for Record {
+    fn encode(&self, writer: &mut BytesWriter) {
+        self.key.encode(writer);
         writer.write_u16_le(self.category);
     }
 
-    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+    fn decode(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
         Ok(Self {
-            key: i64::deserialize_value(reader)?,
+            key: i64::decode(reader)?,
             category: reader.read_u16_le()?,
         })
     }
@@ -91,7 +54,7 @@ impl KllValue for Record {
 
 fn test_f32_file(path: PathBuf, expected_n: usize) {
     let bytes = fs::read(&path).unwrap();
-    let sketch = KllSketch::<KllFloat<f32>>::deserialize(&bytes)
+    let sketch = KllSketch::<NonNanFloat<f32>>::deserialize(&bytes)
         .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
 
     assert_eq!(sketch.k(), DEFAULT_K, "wrong k in {}", path.display());
@@ -137,7 +100,7 @@ fn test_f32_file(path: PathBuf, expected_n: usize) {
 
 fn test_f64_file(path: PathBuf, expected_n: usize) {
     let bytes = fs::read(&path).unwrap();
-    let sketch = KllSketch::<KllFloat<f64>>::deserialize(&bytes)
+    let sketch = KllSketch::<NonNanFloat<f64>>::deserialize(&bytes)
         .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
 
     assert_eq!(sketch.k(), DEFAULT_K, "wrong k in {}", path.display());
@@ -227,13 +190,6 @@ fn test_i64_file(path: PathBuf, expected_n: usize) {
     assert_eq!(sketch.serialize(), bytes, "roundtrip: {}", path.display());
 }
 
-fn parse_string_value(value: &str) -> u64 {
-    value
-        .trim_start()
-        .parse::<u64>()
-        .expect("string value should be numeric")
-}
-
 fn test_string_file(path: PathBuf, expected_n: usize) {
     let bytes = fs::read(&path).unwrap();
     let sketch = KllSketch::<NumericString>::deserialize(&bytes)
@@ -266,13 +222,13 @@ fn test_string_file(path: PathBuf, expected_n: usize) {
         let min_item = sketch.min_item().expect("missing min item");
         let max_item = sketch.max_item().expect("missing max item");
         assert_eq!(
-            parse_string_value(&min_item.0),
+            min_item.number(),
             1,
             "min item mismatch in {}",
             path.display()
         );
         assert_eq!(
-            parse_string_value(&max_item.0),
+            max_item.number(),
             expected_n as u64,
             "max item mismatch in {}",
             path.display()
@@ -496,28 +452,27 @@ fn test_custom_kll_value_roundtrip() {
 
 #[test]
 fn test_rejects_truncated_or_trailing_data() {
-    let mut sketch = KllSketch::<KllFloat<f32>>::default();
+    let mut sketch = KllSketch::<NonNanFloat<f32>>::default();
     for value in 0..1_000 {
-        sketch.update(KllFloat::<f32>::new(value as f32).unwrap());
+        sketch.update(NonNanFloat::<f32>::new(value as f32).unwrap());
     }
     let bytes = sketch.serialize();
 
     for length in [7, 15, bytes.len() - 1] {
-        assert!(KllSketch::<KllFloat<f32>>::deserialize(&bytes[..length]).is_err());
+        assert!(KllSketch::<NonNanFloat<f32>>::deserialize(&bytes[..length]).is_err());
     }
 
     let mut with_trailing_data = bytes;
     with_trailing_data.push(0);
-    assert!(KllSketch::<KllFloat<f32>>::deserialize(&with_trailing_data).is_err());
+    assert!(KllSketch::<NonNanFloat<f32>>::deserialize(&with_trailing_data).is_err());
 }
 
 #[test]
-fn test_string_value_reports_the_truncated_field_and_byte_counts() {
-    let bytes = [5, 0, 0, 0, b'a'];
-
-    let error = String::deserialize_value(&mut BytesReader::new(&bytes)).unwrap_err();
-
-    assert_eq!(error.kind(), ErrorKind::InvalidData);
+fn string_value_rejects_truncated_and_invalid_utf8_payloads() {
+    for bytes in [[5, 0, 0, 0, b'a'], [1, 0, 0, 0, 0xff]] {
+        let error = String::decode(&mut BytesReader::new(&bytes)).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidData);
+    }
 }
 
 fn encode_kll_i64(
