@@ -33,6 +33,8 @@ All significant changes to this project will be documented in this file.
 
 ### Bug fixes
 
+* `ThetaIntersection::update` and `TupleIntersection::update` now validate the seed hash of non-empty inputs even after the intersection is empty, and preserve the existing intersection state when an update fails.
+* `ThetaANotB::compute` and `TupleANotB::compute` now validate a non-empty `B` input's seed hash even when `A` is empty, returning `ErrorKind::InvalidArgument` on mismatch.
 * `CpcWrapper::new` now validates CPC compressed preamble coupon counts and flavor flags consistently with `CpcSketch::deserialize`, rejecting corrupt images with contradictory empty/table/window flags or out-of-range coupon counts.
 * `TDigest` and `TDigestMut` deserializers now validate payload length before allocating centroid storage for reference compatibility images.
 * `KllSketch` and `FrequentItemsSketch` now panic if a `String` exceeds `u32::MAX` bytes, preventing a truncated length prefix.

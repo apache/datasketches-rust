@@ -104,14 +104,12 @@ where
             )
         };
 
-        if self.result_state == IntersectionResultState::Empty {
-            return Ok(());
-        }
-
         let (seed_hash, input_theta, input_ordered, input_num_retained) = match sketch.metadata() {
             ThetaFamilySketchMetadata::Empty => {
-                self.result_state = IntersectionResultState::Empty;
-                self.table = table_without_entries(&self.table, MAX_THETA);
+                if self.result_state != IntersectionResultState::Empty {
+                    self.table = table_without_entries(&self.table, MAX_THETA);
+                    self.result_state = IntersectionResultState::Empty;
+                }
                 return Ok(());
             }
             ThetaFamilySketchMetadata::NonEmpty {
@@ -129,23 +127,26 @@ where
             ErrorKind::InvalidArgument,
         )?;
 
+        if self.result_state == IntersectionResultState::Empty {
+            return Ok(());
+        }
+
         let result_theta = self.table.retention_theta().min(input_theta);
-        self.table.set_retention_theta(result_theta);
 
         if self.result_state == IntersectionResultState::NonEmpty && self.table.num_retained() == 0
         {
+            self.table.set_retention_theta(result_theta);
             return Ok(());
         }
 
         if input_num_retained == 0 {
-            self.result_state = IntersectionResultState::NonEmpty;
             self.table = table_without_entries(&self.table, result_theta);
+            self.result_state = IntersectionResultState::NonEmpty;
             return Ok(());
         }
 
         // first update, copy incoming entries
         if self.result_state == IntersectionResultState::Uninitialized {
-            self.result_state = IntersectionResultState::NonEmpty;
             let lg_size = SketchHashTable::<E>::lg_size_from_count_for_rebuild(
                 input_num_retained,
                 HASH_TABLE_REBUILD_THRESHOLD,
@@ -153,7 +154,7 @@ where
             // The retained count is at least one here, so lg_size >= 1 and lg_size - 1 below
             // cannot underflow.
             debug_assert!(lg_size >= 1);
-            self.table = SketchHashTable::for_set_operation(
+            let mut next_table = SketchHashTable::for_set_operation(
                 lg_size,
                 lg_size - 1,
                 result_theta,
@@ -162,7 +163,7 @@ where
             );
             for entry in sketch.entries() {
                 let hash = entry.hash();
-                if !self.table.upsert_entry(hash, |existing| match existing {
+                if !next_table.upsert_entry(hash, |existing| match existing {
                     Some(_) => None,
                     None => Some(entry),
                 }) {
@@ -172,18 +173,20 @@ where
                 }
             }
             // Safety check.
-            if self.table.num_retained() != input_num_retained {
+            if next_table.num_retained() != input_num_retained {
                 return Err(Error::invalid_argument(
                     "num entries mismatch, possibly corrupted input sketch",
                 ));
             }
+            self.table = next_table;
+            self.result_state = IntersectionResultState::NonEmpty;
         } else {
             let max_matches = self.table.num_retained().min(input_num_retained);
             let mut matched_entries = Vec::with_capacity(max_matches);
             let mut count = 0;
             for entry in sketch.entries() {
                 let hash = entry.hash();
-                if hash < self.table.retention_theta() {
+                if hash < result_theta {
                     if let Some(existing) = self.table.entry(hash) {
                         if matched_entries.len() == max_matches {
                             return Err(Error::invalid_argument(
@@ -222,7 +225,7 @@ where
                 // matched_entries is non-empty here (the empty case is handled above), so
                 // lg_size >= 1 and lg_size - 1 below cannot underflow.
                 debug_assert!(lg_size >= 1);
-                self.table = SketchHashTable::for_set_operation(
+                let mut next_table = SketchHashTable::for_set_operation(
                     lg_size,
                     lg_size - 1,
                     result_theta,
@@ -231,7 +234,7 @@ where
                 );
                 for entry in matched_entries {
                     let hash = entry.hash();
-                    if !self.table.upsert_entry(hash, |existing| match existing {
+                    if !next_table.upsert_entry(hash, |existing| match existing {
                         Some(_) => None,
                         None => Some(entry),
                     }) {
@@ -240,6 +243,7 @@ where
                         ));
                     }
                 }
+                self.table = next_table;
             }
         }
         Ok(())

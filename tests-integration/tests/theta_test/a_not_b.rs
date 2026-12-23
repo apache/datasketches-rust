@@ -20,6 +20,7 @@
 //!
 //! The result of `a and not b` retains the keys of `a` that are absent from `b`.
 
+use datasketches::error::ErrorKind;
 use datasketches::theta::CompactThetaSketch;
 use datasketches::theta::ThetaANotB;
 use datasketches::theta::ThetaSketch;
@@ -76,7 +77,7 @@ fn test_seed_mismatch_returns_error() {
     one_other_seed.update("value");
     let good = sketch_with_range(0, 10);
 
-    let a_not_b = ThetaANotB::with_seed(1).unwrap();
+    let a_not_b = ThetaANotB::default();
     assert_that!(
         a_not_b.compute(&one_other_seed, &good, true),
         err(anything())
@@ -85,6 +86,9 @@ fn test_seed_mismatch_returns_error() {
         a_not_b.compute(&good, &one_other_seed, true),
         err(anything())
     );
+    let empty = sketch_with_range(0, 0);
+    let err = a_not_b.compute(&empty, &one_other_seed, true).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidArgument);
 }
 
 #[test]

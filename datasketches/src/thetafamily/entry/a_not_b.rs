@@ -44,10 +44,16 @@ where
     A: EntrySketch,
     B: KeySketch,
 {
-    // If A is empty the result is empty. As with the union and intersection, an empty input
-    // carries no keys, so its seed is not validated and the result uses this operator's seed hash.
+    // Even when A is empty, a non-empty B must match the operator's seed hash.
     let (a_seed_hash, a_theta, a_ordered) = match a.metadata() {
         ThetaFamilySketchMetadata::Empty => {
+            if let ThetaFamilySketchMetadata::NonEmpty {
+                seed_hash: b_seed_hash,
+                ..
+            } = b.metadata()
+            {
+                check_seed_hash(seed_hash, b_seed_hash, "B", ErrorKind::InvalidArgument)?;
+            }
             return Ok(CompactSketchState::empty(seed_hash));
         }
         ThetaFamilySketchMetadata::NonEmpty {

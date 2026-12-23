@@ -15,14 +15,13 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use datasketches::error::ErrorKind;
 use datasketches::theta::CompactThetaSketch;
 use datasketches::theta::ThetaIntersection;
 use datasketches::theta::ThetaSketch;
 use datasketches::theta::ThetaSketchBuilder;
 use datasketches::theta::ThetaSketchView;
 use googletest::assert_that;
-use googletest::prelude::anything;
-use googletest::prelude::err;
 use googletest::prelude::ge;
 use googletest::prelude::near;
 use googletest::prelude::none;
@@ -97,26 +96,67 @@ fn test_seed_mismatch_behaviour_for_empty_sketch() {
 
 #[test]
 fn test_seed_mismatch_behaviour() {
-    let mut one_other_seed = ThetaSketchBuilder::default().seed(2).build().unwrap();
-    one_other_seed.update("value");
-    let mut i = ThetaIntersection::with_seed(1).unwrap();
+    let mut wrong_seed = ThetaSketchBuilder::default().seed(2).build().unwrap();
+    wrong_seed.update("value");
+    let empty = ThetaSketchBuilder::default().seed(2).build().unwrap();
+    let a = sketch_with_range(0, 10);
+    let disjoint = sketch_with_range(10, 10);
 
-    assert_that!(i.update(&one_other_seed), err(anything()));
+    for input in [&empty, &disjoint] {
+        let mut intersection = ThetaIntersection::default();
+        intersection.update(&a).unwrap();
+        intersection.update(input).unwrap();
+        assert!(intersection.to_sketch(true).unwrap().is_empty());
+
+        let err = intersection.update(&wrong_seed).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidArgument);
+        assert!(intersection.has_result());
+        assert!(intersection.to_sketch(true).unwrap().is_empty());
+
+        intersection.update(&a).unwrap();
+        assert!(intersection.to_sketch(true).unwrap().is_empty());
+    }
 }
 
 #[test]
-fn test_terminal_empty_state_ignores_future_updates() {
-    let empty = ThetaSketchBuilder::default().build().unwrap();
+fn test_failed_updates_preserve_intersection() {
+    let exact = sketch_with_range(0, 32);
+    let mut wrong_seed = ThetaSketchBuilder::default().seed(2).build().unwrap();
+    wrong_seed.update("value");
+    let mut sampled = ThetaSketchBuilder::default()
+        .sampling_probability(0.5)
+        .build()
+        .unwrap();
+    for key in 0..32u64 {
+        sampled.update(key);
+    }
 
-    let mut non_empty = ThetaSketchBuilder::default().build().unwrap();
-    non_empty.update("x");
+    // Duplicate the first hash in the second entry after the three-word preamble.
+    let mut bytes = sampled.compact(false).serialize();
+    bytes.copy_within(24..32, 32);
+    let corrupt = CompactThetaSketch::deserialize(&bytes).unwrap();
+    assert!(corrupt.theta64() < exact.theta64());
 
-    let mut i = ThetaIntersection::default();
-    i.update(&empty).unwrap();
-    i.update(&non_empty).unwrap();
+    let expected = exact.compact(true);
+    for invalid in [wrong_seed.compact(false), corrupt] {
+        let mut intersection = ThetaIntersection::default();
+        let err = intersection.update(&invalid).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidArgument);
+        assert!(!intersection.has_result());
+        assert!(intersection.to_sketch(true).is_none());
 
-    let r = i.to_sketch(true).unwrap();
-    assert!(r.is_empty());
+        intersection.update(&exact).unwrap();
+        let err = intersection.update(&invalid).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidArgument);
+        assert!(intersection.has_result());
+        let result = intersection.to_sketch(true).unwrap();
+        assert_eq!(result.theta64(), expected.theta64());
+        assert_eq!(result.num_retained(), expected.num_retained());
+        assert_eq!(
+            result.iter().map(|e| e.hash()).collect::<Vec<_>>(),
+            expected.iter().map(|e| e.hash()).collect::<Vec<_>>()
+        );
+    }
 }
 
 #[test]

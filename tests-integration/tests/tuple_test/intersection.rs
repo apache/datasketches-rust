@@ -17,6 +17,7 @@
 
 use datasketches::common::NumStdDev;
 use datasketches::error::ErrorKind;
+use datasketches::tuple::CompactTupleSketch;
 use datasketches::tuple::SummaryCombinePolicy;
 use datasketches::tuple::SummaryPolicy;
 use datasketches::tuple::TupleIntersection;
@@ -138,16 +139,70 @@ fn logically_non_empty_input_without_retained_entries_is_preserved() {
 
 #[test]
 fn only_non_empty_inputs_require_the_operator_seed() {
-    let empty_other_seed = default_tuple_sketch_builder().seed(2).build().unwrap();
-    let mut non_empty_other_seed = default_tuple_sketch_builder().seed(2).build().unwrap();
-    non_empty_other_seed.update("value", 1u64);
+    let mut wrong_seed = default_tuple_sketch_builder().seed(2).build().unwrap();
+    wrong_seed.update("value", 1u64);
+    let empty = default_tuple_sketch_builder().seed(2).build().unwrap();
+    let a = tuple_sketch_with_range(0, 10);
+    let disjoint = tuple_sketch_with_range(10, 10);
 
-    let mut intersection = TupleIntersection::with_seed(SumPolicy, 1).unwrap();
-    intersection.update(&empty_other_seed).unwrap();
+    for input in [&empty, &disjoint] {
+        let mut intersection = TupleIntersection::new(SumPolicy);
+        intersection.update(&a).unwrap();
+        intersection.update(input).unwrap();
+        assert!(intersection.to_sketch(true).unwrap().is_empty());
 
-    let mut intersection = TupleIntersection::with_seed(SumPolicy, 1).unwrap();
-    let err = intersection.update(&non_empty_other_seed).unwrap_err();
-    assert_eq!(err.kind(), ErrorKind::InvalidArgument);
+        let err = intersection.update(&wrong_seed).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidArgument);
+        assert!(intersection.has_result());
+        assert!(intersection.to_sketch(true).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn failed_updates_preserve_intersection() {
+    let exact = tuple_sketch_with_range(0, 32);
+    let mut wrong_seed = default_tuple_sketch_builder().seed(2).build().unwrap();
+    wrong_seed.update("value", 1u64);
+    let mut sampled = default_tuple_sketch_builder()
+        .sampling_probability(0.5)
+        .build()
+        .unwrap();
+    for key in 0..32u64 {
+        sampled.update(key, 1u64);
+    }
+
+    // Duplicate the first hash in the second entry after the three-word preamble.
+    let mut bytes = sampled.compact(false).serialize();
+    bytes.copy_within(24..32, 40);
+    let corrupt = CompactTupleSketch::<u64>::deserialize(&bytes).unwrap();
+    assert!(corrupt.theta64() < exact.theta64());
+
+    let expected = exact.compact(true);
+    for invalid in [wrong_seed.compact(false), corrupt] {
+        let mut intersection = TupleIntersection::new(SumPolicy);
+        let err = intersection.update(&invalid).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidArgument);
+        assert!(!intersection.has_result());
+        assert!(intersection.to_sketch(true).is_none());
+
+        intersection.update(&exact).unwrap();
+        let err = intersection.update(&invalid).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidArgument);
+        assert!(intersection.has_result());
+        let result = intersection.to_sketch(true).unwrap();
+        assert_eq!(result.theta64(), expected.theta64());
+        assert_eq!(result.num_retained(), expected.num_retained());
+        assert_eq!(
+            result
+                .iter()
+                .map(|e| (e.hash(), *e.summary()))
+                .collect::<Vec<_>>(),
+            expected
+                .iter()
+                .map(|e| (e.hash(), *e.summary()))
+                .collect::<Vec<_>>()
+        );
+    }
 }
 
 #[test]
