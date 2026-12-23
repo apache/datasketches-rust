@@ -509,7 +509,9 @@ impl UddSketch {
         Ok(Some(estimates))
     }
 
-    /// Serializes this sketch into bytes in the DataSketches UDDSketch binary format.
+    /// Serializes this sketch using version 1 of the DataSketches UDDSketch binary format.
+    ///
+    /// See [`Self::serialize_compressed`] for a smaller representation of many weighted sketches.
     ///
     /// This format is experimental. See the [module documentation](crate::uddsketch#serialization)
     /// for format compatibility notes.
@@ -527,10 +529,22 @@ impl UddSketch {
     /// # Ok::<(), datasketches::error::Error>(())
     /// ```
     pub fn serialize(&self) -> Vec<u8> {
-        serialize_sketch(self)
+        serialize_sketch(self, false)
     }
 
-    /// Deserializes a sketch from the DataSketches UDDSketch binary format.
+    /// Serializes this sketch with lossless compression of weighted bucket runs.
+    ///
+    /// This can reduce the size of sketches with many nearby buckets and small counts. Wide
+    /// gaps or large weights can make the result slightly larger than [`Self::serialize`].
+    /// Sketches without a full block of weighted buckets use the version 1 format.
+    ///
+    /// Readers must support version 2 of the [experimental format](crate::uddsketch#serialization).
+    /// Use [`Self::serialize`] when exchanging data with version 1 readers.
+    pub fn serialize_compressed(&self) -> Vec<u8> {
+        serialize_sketch(self, true)
+    }
+
+    /// Deserializes a sketch written by [`Self::serialize`] or [`Self::serialize_compressed`].
     ///
     /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
     /// to decode a single frame from a concatenated or padded buffer.
@@ -548,8 +562,8 @@ impl UddSketch {
         BytesReader::decode_complete(bytes, "UDDSketch", deserialize_sketch)
     }
 
-    /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the
-    /// decoded sketch and the remaining unread bytes.
+    /// Deserializes one version 1 or version 2 sketch frame from the front of `bytes`, returning
+    /// the decoded sketch and the remaining unread bytes.
     ///
     /// # Errors
     ///
