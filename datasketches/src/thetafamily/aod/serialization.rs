@@ -208,6 +208,12 @@ pub fn deserialize_compact<T: ArrayOfNumbersValue>(
         ));
     }
     if is_empty {
+        let trailing_bytes = cursor.remaining().len();
+        if trailing_bytes != 0 {
+            return Err(Error::deserial(format!(
+                "expected end of ArrayOfNumbers image, found {trailing_bytes} trailing bytes"
+            )));
+        }
         return Ok(CompactArrayOfNumbersSketch::empty(
             expected_seed_hash,
             num_values,
@@ -222,6 +228,12 @@ pub fn deserialize_compact<T: ArrayOfNumbersValue>(
     )?;
 
     if !has_entries {
+        let trailing_bytes = cursor.remaining().len();
+        if trailing_bytes != 0 {
+            return Err(Error::deserial(format!(
+                "expected end of ArrayOfNumbers image, found {trailing_bytes} trailing bytes"
+            )));
+        }
         return Ok(CompactArrayOfNumbersSketch::from_raw_parts(
             false,
             is_ordered,
@@ -256,7 +268,7 @@ pub fn deserialize_compact<T: ArrayOfNumbersValue>(
         Error::insufficient_data_of("ArrayOfNumbers entries", "payload length overflows usize")
     })?;
     let available_bytes = cursor.remaining().len();
-    if available_bytes < required_bytes {
+    if available_bytes != required_bytes {
         return Err(Error::insufficient_data_of(
             "ArrayOfNumbers entries",
             format_args!("expected {required_bytes} bytes, got {available_bytes}"),

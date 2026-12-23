@@ -279,7 +279,7 @@ fn assert_invalid_data(bytes: &[u8]) {
 }
 
 #[test]
-fn truncated_images_are_rejected() {
+fn truncated_and_trailing_images_are_rejected() {
     let bytes = fs::read(serialization_test_data(
         "rust_generated_files",
         "aod_3_n10_rust.sk",
@@ -287,6 +287,17 @@ fn truncated_images_are_rejected() {
     .unwrap();
     for end in [0, 1, 7, 15, 16, 23, 24, bytes.len() - 1] {
         assert_invalid_data(&bytes[..end]);
+    }
+
+    for filename in [
+        "aod_1_n0_rust.sk",
+        "aod_1_non_empty_no_entries_rust.sk",
+        "aod_3_n10_rust.sk",
+    ] {
+        let mut bytes =
+            fs::read(serialization_test_data("rust_generated_files", filename)).unwrap();
+        bytes.push(0);
+        assert_invalid_data(&bytes);
     }
 }
 
@@ -519,6 +530,22 @@ fn f32_serialization_matches_go() {
         .map(|entry| (entry.hash(), entry.values().to_vec()))
         .collect();
     assert_eq!(actual_entries, expected_entries);
+}
+
+#[test]
+fn cross_type_deserialization_is_rejected() {
+    let mut f64_sketch = ArrayOfDoublesSketchBuilder::default()
+        .num_values(1)
+        .build()
+        .unwrap();
+    f64_sketch.update(1_i64, [1.0]).unwrap();
+    let f64_bytes = f64_sketch.compact(true).serialize();
+    let error = CompactArrayOfNumbersSketch::<f32>::deserialize(&f64_bytes).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
+
+    let f32_bytes = hex_bytes(GO_F32_N10_HEX);
+    let error = CompactArrayOfDoublesSketch::deserialize(&f32_bytes).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
 }
 
 #[test]
