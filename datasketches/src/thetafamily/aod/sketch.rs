@@ -549,9 +549,10 @@ impl<T: ArrayOfNumbersValue> CompactArrayOfNumbersSketch<T> {
 
     /// Serializes this sketch into the compact ArrayOfNumbers binary format.
     ///
-    /// The serialized data can be read by other DataSketches implementations when `num_values` is
-    /// in `1..=127`. Values in `128..=255` can be read by DataSketches C++ and Go, but not by
-    /// DataSketches Java. Empty sketches serialize with a zero seed hash.
+    /// The serialized data can be read by other DataSketches implementations when both sides use
+    /// the same element type `T`. Compact images do not tag `T`. DataSketches Java supports only
+    /// `f64` with `num_values` in `1..=127`; DataSketches C++ and Go also support `f32` and
+    /// `num_values` in `128..=255`. Empty sketches serialize with a zero seed hash.
     pub fn serialize(&self) -> Vec<u8> {
         serialize_compact(self)
     }
@@ -559,10 +560,12 @@ impl<T: ArrayOfNumbersValue> CompactArrayOfNumbersSketch<T> {
     /// Deserializes a compact ArrayOfNumbers sketch using the default seed.
     ///
     /// Also accepts data serialized by other DataSketches implementations when encoded in the
-    /// compact ArrayOfNumbers format (`sketch_type = 3`). DataSketches Java's updatable
+    /// compact ArrayOfNumbers format (`sketch_type = 3`) and both sides use the same element type
+    /// `T`. Compact images do not tag `T`, so `T` must match the serialized values. DataSketches
+    /// Java supports only `f64` with `num_values` in `1..=127`; DataSketches C++ and Go also
+    /// support `f32` and `num_values` in `128..=255`. DataSketches Java's updatable
     /// (`sketch_type = 2`) and union (`sketch_type = 4`) images must be compacted via
-    /// `.compact()` or `.getResult()` before exchange. Images with `num_values` in `128..=255` can
-    /// originate from DataSketches C++ and Go, but not from DataSketches Java.
+    /// `.compact()` or `.getResult()` before exchange.
     ///
     /// # Errors
     ///
@@ -575,11 +578,13 @@ impl<T: ArrayOfNumbersValue> CompactArrayOfNumbersSketch<T> {
     /// Deserializes a compact ArrayOfNumbers sketch using `seed`.
     ///
     /// Also accepts data serialized by other DataSketches implementations when encoded in the
-    /// compact ArrayOfNumbers format (`sketch_type = 3`). DataSketches Java's updatable
+    /// compact ArrayOfNumbers format (`sketch_type = 3`) and both sides use the same element type
+    /// `T`. Compact images do not tag `T`, so `T` must match the serialized values. DataSketches
+    /// Java supports only `f64` with `num_values` in `1..=127`; DataSketches C++ and Go also
+    /// support `f32` and `num_values` in `128..=255`. DataSketches Java's updatable
     /// (`sketch_type = 2`) and union (`sketch_type = 4`) images must be compacted via
-    /// `.compact()` or `.getResult()` before exchange. Images with `num_values` in `128..=255` can
-    /// originate from DataSketches C++ and Go, but not from DataSketches Java. Empty sketches use
-    /// the hash of `seed` regardless of the stored seed hash.
+    /// `.compact()` or `.getResult()` before exchange. Empty sketches use the hash of `seed`
+    /// regardless of the stored seed hash.
     ///
     /// # Errors
     ///

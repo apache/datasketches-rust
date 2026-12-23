@@ -192,9 +192,10 @@ impl<T: ArrayOfNumbersValue> ArrayOfNumbersUnion<T> {
     /// `self.to_sketch(ordered).serialize()`, and identical bytes when `ordered` is `true`,
     /// without allocating an intermediate compact sketch's value buffer.
     ///
-    /// The serialized data can be read by other DataSketches implementations when `num_values` is
-    /// in `1..=127`. Values in `128..=255` can be read by DataSketches C++ and Go, but not by
-    /// DataSketches Java.
+    /// The serialized data can be read by other DataSketches implementations when both sides use
+    /// the same element type `T`. Compact images do not tag `T`. DataSketches Java supports only
+    /// `f64` with `num_values` in `1..=127`; DataSketches C++ and Go also support `f32` and
+    /// `num_values` in `128..=255`.
     ///
     /// # Examples
     ///
