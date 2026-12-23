@@ -33,6 +33,7 @@ All significant changes to this project will be documented in this file.
 
 ### Bug fixes
 
+* `HllSketch::deserialize` now validates HLL4 `cur_min`, `num_at_cur_min`, register value bounds, and auxiliary table consistency, as well as HLL6 `num_zeros` and HLL8 `cur_min`/`num_at_cur_min` counts against the decoded registers, returning `InvalidData` on inconsistent images instead of panicking on subsequent operations.
 * `CpcWrapper::new` now validates CPC compressed preamble coupon counts and flavor flags consistently with `CpcSketch::deserialize`, rejecting corrupt images with contradictory empty/table/window flags or out-of-range coupon counts.
 * `TDigest` and `TDigestMut` deserializers now validate payload length before allocating centroid storage for reference compatibility images.
 * `KllSketch` and `FrequentItemsSketch` now panic if a `String` exceeds `u32::MAX` bytes, preventing a truncated length prefix.

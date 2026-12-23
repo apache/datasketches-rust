@@ -304,10 +304,11 @@ impl Array4 {
         let aux_count = cursor
             .read_u32_le()
             .map_err(insufficient_data("aux_count"))?;
-        if num_at_cur_min as usize > k || aux_count as usize > k {
-            return Err(Error::deserial(
-                "HLL4 register or auxiliary count exceeds k",
-            ));
+        if cur_min > 63 {
+            return Err(Error::deserial("HLL4 minimum exceeds 63"));
+        }
+        if num_at_cur_min == 0 || num_at_cur_min as usize > k || aux_count as usize > k {
+            return Err(Error::deserial("invalid HLL4 minimum or auxiliary count"));
         }
         let (aux_slots, compact) = match aux_format {
             AuxFormat::Compact => (aux_count as usize, true),
@@ -331,6 +332,23 @@ impl Array4 {
             .read_slice(required_bytes)
             .map_err(insufficient_data("HLL4 payload"))?;
         let (register_bytes, aux_bytes) = payload.split_at(num_bytes);
+        let mut actual_num_at_cur_min = 0;
+        let mut aux_nibble_count = 0;
+        for &byte in register_bytes {
+            for raw in [byte & 15, byte >> 4] {
+                match raw {
+                    0 => actual_num_at_cur_min += 1,
+                    AUX_TOKEN => aux_nibble_count += 1,
+                    _ if raw > 63 - cur_min => {
+                        return Err(Error::deserial("HLL4 register value exceeds 63"));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if actual_num_at_cur_min != num_at_cur_min || aux_nibble_count != aux_count {
+            return Err(Error::deserial("HLL4 counts disagree with registers"));
+        }
         let bytes = register_bytes.into();
 
         let mut aux_map = None;
@@ -348,6 +366,14 @@ impl Array4 {
                     return Err(Error::deserial(
                         "HLL4 auxiliary entries must be non-empty and unique",
                     ));
+                }
+                if !(cur_min + AUX_TOKEN..=63).contains(&value) {
+                    return Err(Error::deserial("invalid HLL4 auxiliary value"));
+                }
+                let byte = register_bytes[(slot >> 1) as usize];
+                let raw = if slot & 1 == 0 { byte & 15 } else { byte >> 4 };
+                if raw != AUX_TOKEN {
+                    return Err(Error::deserial("HLL4 auxiliary slot lacks a token"));
                 }
                 aux.insert(slot, value);
                 decoded_count += 1;

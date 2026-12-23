@@ -153,10 +153,20 @@ impl Array6 {
                 "HLL6 zero count must not exceed k and auxiliary count must be zero",
             ));
         }
-        let bytes = cursor
+        let registers = cursor
             .read_slice(num_bytes)
-            .map_err(insufficient_data("HLL6 payload"))?
-            .into();
+            .map_err(insufficient_data("HLL6 payload"))?;
+        let mut actual_num_zeros = 0;
+        for c in registers[..num_bytes - 1].chunks_exact(3) {
+            let packed = u32::from_le_bytes([c[0], c[1], c[2], 0]);
+            for shift in [0, 6, 12, 18] {
+                actual_num_zeros += u32::from((packed >> shift) & 63 == 0);
+            }
+        }
+        if actual_num_zeros != num_zeros {
+            return Err(Error::deserial("HLL6 zero count disagrees with registers"));
+        }
+        let bytes = registers.into();
 
         let estimator = Estimator::from_serialized(hip_accum, kxq0, kxq1, ooo);
 

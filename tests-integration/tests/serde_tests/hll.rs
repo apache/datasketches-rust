@@ -422,6 +422,99 @@ fn hll_mode_round_trip_preserves_registers_and_rejects_truncation() {
 }
 
 #[test]
+fn hll4_rejects_inconsistent_registers_and_aux_entries() {
+    let mut sketch = HllSketch::new(9, HllType::Hll4).unwrap();
+    for value in 0..100 {
+        sketch.update(value);
+    }
+    let mut image = sketch.serialize();
+    image.truncate(40 + 256);
+    image[40..].fill(0x11);
+
+    // Only the first two slots vary. Each auxiliary pair is (slot, absolute value).
+    for (cur_min, first_byte, num_at_min, aux) in [
+        (64, 0x10, 1_u32, None),
+        (250, 0x10, 1, None),
+        (0, 0x11, 0, None),
+        (0, 0x10, 2, None),
+        (60, 0x40, 1, None),
+        (0, 0xf0, 1, None),
+        (0, 0xf0, 1, Some((0_u32, 15_u32))),
+        (0, 0x10, 1, Some((1, 15))),
+        (1, 0xf0, 1, Some((1, 15))),
+        (50, 0x0f, 1, Some((0, 63))),
+    ] {
+        let mut malformed = image.clone();
+        malformed[6] = cur_min;
+        malformed[32..36].copy_from_slice(&num_at_min.to_le_bytes());
+        malformed[36..40].copy_from_slice(&u32::from(aux.is_some()).to_le_bytes());
+        malformed[40] = first_byte;
+        if let Some((slot, value)) = aux {
+            malformed.extend_from_slice(&((value << 26) | slot).to_le_bytes());
+        }
+        let err = HllSketch::deserialize(&malformed).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidData);
+    }
+}
+
+#[test]
+fn hll6_and_hll8_reject_inconsistent_zero_counts() {
+    for hll_type in [HllType::Hll6, HllType::Hll8] {
+        let mut sketch = HllSketch::new(9, hll_type).unwrap();
+        for value in 0..100 {
+            sketch.update(value);
+        }
+        let mut malformed = sketch.serialize();
+        let num_zeros = u32::from_le_bytes(malformed[32..36].try_into().unwrap());
+        for count in [0, num_zeros - 1, num_zeros + 1] {
+            malformed[32..36].copy_from_slice(&count.to_le_bytes());
+            let err = HllSketch::deserialize(&malformed).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::InvalidData);
+        }
+    }
+}
+
+#[test]
+fn hll8_validates_and_normalizes_java_union_cur_min() {
+    let mut sketch = HllSketch::new(9, HllType::Hll8).unwrap();
+    for value in 0..32_768 {
+        sketch.update(value);
+    }
+    let mut bytes = sketch.serialize();
+    let registers = &bytes[40..];
+    let cur_min = *registers.iter().min().unwrap();
+    assert!(cur_min > 1);
+    let count = registers.iter().filter(|&&v| v == cur_min).count() as u32;
+    let above_min = registers.iter().position(|&v| v > cur_min).unwrap();
+    bytes[6] = cur_min;
+    bytes[32..36].copy_from_slice(&count.to_le_bytes());
+
+    let mut restored = HllSketch::deserialize(&bytes).unwrap();
+    assert_eq!(restored.estimate(), sketch.estimate());
+    for value in 32_768..33_792 {
+        sketch.update(value);
+        restored.update(value);
+    }
+    let normalized = restored.serialize();
+    assert_eq!(normalized[6], 0);
+    assert_eq!(&normalized[32..36], &0_u32.to_le_bytes());
+    assert_eq!(normalized, sketch.serialize());
+
+    for (minimum, declared) in [(64, count), (cur_min - 1, 0), (cur_min, count + 1)] {
+        let mut malformed = bytes.clone();
+        malformed[6] = minimum;
+        malformed[32..36].copy_from_slice(&declared.to_le_bytes());
+        let err = HllSketch::deserialize(&malformed).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidData);
+    }
+    for value in [cur_min - 1, 64] {
+        bytes[40 + above_min] = value;
+        let err = HllSketch::deserialize(&bytes).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidData);
+    }
+}
+
+#[test]
 fn hll8_rejects_register_values_above_63() {
     let mut sketch = HllSketch::new(9, HllType::Hll8).unwrap();
     for value in 0..100 {

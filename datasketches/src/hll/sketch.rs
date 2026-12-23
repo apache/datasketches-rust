@@ -474,9 +474,12 @@ impl HllSketch {
                     HllType::Hll6 => {
                         Mode::Array6(Array6::deserialize_registers(cursor, lg_config_k, ooo)?)
                     }
-                    HllType::Hll8 => {
-                        Mode::Array8(Array8::deserialize_registers(cursor, lg_config_k, ooo)?)
-                    }
+                    HllType::Hll8 => Mode::Array8(Array8::deserialize_registers(
+                        cursor,
+                        state,
+                        lg_config_k,
+                        ooo,
+                    )?),
                 }
             }
             mode => return Err(Error::deserial(format!("invalid mode: {mode}"))),

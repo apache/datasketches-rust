@@ -248,9 +248,13 @@ impl Array8 {
 
     pub fn deserialize_registers(
         cursor: &mut BytesReader<'_>,
+        cur_min: u8,
         lg_config_k: u8,
         ooo: bool,
     ) -> Result<Self, Error> {
+        if cur_min > 63 {
+            return Err(Error::deserial("HLL8 cur_min exceeds 63"));
+        }
         let k = 1usize << lg_config_k;
 
         let hip_accum = cursor
@@ -259,27 +263,59 @@ impl Array8 {
         let kxq0 = cursor.read_f64_le().map_err(insufficient_data("kxq0"))?;
         let kxq1 = cursor.read_f64_le().map_err(insufficient_data("kxq1"))?;
 
-        // Read num_at_cur_min (for Array8, this is num_zeros since cur_min=0)
-        let num_zeros = cursor
+        let num_at_cur_min = cursor
             .read_u32_le()
-            .map_err(insufficient_data("num_zeros"))?;
+            .map_err(insufficient_data("num_at_cur_min"))?;
         let aux_count = cursor
             .read_u32_le()
             .map_err(insufficient_data("aux_count"))?;
-        if num_zeros as usize > k || aux_count != 0 {
+        if num_at_cur_min as usize > k || aux_count != 0 {
             return Err(Error::deserial(
-                "HLL8 zero count must not exceed k and auxiliary count must be zero",
+                "HLL8 num_at_cur_min must not exceed k and auxiliary count must be zero",
             ));
         }
         let registers = cursor
             .read_slice(k)
             .map_err(insufficient_data("HLL8 payload"))?;
-        if registers
-            .chunks(256)
-            .any(|block| block.iter().fold(0u8, |acc, &value| acc | value) > 63)
-        {
-            return Err(Error::deserial("HLL8 register value exceeds 63"));
-        }
+        let num_zeros = if cur_min == 0 {
+            let mut actual_num_zeros = 0;
+            for block in registers.chunks(256) {
+                let mut bits = 0;
+                for &value in block {
+                    bits |= value;
+                    actual_num_zeros += u32::from(value == 0);
+                }
+                if bits > 63 {
+                    return Err(Error::deserial("HLL8 register value exceeds 63"));
+                }
+            }
+            if actual_num_zeros != num_at_cur_min {
+                return Err(Error::deserial("HLL8 zero count disagrees with registers"));
+            }
+            actual_num_zeros
+        } else {
+            // Java Union can report a positive minimum and its count even for HLL8.
+            let mut actual_num_at_cur_min = 0;
+            for block in registers.chunks(256) {
+                let mut bits = 0;
+                for &value in block {
+                    if value < cur_min {
+                        return Err(Error::deserial("HLL8 register value below cur_min"));
+                    }
+                    bits |= value;
+                    actual_num_at_cur_min += u32::from(value == cur_min);
+                }
+                if bits > 63 {
+                    return Err(Error::deserial("HLL8 register value exceeds 63"));
+                }
+            }
+            if num_at_cur_min == 0 || actual_num_at_cur_min != num_at_cur_min {
+                return Err(Error::deserial(
+                    "HLL8 num_at_cur_min disagrees with registers",
+                ));
+            }
+            0
+        };
 
         let bytes = registers.into();
         let estimator = Estimator::from_serialized(hip_accum, kxq0, kxq1, ooo);
