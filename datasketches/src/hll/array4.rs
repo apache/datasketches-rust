@@ -22,6 +22,7 @@ use crate::common::NumStdDev;
 use crate::error::Error;
 use crate::hll::Coupon;
 use crate::hll::HllType;
+use crate::hll::array8::Array8;
 use crate::hll::aux_map::AuxMap;
 use crate::hll::aux_map::lg_aux_arr_ints;
 use crate::hll::estimator::EstimateState;
@@ -74,6 +75,63 @@ impl Array4 {
             aux_map: None,
             estimator: Estimator::new(lg_config_k),
         }
+    }
+
+    pub fn from_array8(src: &Array8, lg_config_k: u8) -> Self {
+        let cur_min = src.values().iter().copied().min().unwrap_or(0);
+        let mut bytes = vec![0u8; 1 << (lg_config_k - 1)].into_boxed_slice();
+        let mut num_at_cur_min = 0;
+        let mut aux_map = None;
+        let mut encode = |slot, value: u8| {
+            let delta = value - cur_min;
+            num_at_cur_min += u32::from(delta == 0);
+            if delta >= AUX_TOKEN {
+                aux_map
+                    .get_or_insert_with(|| AuxMap::new(lg_config_k))
+                    .insert(slot, value);
+                AUX_TOKEN
+            } else {
+                delta
+            }
+        };
+        for (i, pair) in src.values().chunks_exact(2).enumerate() {
+            let slot = (2 * i) as u32;
+            let lo = encode(slot, pair[0]);
+            let hi = encode(slot + 1, pair[1]);
+            bytes[i] = lo | (hi << 4);
+        }
+        Self {
+            lg_config_k,
+            bytes,
+            cur_min,
+            num_at_cur_min,
+            aux_map,
+            estimator: src.estimation_parts().1.clone(),
+        }
+    }
+
+    pub fn to_array8(&self) -> Array8 {
+        let mut bytes = vec![0u8; 1 << self.lg_config_k].into_boxed_slice();
+        let decode = |slot, raw| {
+            if raw < AUX_TOKEN {
+                self.cur_min + raw
+            } else {
+                self.aux_map
+                    .as_ref()
+                    .and_then(|map| map.get(slot))
+                    .unwrap_or(self.cur_min)
+            }
+        };
+        let mut num_zeros = 0;
+        for (i, &byte) in self.bytes.iter().enumerate() {
+            let slot = (2 * i) as u32;
+            let v0 = decode(slot, byte & 15);
+            let v1 = decode(slot + 1, byte >> 4);
+            bytes[2 * i] = v0;
+            bytes[2 * i + 1] = v1;
+            num_zeros += u32::from(v0 == 0) + u32::from(v1 == 0);
+        }
+        Array8::from_parts(self.lg_config_k, bytes, num_zeros, self.estimator.clone())
     }
 
     #[inline]
@@ -344,7 +402,7 @@ impl Array4 {
                 }
                 let slot = coupon.slot() & ((1 << lg_config_k) - 1);
                 let value = coupon.value();
-                if coupon.is_empty() || aux.get(slot).is_some() {
+                if value == 0 || aux.get(slot).is_some() {
                     return Err(Error::deserial(
                         "HLL4 auxiliary entries must be non-empty and unique",
                     ));
@@ -380,13 +438,7 @@ impl Array4 {
     pub fn serialize(&self, lg_config_k: u8) -> Vec<u8> {
         let num_bytes = 1 << (lg_config_k - 1);
 
-        let aux_entries: Vec<(u32, u8)> = if let Some(aux) = &self.aux_map {
-            aux.iter().collect()
-        } else {
-            vec![]
-        };
-
-        let aux_count = aux_entries.len() as u32;
+        let aux_count = self.aux_map.as_ref().map_or(0, AuxMap::len) as u32;
         let total_size = HLL_PREAMBLE_SIZE + num_bytes + (aux_count as usize * COUPON_SIZE_BYTES);
         let mut bytes = BytesWriter::with_capacity(total_size);
 
@@ -402,8 +454,10 @@ impl Array4 {
 
         bytes.write_slice(&self.bytes);
 
-        for (slot, value) in aux_entries.iter().copied() {
-            bytes.write_u32_le(Coupon::pack(slot, value).raw());
+        if let Some(aux) = &self.aux_map {
+            for (slot, value) in aux.iter() {
+                bytes.write_u32_le(Coupon::pack(slot, value).raw());
+            }
         }
 
         bytes.into_bytes()

@@ -483,7 +483,8 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
             .checked_add(other.stream_weight)
             .expect("total stream weight overflow");
         for (item, count) in other.hash_map.iter() {
-            self.update_with_weight_ref(item, count);
+            self.hash_map.adjust_or_put_value_ref(item, count);
+            self.maybe_resize_or_purge();
         }
         self.offset += other.offset;
         self.stream_weight = merged_total;

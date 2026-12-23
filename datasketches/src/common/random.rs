@@ -23,8 +23,29 @@
 //! used here match Sebastiano Vigna's public-domain reference
 //! implementation, <https://prng.di.unimi.it/splitmix64.c>.
 
+#[cfg(any(
+    test,
+    feature = "density",
+    feature = "kll",
+    feature = "quantiles",
+    feature = "req"
+))]
 use std::cell::Cell;
+#[cfg(any(
+    test,
+    feature = "density",
+    feature = "kll",
+    feature = "quantiles",
+    feature = "req"
+))]
 use std::collections::hash_map::RandomState;
+#[cfg(any(
+    test,
+    feature = "density",
+    feature = "kll",
+    feature = "quantiles",
+    feature = "req"
+))]
 use std::hash::BuildHasher;
 
 /// Advances a SplitMix64 state by one step, returning `(next_state, output)`.
@@ -51,10 +72,24 @@ fn next_u64(state: u64) -> (u64, u64) {
 /// The seed is derived from `RandomState`'s randomized hash keys and the current
 /// thread's id so that threads in one process start at unrelated points of the
 /// cycle.
+#[cfg(any(
+    test,
+    feature = "density",
+    feature = "kll",
+    feature = "quantiles",
+    feature = "req"
+))]
 fn random_seed() -> u64 {
     RandomState::new().hash_one(std::thread::current().id())
 }
 
+#[cfg(any(
+    test,
+    feature = "density",
+    feature = "kll",
+    feature = "quantiles",
+    feature = "req"
+))]
 thread_local! {
     /// The calling thread's SplitMix64 state, seeded on first use.
     static STATE: Cell<u64> = Cell::new(random_seed());
@@ -65,6 +100,13 @@ thread_local! {
 /// The call is a handful of arithmetic operations on thread-local state: it
 /// never allocates, locks, or blocks. The first call on a thread seeds that
 /// thread's state.
+#[cfg(any(
+    test,
+    feature = "density",
+    feature = "kll",
+    feature = "quantiles",
+    feature = "req"
+))]
 #[inline]
 fn next_thread_seed() -> u64 {
     STATE.with(|state| {
@@ -79,6 +121,13 @@ fn next_thread_seed() -> u64 {
 pub struct SplitMix64(u64);
 
 impl SplitMix64 {
+    #[cfg(any(
+        test,
+        feature = "density",
+        feature = "kll",
+        feature = "quantiles",
+        feature = "req"
+    ))]
     #[inline]
     pub fn from_thread_rng() -> Self {
         Self(next_thread_seed())
@@ -96,6 +145,13 @@ impl SplitMix64 {
         value
     }
 
+    #[cfg(any(
+        test,
+        feature = "density",
+        feature = "kll",
+        feature = "quantiles",
+        feature = "req"
+    ))]
     #[inline]
     pub fn random_bit(&mut self) -> bool {
         self.next_u64() & 1 == 1

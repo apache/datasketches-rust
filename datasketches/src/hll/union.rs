@@ -543,73 +543,27 @@ fn merge_array_with_downsample(
 /// Changing representation preserves the estimate state; replaying registers alone would change
 /// HIP.
 fn convert_array8_to_type(src: &Array8, lg_config_k: u8, ty: HllType) -> HllSketch {
-    let state = src.estimate_state();
-    match ty {
-        HllType::Hll8 => HllSketch::from_mode(lg_config_k, Mode::Array8(src.clone())),
-        HllType::Hll6 => {
-            let mut array6 = Array6::new(lg_config_k);
-            for slot in 0..src.num_registers() {
-                let val = src.values()[slot];
-                if val > 0 {
-                    let clamped_val = val.min(63);
-                    let coupon = Coupon::pack(slot as u32, clamped_val);
-                    array6.update(coupon);
-                }
-            }
-            array6.restore_estimate_state(state);
-
-            HllSketch::from_mode(lg_config_k, Mode::Array6(array6))
-        }
-        HllType::Hll4 => {
-            let mut array4 = Array4::new(lg_config_k);
-            for slot in 0..src.num_registers() {
-                let val = src.values()[slot];
-                if val > 0 {
-                    let coupon = Coupon::pack(slot as u32, val);
-                    array4.update(coupon);
-                }
-            }
-            array4.restore_estimate_state(state);
-
-            HllSketch::from_mode(lg_config_k, Mode::Array4(array4))
-        }
-    }
-}
-
-fn copy_array46_via_coupons(dst: &mut Array8, num_registers: usize, get_value: impl Fn(u32) -> u8) {
-    for slot in 0..num_registers {
-        let val = get_value(slot as u32);
-        if val > 0 {
-            let coupon = Coupon::pack(slot as u32, val);
-            dst.update(coupon);
-        }
-    }
+    let mode = match ty {
+        HllType::Hll8 => Mode::Array8(src.clone()),
+        HllType::Hll6 => Mode::Array6(Array6::from_array8(src, lg_config_k)),
+        HllType::Hll4 => Mode::Array4(Array4::from_array8(src, lg_config_k)),
+    };
+    HllSketch::from_mode(lg_config_k, mode)
 }
 
 /// Preserves the source estimate state because the result represents the same logical sketch.
 fn copy_or_downsample(src_mode: ArrayMode<'_>, src_lg_k: u8, tgt_lg_k: u8) -> Array8 {
-    let state = src_mode.estimate_state();
-
-    let mut result = if src_lg_k <= tgt_lg_k {
-        match src_mode {
+    if src_lg_k <= tgt_lg_k {
+        return match src_mode {
             ArrayMode::Array8(src) => src.clone(),
-            ArrayMode::Array6(src) => {
-                let mut result = Array8::new(src_lg_k);
-                copy_array46_via_coupons(&mut result, src.num_registers(), |slot| src.get(slot));
-                result
-            }
-            ArrayMode::Array4(src) => {
-                let mut result = Array8::new(src_lg_k);
-                copy_array46_via_coupons(&mut result, src.num_registers(), |slot| src.get(slot));
-                result
-            }
-        }
-    } else {
-        let mut result = Array8::new(tgt_lg_k);
-        merge_array_with_downsample(&mut result, tgt_lg_k, src_mode, src_lg_k);
-        result
-    };
+            ArrayMode::Array6(src) => src.to_array8(),
+            ArrayMode::Array4(src) => src.to_array8(),
+        };
+    }
 
+    let state = src_mode.estimate_state();
+    let mut result = Array8::new(tgt_lg_k);
+    merge_array_with_downsample(&mut result, tgt_lg_k, src_mode, src_lg_k);
     result.restore_estimate_state(state);
     result
 }

@@ -625,11 +625,7 @@ impl<T: CountMinValue> CountMinSketch<T> {
         deserializer.deserialize_frame(bytes)
     }
 
-    fn deserialize_inner(
-        cursor: &mut BytesReader<'_>,
-        seed: u64,
-        require_eof: bool,
-    ) -> Result<Self, Error> {
+    fn deserialize_inner(cursor: &mut BytesReader<'_>, seed: u64) -> Result<Self, Error> {
         let preamble_longs = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_longs"))?;
@@ -667,9 +663,6 @@ impl<T: CountMinValue> CountMinSketch<T> {
             serial_version.entries_for_config(num_hashes, num_buckets, ErrorKind::InvalidData)?;
         let is_empty = (flags & FLAGS_IS_EMPTY) != 0;
         if is_empty {
-            if require_eof {
-                cursor.ensure_consumed("CountMin")?;
-            }
             return Ok(Self::make(
                 num_hashes,
                 num_buckets,
@@ -759,7 +752,7 @@ impl<T: CountMinValue> CountMinSketch<T> {
 impl<T: CountMinValue> Deserializer<CountMinSketch<T>> for SeededDeserializer {
     fn deserialize(self, bytes: &[u8]) -> Result<CountMinSketch<T>, Error> {
         BytesReader::decode_complete(bytes, "CountMin", |cursor| {
-            CountMinSketch::deserialize_inner(cursor, self.seed(), true)
+            CountMinSketch::deserialize_inner(cursor, self.seed())
         })
     }
 }
@@ -767,7 +760,7 @@ impl<T: CountMinValue> Deserializer<CountMinSketch<T>> for SeededDeserializer {
 impl<T: CountMinValue> FrameDeserializer<CountMinSketch<T>> for SeededDeserializer {
     fn deserialize_frame(self, bytes: &[u8]) -> Result<(CountMinSketch<T>, &[u8]), Error> {
         BytesReader::decode_frame(bytes, |cursor| {
-            CountMinSketch::deserialize_inner(cursor, self.seed(), false)
+            CountMinSketch::deserialize_inner(cursor, self.seed())
         })
     }
 }
