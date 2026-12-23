@@ -294,6 +294,72 @@ impl UddSketch {
     /// # Ok::<(), datasketches::error::Error>(())
     /// ```
     pub fn merge(&mut self, other: &Self) -> Result<(), Error> {
+        self.merge_impl::<false>(other)
+    }
+
+    /// Combines owned sketches into a single sketch.
+    ///
+    /// Returns `None` if the iterator contains no sketches. A nonempty iterator of empty
+    /// sketches produces an empty sketch with their shared configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if any sketches
+    /// differ in `max_buckets` or `initial_alpha`, including empty sketches, or if the combined
+    /// weight would exceed [`u64::MAX`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use datasketches::uddsketch::UddSketch;
+    ///
+    /// let mut left = UddSketch::default();
+    /// left.update(1.0);
+    /// let mut right = UddSketch::default();
+    /// right.update(3.0);
+    /// let combined = UddSketch::merge_all([left, right])?.unwrap();
+    /// assert_eq!(combined.total_weight(), 2);
+    /// assert!(UddSketch::merge_all([])?.is_none());
+    /// # Ok::<(), datasketches::error::Error>(())
+    /// ```
+    pub fn merge_all(sketches: impl IntoIterator<Item = Self>) -> Result<Option<Self>, Error> {
+        // Short reductions usually finish before an index pays for itself.
+        // The iterator's upper bound is only a hint for choosing a merge strategy.
+        const MIN_INDEXED_PARTIALS: usize = 20;
+        let mut sketches = sketches.into_iter();
+        let merge = match sketches.size_hint().1 {
+            Some(MIN_INDEXED_PARTIALS..) => Self::merge_impl::<true>,
+            _ => Self::merge,
+        };
+        let Some(mut largest) = sketches.next() else {
+            return Ok(None);
+        };
+
+        // Hold the largest partial back so we scan it only once even if it arrived first.
+        let mut rest: Option<Self> = None;
+        for mut sketch in sketches {
+            if sketch.num_retained() > largest.num_retained() {
+                std::mem::swap(&mut largest, &mut sketch);
+            }
+            if let Some(acc) = &mut rest {
+                merge(acc, &sketch)?;
+            } else {
+                rest = Some(sketch);
+            }
+        }
+        if let Some(mut rest) = rest {
+            // Keep the accumulator's index for one more partial, but don't build
+            // a fresh one on the held-back sketch for a single merge.
+            if rest.num_retained() > largest.num_retained() {
+                merge(&mut rest, &largest)?;
+                return Ok(Some(rest));
+            }
+            largest.merge(&rest)?;
+        }
+        Ok(Some(largest))
+    }
+
+    fn merge_impl<const ALLOW_INDEX: bool>(&mut self, other: &Self) -> Result<(), Error> {
         if self.max_buckets != other.max_buckets {
             return Err(Error::invalid_argument(format!(
                 "cannot merge UDDSketch instances with different max_buckets: expected {}, got {}",
@@ -332,9 +398,9 @@ impl UddSketch {
         let other_shift = target_level - other.num_collapses;
 
         self.neg
-            .merge_collapsed(self_shift, &other.neg, other_shift);
+            .merge_collapsed::<ALLOW_INDEX>(self_shift, &other.neg, other_shift);
         self.pos
-            .merge_collapsed(self_shift, &other.pos, other_shift);
+            .merge_collapsed::<ALLOW_INDEX>(self_shift, &other.pos, other_shift);
         self.num_collapses = target_level;
         self.total_weight = next_total;
         self.zero_weight += other.zero_weight;
