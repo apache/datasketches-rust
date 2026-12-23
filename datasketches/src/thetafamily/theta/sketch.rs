@@ -103,6 +103,7 @@ enum ThetaSketchIter<'a> {
 impl Iterator for ThetaSketchIter<'_> {
     type Item = ThetaEntry;
 
+    #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         match self {
             Self::Mutable(iter) => iter.next().copied(),

@@ -73,28 +73,13 @@ where
     let entries: Vec<A::Entry> = if b_num_retained == 0 {
         retain_not_in_b(a, theta, a_ordered, |_| false)
     } else if a_ordered && b_ordered {
-        // Both inputs are sorted ascending by hash: merge-scan without a hash set. Only
-        // B hashes below theta can exclude an A entry (A entries are all < theta), so
-        // unexamined B entries at or above theta are harmless.
-        let mut b_hashes = b.hashes().peekable();
-        let mut entries = vec![];
-        for entry in a.entries() {
-            let hash = entry.hash();
-            if hash >= theta {
-                break;
+        let mut remaining = b.hashes().peekable();
+        retain_not_in_b(a, theta, a_ordered, |hash| {
+            while remaining.peek().is_some_and(|&other| other < hash) {
+                remaining.next();
             }
-            while let Some(&b_hash) = b_hashes.peek() {
-                if b_hash < hash {
-                    b_hashes.next();
-                } else {
-                    break;
-                }
-            }
-            if b_hashes.peek() != Some(&hash) {
-                entries.push(entry);
-            }
-        }
-        entries
+            remaining.peek() == Some(&hash)
+        })
     } else if let Some(b_table) = b.hash_table() {
         // Mutable B sketches already own an open-addressed hash table populated through
         // MurmurHash3. Probing it directly avoids scanning B or allocating a temporary set; keys
@@ -126,7 +111,7 @@ fn retain_not_in_b<A>(
     a: A,
     theta: u64,
     a_ordered: bool,
-    b_contains: impl Fn(u64) -> bool,
+    mut b_contains: impl FnMut(u64) -> bool,
 ) -> Vec<A::Entry>
 where
     A: EntrySketch,
