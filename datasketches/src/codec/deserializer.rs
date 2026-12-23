@@ -58,8 +58,7 @@ impl SeededDeserializer {
     }
 
     /// Returns the configured hash seed.
-    #[allow(dead_code)] // unused when no seeded sketch feature is enabled
-    pub(crate) fn seed(&self) -> u64 {
+    pub fn seed(&self) -> u64 {
         self.seed
     }
 }
