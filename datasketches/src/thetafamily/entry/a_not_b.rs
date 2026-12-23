@@ -73,12 +73,13 @@ where
     let entries: Vec<A::Entry> = if b_num_retained == 0 {
         retain_not_in_b(a, theta, a_ordered, |_| false)
     } else if a_ordered && b_ordered {
-        let mut remaining = b.hashes().peekable();
+        let mut b_hashes = b.hashes();
+        let mut current = b_hashes.next();
         retain_not_in_b(a, theta, a_ordered, |hash| {
-            while remaining.peek().is_some_and(|&other| other < hash) {
-                remaining.next();
+            if current.is_some_and(|other| other < hash) {
+                current = b_hashes.find(|&other| other >= hash);
             }
-            remaining.peek() == Some(&hash)
+            current == Some(hash)
         })
     } else if let Some(b_table) = b.hash_table() {
         // Mutable B sketches already own an open-addressed hash table populated through
@@ -107,6 +108,8 @@ where
     ))
 }
 
+// Each predicate has a single call site. Inlining keeps the ordered B cursor local to the scan.
+#[inline(always)]
 fn retain_not_in_b<A>(
     a: A,
     theta: u64,
