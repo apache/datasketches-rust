@@ -29,6 +29,7 @@ use crate::req::INITIAL_SECTIONS_PER_COMPACTOR;
 use crate::req::MIN_K;
 use crate::req::RankAccuracy;
 use crate::req::nearest_even_section_size;
+use crate::req::serialization::max_compactor_nominal_capacity;
 use crate::req::serialization::validate_compactor_state;
 
 /// A compactor maintains items at a specific level of the REQ sketch.
@@ -311,12 +312,17 @@ where
     }
 
     /// Deserialize a compactor (preamble + items) from the byte cursor.
+    #[allow(clippy::too_many_arguments)]
     pub fn deserialize(
         cursor: &mut BytesReader<'_>,
         k: u16,
         expected_lg_weight: u8,
         rank_accuracy: RankAccuracy,
         sorted: bool,
+        remaining_levels: u8,
+        nom_cap_so_far: usize,
+        retained_so_far: usize,
+        remaining_n: Option<u64>,
     ) -> Result<Self, Error>
     where
         T: Value,
@@ -351,6 +357,27 @@ where
             lg_weight,
             num_sections,
         )?;
+
+        // A level can exceed its own capacity, but the sketch must stay below the sum.
+        let self_nom_cap =
+            2 * nearest_even_section_size(section_size_raw) * usize::from(num_sections);
+        let remaining_nom_cap = usize::from(remaining_levels)
+            .checked_mul(max_compactor_nominal_capacity(k))
+            .ok_or_else(|| Error::deserial("REQ compactor totals overflow"))?;
+        let max_total_nom = nom_cap_so_far
+            .checked_add(self_nom_cap)
+            .and_then(|total| total.checked_add(remaining_nom_cap))
+            .ok_or_else(|| Error::deserial("REQ compactor totals overflow"))?;
+        if num_items >= max_total_nom.saturating_sub(retained_so_far) {
+            return Err(Error::deserial(
+                "REQ retained count reaches or exceeds sketch capacity",
+            ));
+        }
+        if remaining_n.is_some_and(|rem| num_items as u64 > (rem >> expected_lg_weight)) {
+            return Err(Error::deserial(
+                "REQ compactor exceeds remaining stream weight",
+            ));
+        }
 
         let items = cursor.read_values::<T>(num_items)?;
         let sorted = sorted && items.is_sorted();

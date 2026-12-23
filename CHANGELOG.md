@@ -33,6 +33,7 @@ All significant changes to this project will be documented in this file.
 
 ### Bug fixes
 
+* `ReqSketch::deserialize` and `ReqSketch::deserialize_frame` now bound compactor item counts against reachable sketch capacity and remaining stream weight before decoding items, preventing unbounded allocation or iteration on zero-byte `codec::Value` types, and reject non-raw images whose total retained items reach or exceed the sketch's nominal capacity.
 * `CpcWrapper::new` now validates CPC compressed preamble coupon counts and flavor flags consistently with `CpcSketch::deserialize`, rejecting corrupt images with contradictory empty/table/window flags or out-of-range coupon counts.
 * `TDigest` and `TDigestMut` deserializers now validate payload length before allocating centroid storage for reference compatibility images.
 * `KllSketch` and `FrequentItemsSketch` now panic if a `String` exceeds `u32::MAX` bytes, preventing a truncated length prefix.

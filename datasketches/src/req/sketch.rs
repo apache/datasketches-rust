@@ -795,9 +795,35 @@ where
                 Compactor::<T>::raw_items_compactor(k, rank_accuracy, items, is_level_zero_sorted);
             compactors.push(c);
         } else {
+            let mut retained_so_far = 0usize;
+            let mut nom_cap_so_far = 0usize;
+            let mut remaining_n = (num_levels > 1).then_some(n);
+            let overflow = || Error::deserial("REQ compactor totals overflow");
             for i in 0..num_levels {
                 let level_sorted = i > 0 || is_level_zero_sorted;
-                let c = Compactor::<T>::deserialize(cursor, k, i, rank_accuracy, level_sorted)?;
+                let c = Compactor::<T>::deserialize(
+                    cursor,
+                    k,
+                    i,
+                    rank_accuracy,
+                    level_sorted,
+                    num_levels - 1 - i,
+                    nom_cap_so_far,
+                    retained_so_far,
+                    remaining_n,
+                )?;
+                retained_so_far = retained_so_far
+                    .checked_add(c.num_items())
+                    .ok_or_else(overflow)?;
+                nom_cap_so_far = nom_cap_so_far
+                    .checked_add(c.nominal_capacity())
+                    .ok_or_else(overflow)?;
+                if let Some(rem) = &mut remaining_n {
+                    let weight = (c.num_items() as u64)
+                        .checked_mul(c.weight())
+                        .ok_or_else(overflow)?;
+                    *rem = rem.checked_sub(weight).ok_or_else(overflow)?;
+                }
                 compactors.push(c);
             }
         }
@@ -865,6 +891,11 @@ where
             return Err(Error::deserial(format!(
                 "REQ retained weighted count {weighted_count} does not match n {n}"
             )));
+        }
+        if retained_count >= nominal_capacity {
+            return Err(Error::deserial(
+                "REQ retained count reaches or exceeds sketch capacity",
+            ));
         }
         let mut sketch = Self::make(k, rank_accuracy);
         sketch.n = n;
