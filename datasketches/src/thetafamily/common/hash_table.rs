@@ -24,6 +24,7 @@ use crate::hash::MurmurHash3X64128;
 use crate::hash::compute_seed_hash;
 use crate::thetafamily::common::constants::MAX_LG_K;
 use crate::thetafamily::common::constants::MAX_THETA;
+use crate::thetafamily::common::constants::MIN_LG_ARR;
 use crate::thetafamily::common::constants::MIN_LG_K;
 use crate::thetafamily::common::constants::STRIDE_MASK;
 
@@ -83,7 +84,7 @@ impl<S: TableSlots> RawHashTable<S> {
         }
         let seed_hash = compute_seed_hash(seed, ErrorKind::InvalidArgument)?;
         let lg_max_size = lg_nom_size + 1;
-        let lg_cur_size = starting_sub_multiple(lg_max_size, MIN_LG_K, resize_factor.lg_value());
+        let lg_cur_size = starting_sub_multiple(lg_max_size, MIN_LG_ARR, resize_factor.lg_value());
         Ok(Self::allocate_with_slots(
             lg_cur_size,
             lg_nom_size,
@@ -225,7 +226,7 @@ impl<S: TableSlots> RawHashTable<S> {
     pub fn reset(&mut self) {
         let init_lg_cur = starting_sub_multiple(
             self.lg_nom_size + 1,
-            MIN_LG_K,
+            MIN_LG_ARR,
             self.resize_factor.lg_value(),
         );
         self.slots.clear_and_resize(1usize << init_lg_cur);
