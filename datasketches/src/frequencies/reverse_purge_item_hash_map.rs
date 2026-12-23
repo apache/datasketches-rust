@@ -46,6 +46,24 @@ impl<T> ReversePurgeItemHashMap<T> {
     pub fn num_active(&self) -> usize {
         self.num_active
     }
+
+    /// Returns the log2 of the underlying array length.
+    pub fn lg_length(&self) -> u8 {
+        self.lg_length
+    }
+
+    /// Returns active keys and values in storage order.
+    pub fn active_entries(&self) -> Vec<(&T, u64)> {
+        let mut entries = Vec::with_capacity(self.num_active);
+        for i in 0..self.keys.len() {
+            if self.states[i] > 0 {
+                if let Some(key) = self.keys[i].as_ref() {
+                    entries.push((key, self.values[i]));
+                }
+            }
+        }
+        entries
+    }
 }
 
 impl<T: Eq + Hash> ReversePurgeItemHashMap<T> {
@@ -207,11 +225,6 @@ impl<T: Eq + Hash> ReversePurgeItemHashMap<T> {
         self.keys.len()
     }
 
-    /// Returns the log2 of the underlying array length.
-    pub fn lg_length(&self) -> u8 {
-        self.lg_length
-    }
-
     /// Returns the maximum number of keys before a purge or resize.
     pub fn capacity(&self) -> usize {
         self.load_threshold
@@ -222,19 +235,6 @@ impl<T: Eq + Hash> ReversePurgeItemHashMap<T> {
         self.keys.capacity() * size_of::<Option<T>>()
             + self.values.capacity() * size_of::<u64>()
             + self.states.capacity() * size_of::<u16>()
-    }
-
-    /// Returns active keys and values in storage order.
-    pub fn active_entries(&self) -> Vec<(&T, u64)> {
-        let mut entries = Vec::with_capacity(self.num_active);
-        for i in 0..self.keys.len() {
-            if self.states[i] > 0 {
-                if let Some(key) = self.keys[i].as_ref() {
-                    entries.push((key, self.values[i]));
-                }
-            }
-        }
-        entries
     }
 
     /// Returns an iterator over active keys and values.

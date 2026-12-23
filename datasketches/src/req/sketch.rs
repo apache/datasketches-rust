@@ -557,10 +557,12 @@ where
             rank <= exact_rank_thresh
         }
     }
+}
 
+impl<T> ReqSketch<T> {
     fn flags_byte(&self) -> u8 {
         let mut flags = 0u8;
-        if self.is_empty() {
+        if self.n == 0 {
             flags |= FLAG_IS_EMPTY;
         }
         if matches!(self.rank_accuracy, RankAccuracy::HighRank) {
@@ -578,7 +580,9 @@ where
     fn is_raw_items(&self) -> bool {
         self.n <= RAW_ITEMS_THRESHOLD && self.compactors.len() == 1
     }
+}
 
+impl<T: Value> ReqSketch<T> {
     /// Serializes this sketch into bytes in the REQ wire format.
     ///
     /// The serialized data can be read by other DataSketches implementations when both
@@ -588,16 +592,14 @@ where
     ///
     /// Panics if encoding an item exceeds a length limit of its [`Value`] implementation
     /// (for example, a `String` longer than `u32::MAX` bytes).
-    pub fn serialize(&self) -> Vec<u8>
-    where
-        T: Value,
-    {
-        let (preamble_ints, num_values) = if self.is_estimation_mode() {
+    pub fn serialize(&self) -> Vec<u8> {
+        let is_estimation_mode = self.compactors.len() > 1;
+        let (preamble_ints, num_values) = if is_estimation_mode {
             (PREAMBLE_INTS_ESTIMATION, self.num_retained + 2)
         } else {
             (PREAMBLE_INTS_EXACT, self.num_retained)
         };
-        let num_levels = if self.is_empty() {
+        let num_levels = if self.n == 0 {
             0
         } else {
             self.compactors.len()
@@ -619,11 +621,11 @@ where
         let num_raw_items = if self.is_raw_items() { self.n as u8 } else { 0 };
         out.write_u8(num_raw_items);
 
-        if self.is_empty() {
+        if self.n == 0 {
             return out.into_bytes();
         }
 
-        if self.is_estimation_mode() {
+        if is_estimation_mode {
             out.write_u64_le(self.n);
             self.min_item.as_ref().unwrap().encode(&mut out);
             self.max_item.as_ref().unwrap().encode(&mut out);
@@ -641,7 +643,12 @@ where
 
         out.into_bytes()
     }
+}
 
+impl<T> ReqSketch<T>
+where
+    T: Clone + Ord,
+{
     /// Deserializes a sketch from bytes in the REQ wire format.
     ///
     /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]

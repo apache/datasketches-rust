@@ -705,7 +705,7 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
     }
 }
 
-impl<T: Eq + Hash + Value> FrequentItemsSketch<T> {
+impl<T: Value> FrequentItemsSketch<T> {
     /// Serializes this sketch into bytes.
     ///
     /// The serialized data can be read by other DataSketches implementations when both
@@ -743,7 +743,7 @@ impl<T: Eq + Hash + Value> FrequentItemsSketch<T> {
     /// assert!(decoded.estimate(&apple) >= 2);
     /// ```
     pub fn serialize(&self) -> Vec<u8> {
-        if self.is_empty() {
+        if self.stream_weight == 0 {
             let mut bytes = BytesWriter::with_capacity(PREAMBLE_LONGS_EMPTY as usize * 8);
             bytes.write_u8(PREAMBLE_LONGS_EMPTY);
             bytes.write_u8(SERIAL_VERSION);
@@ -755,7 +755,7 @@ impl<T: Eq + Hash + Value> FrequentItemsSketch<T> {
             return bytes.into_bytes();
         }
 
-        let active_items = self.num_retained();
+        let active_items = self.hash_map.num_active();
         let active_entries = self.hash_map.active_entries();
 
         let fixed_bytes = (usize::from(PREAMBLE_LONGS_NONEMPTY) + active_items) * 8;
@@ -782,7 +782,9 @@ impl<T: Eq + Hash + Value> FrequentItemsSketch<T> {
 
         bytes.into_bytes()
     }
+}
 
+impl<T: Eq + Hash + Value> FrequentItemsSketch<T> {
     /// Deserializes a sketch from bytes.
     ///
     /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
