@@ -103,14 +103,7 @@ impl<T: Eq + Hash> ReversePurgeItemHashMap<T> {
     /// Adds `adjust_amount` to the value for `key`, inserting if absent.
     pub fn adjust_or_put_value(&mut self, key: T, adjust_amount: u64) {
         let (probe, drift) = self.find_probe_or_empty(&key);
-        if self.states[probe] == 0 {
-            self.keys[probe] = Some(key);
-            self.values[probe] = adjust_amount;
-            self.states[probe] = drift as u16;
-            self.num_active += 1;
-        } else {
-            self.values[probe] += adjust_amount;
-        }
+        self.adjust_at_probe(probe, drift, adjust_amount, || key);
     }
 
     /// Adds `adjust_amount` to the value for a borrowed `key`, inserting if absent.
@@ -120,8 +113,18 @@ impl<T: Eq + Hash> ReversePurgeItemHashMap<T> {
         Q: Eq + Hash + ToOwned<Owned = T> + ?Sized,
     {
         let (probe, drift) = self.find_probe_or_empty(key);
+        self.adjust_at_probe(probe, drift, adjust_amount, || key.to_owned());
+    }
+
+    fn adjust_at_probe(
+        &mut self,
+        probe: usize,
+        drift: usize,
+        adjust_amount: u64,
+        make_key: impl FnOnce() -> T,
+    ) {
         if self.states[probe] == 0 {
-            self.keys[probe] = Some(key.to_owned());
+            self.keys[probe] = Some(make_key());
             self.values[probe] = adjust_amount;
             self.states[probe] = drift as u16;
             self.num_active += 1;
