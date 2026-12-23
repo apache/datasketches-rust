@@ -50,8 +50,10 @@ use crate::thetafamily::common::constants::MAX_THETA;
 use crate::thetafamily::entry::EntrySketch;
 use crate::thetafamily::entry::KeySketch;
 use crate::thetafamily::entry::SketchEntry;
+use crate::thetafamily::entry::check_retained_hash;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
 use crate::thetafamily::entry::hash_table::SketchHashTableIter;
+use crate::thetafamily::entry::read_count_and_theta;
 use crate::thetafamily::entry::sketch_state::CompactSketchState;
 use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
 use crate::tuple::hash_table::TupleEntry;
@@ -507,6 +509,9 @@ where
 ///
 /// This is the serialization-friendly form: a compact array of retained hash-summary pairs plus
 /// theta and a 16-bit seed hash. It can be ordered (sorted ascending by hash) or unordered.
+///
+/// Built-in deserializers check that retained hashes are in `(0, theta)` and strictly increasing
+/// for ordered images. They assume hashes in unordered images are unique.
 #[derive(Clone)]
 pub struct CompactTupleSketch<S> {
     compact_state: CompactSketchState<TupleEntry<S>>,
@@ -787,31 +792,16 @@ impl<S> CompactTupleSketch<S> {
             )?;
         }
 
-        let mut theta = MAX_THETA;
-        let num_entries = if pre_longs == 1 {
-            1
+        let (num_entries, theta) = if pre_longs == 1 {
+            (1, MAX_THETA)
         } else {
-            let n = cursor
-                .read_u32_le()
-                .map_err(insufficient_data("num_entries"))? as usize;
-            if empty && n != 0 {
+            let (count, theta) = read_count_and_theta(cursor, pre_longs)?;
+            if empty && count != 0 {
                 return Err(Error::deserial(
                     "empty Tuple sketch has nonzero num_entries",
                 ));
             }
-            cursor
-                .read_u32_le()
-                .map_err(insufficient_data("<unused_u32>"))?;
-            if pre_longs > 2 {
-                let value = cursor.read_u64_le().map_err(insufficient_data("theta"))?;
-                if !(1..=MAX_THETA).contains(&value) {
-                    return Err(Error::deserial(format!(
-                        "corrupted: theta must be in [1, {MAX_THETA}], got {value}"
-                    )));
-                }
-                theta = value;
-            }
-            n
+            (count, theta)
         };
 
         if empty {
@@ -820,20 +810,21 @@ impl<S> CompactTupleSketch<S> {
             )));
         }
 
-        let retained_entries = Self::read_entries(cursor, num_entries, theta)?;
-        Ok(Self::from_compact_state(CompactSketchState::non_empty(
-            retained_entries,
-            theta,
-            seed_hash,
-            ordered,
-        )))
+        // Specialize once per image so unordered entries need no running lower bound.
+        if ordered {
+            Self::read_entries::<true>(cursor, num_entries, theta, seed_hash)
+        } else {
+            Self::read_entries::<false>(cursor, num_entries, theta, seed_hash)
+        }
+        .map(Self::from_compact_state)
     }
 
-    fn read_entries(
+    fn read_entries<const ORDERED: bool>(
         cursor: &mut BytesReader<'_>,
         num_entries: usize,
         theta: u64,
-    ) -> Result<Vec<TupleEntry<S>>, Error>
+        seed_hash: u16,
+    ) -> Result<CompactSketchState<TupleEntry<S>>, Error>
     where
         S: Value,
     {
@@ -843,18 +834,25 @@ impl<S> CompactTupleSketch<S> {
         }
         let mut retained_entries =
             Vec::with_capacity(cursor.initial_capacity::<TupleEntry<S>>(num_entries));
+        let mut lower_bound = 0;
         for _ in 0..num_entries {
             let hash = cursor
                 .read_u64_le()
                 .map_err(insufficient_data("entry_hash"))?;
-            if hash == 0 || hash >= theta {
-                return Err(Error::deserial("corrupted: invalid retained hash value"));
+            check_retained_hash(hash, lower_bound, theta)?;
+            if ORDERED {
+                lower_bound = hash;
             }
             let summary = S::decode(cursor)?;
             retained_entries.push(TupleEntry::new(hash, summary));
         }
 
-        Ok(retained_entries)
+        Ok(CompactSketchState::non_empty(
+            retained_entries,
+            theta,
+            seed_hash,
+            ORDERED,
+        ))
     }
 }
 

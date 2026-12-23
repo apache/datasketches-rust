@@ -192,6 +192,14 @@ impl<S: TableSlots> RawHashTable<S> {
         (self.slots.key_at(slot) == hash).then_some(slot)
     }
 
+    /// Records an insertion when the table was sized for the entire input up front.
+    #[cfg(any(feature = "theta", feature = "tuple"))]
+    #[inline]
+    pub fn finish_presized_insert(&mut self) {
+        self.num_retained += 1;
+        debug_assert!(self.num_retained <= self.capacity_threshold());
+    }
+
     /// Records a newly inserted entry and resizes or rebuilds if `capacity_threshold` is exceeded.
     #[inline]
     pub fn finish_insert(&mut self) {

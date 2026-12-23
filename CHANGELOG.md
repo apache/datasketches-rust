@@ -27,6 +27,7 @@ All significant changes to this project will be documented in this file.
 
 ### Performance improvements
 
+* Speed up `ThetaIntersection` and `TupleIntersection` when the first input is a large compact sketch.
 * Speed up `UddSketch::quantiles` for percentile grids and batches of upper-tail ranks on populated sketches.
 * Speed up `UddSketch` updates on uniform, heavy-tailed, and mixed-sign data, grouped aggregation over many distinct values, merges of many small partial sketches, and median queries over many buckets.
 * Speed up native `DdSketch::<u64>::deserialize` on populated sketches.
@@ -37,6 +38,8 @@ All significant changes to this project will be documented in this file.
 
 * `KllSketch::deserialize` and `KllSketch::deserialize_frame` now return `InvalidData` when a single-level exact-mode image omits its serialized `min_item` or `max_item` from the retained items.
 * `CpcWrapper::new` now validates CPC compressed preamble coupon counts and flavor flags consistently with `CpcSketch::deserialize`, rejecting corrupt images with contradictory empty/table/window flags or out-of-range coupon counts.
+* `CompactThetaSketch` and `CompactTupleSketch` now reject ordered images with duplicate or descending hashes. Compressed Theta images are always decoded as ordered, even when the ordered flag is clear.
+* Theta and Tuple intersections and set differences now reject non-empty inputs with a mismatched seed hash even when the result is already known to be empty. Failed intersection updates preserve the previous result.
 * `TDigest` and `TDigestMut` deserializers now validate payload length before allocating centroid storage for reference compatibility images.
 * `KllSketch` and `FrequentItemsSketch` now panic if a `String` exceeds `u32::MAX` bytes, preventing a truncated length prefix.
 * `KllSketch::merge` now traverses unsorted level 0 in reverse insertion order to match serialization and peer implementations.
