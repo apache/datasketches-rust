@@ -45,10 +45,10 @@
 //!
 //! # Compatibility with reference implementations
 //!
-//! For wire interchange with the reference compatibility format of the [Java][java-ref] and
-//! [Go][go-ref] reference implementations across [`MappingKind::Cubic`], [`MappingKind::Linear`],
-//! and [`MappingKind::Logarithmic`], use [`DdSketch::serialize_compat`] and
-//! [`DdSketch::deserialize_with`] with [`DdSketchDeserializer::compat`] (distinct from the Protobuf
+//! For interchange with Datadog's [`sketches-java`][java-ref] and [`sketches-go`][go-ref] compact
+//! binary format across [`MappingKind::Cubic`], [`MappingKind::Linear`],
+//! and [`MappingKind::Logarithmic`], use [`DdSketch::serialize_datadog_binary`] and
+//! [`DdSketch::deserialize_with`] with [`DatadogDeserializer::binary`] (distinct from the Protobuf
 //! format used by the Python and JavaScript reference libraries). Positive magnitudes are indexed
 //! with `floor(approx_log(x) * multiplier + index_offset)`, whereas `sketches-java` and
 //! `sketches-go` evaluate `(int) raw - 1` when `raw < 0`; exact negative-integer boundary inputs
@@ -83,9 +83,9 @@ mod weight;
 
 pub use self::iter::DdSketchIter;
 pub use self::mapping::MappingKind;
+pub use self::sketch::DatadogDeserializer;
 pub use self::sketch::DdSketch;
 pub use self::sketch::DdSketchBuilder;
-pub use self::sketch::DdSketchDeserializer;
 pub use self::store::StoreKind;
 pub use self::weight::DdSketchWeight;
 

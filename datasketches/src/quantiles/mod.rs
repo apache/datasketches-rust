@@ -43,7 +43,7 @@
 //! [`QuantilesSketch::deserialize`] and [`QuantilesSketch::deserialize_frame`] read compact images.
 //! To read noncompact images from DataSketches Java's `QuantilesDoublesSketch.toByteArray(false)`,
 //! use [`QuantilesSketch::deserialize_with`] or [`QuantilesSketch::deserialize_frame_with`] with
-//! [`QuantilesDeserializer::allow_noncompact()`].
+//! [`DoublesDeserializer::new()`].
 //!
 //! # Examples
 //!
@@ -66,6 +66,6 @@ mod serialization;
 mod sketch;
 mod sorted_view;
 
-pub use self::serialization::QuantilesDeserializer;
+pub use self::serialization::DoublesDeserializer;
 pub use self::sketch::QuantilesSketch;
 pub use self::sorted_view::SortedView;
