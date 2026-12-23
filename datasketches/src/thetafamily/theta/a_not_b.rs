@@ -27,7 +27,37 @@ use crate::hash::DEFAULT_UPDATE_SEED;
 use crate::hash::compute_seed_hash;
 use crate::theta::CompactThetaSketch;
 use crate::theta::ThetaSketchView;
+use crate::thetafamily::entry::EntrySketch;
+use crate::thetafamily::entry::KeySketch;
+use crate::thetafamily::entry::SketchEntry;
 use crate::thetafamily::entry::a_not_b;
+use crate::thetafamily::entry::hash_table::SketchHashTable;
+use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
+
+#[derive(Clone, Copy)]
+struct ThetaHashView<'a>(ThetaSketchView<'a>);
+
+impl KeySketch for ThetaHashView<'_> {
+    fn metadata(self) -> ThetaFamilySketchMetadata {
+        self.0.metadata()
+    }
+
+    fn hashes(self) -> impl Iterator<Item = u64> {
+        self.0.hashes()
+    }
+
+    fn hash_table(&self) -> Option<&SketchHashTable<impl SketchEntry>> {
+        self.0.hash_table()
+    }
+}
+
+impl EntrySketch for ThetaHashView<'_> {
+    type Entry = u64;
+
+    fn entries(self) -> impl Iterator<Item = Self::Entry> {
+        self.0.hashes()
+    }
+}
 
 /// Set difference operator (`A and not B`) for Theta sketches.
 ///
@@ -91,8 +121,7 @@ impl ThetaANotB {
     ) -> Result<CompactThetaSketch, Error> {
         let a = a.into();
         let b = b.into();
-        let compact_state = a_not_b::compute(self.seed_hash, a, b, ordered)?
-            .map_retained_entries(|entry| entry.hash());
+        let compact_state = a_not_b::compute(self.seed_hash, ThetaHashView(a), b, ordered)?;
         Ok(CompactThetaSketch::from_compact_state(compact_state))
     }
 }
