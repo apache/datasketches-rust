@@ -6,11 +6,11 @@ All significant changes to this project will be documented in this file.
 
 ### Breaking changes
 
-* Consolidate non-default sketch deserialization entry points (`deserialize_with_seed`, `deserialize_f32`, `deserialize_compat`, and `deserialize_with_kernel`) into `deserialize_with` and `deserialize_frame_with` using stateless `codec::SeededDeserializer`, `tdigest::TDigestDeserializer`, `ddsketch::DatadogDeserializer`, and `density::DensityDeserializer`, and rename `DdSketch::serialize_compat` to `DdSketch::serialize_datadog_binary`.
+* Consolidate non-default sketch deserialization entry points (`deserialize_with_seed`, `deserialize_f32`, `deserialize_compat`, and `deserialize_with_kernel`) into `deserialize_with` and `deserialize_frame_with` using dedicated deserializer types (`codec::SeededDeserializer`, `tdigest::TDigestDeserializer`, `ddsketch::DatadogDeserializer`, and `density::DensityDeserializer`), and rename `DdSketch::serialize_compat` to `DdSketch::serialize_datadog_binary`.
 * Replace `codec::SketchBytes` and `codec::SketchSlice` with `codec::BytesWriter` and `codec::BytesReader`. `BytesWriter` renames `write(&[u8])` to `write_slice(&[u8])` (update existing calls so they do not resolve to `std::io::Write::write`) and adds `new`, `len`, `is_empty`, `as_slice`, `as_mut_vec`, `std::io::Write`, `AsRef<[u8]>`, and `Vec<u8>` conversions. `BytesReader` returns `Result<_, Error>` directly from inherent read methods instead of `std::io::Result<_>`, and adds `len`, `is_empty`, `read_slice`, `From<&[u8]>`, `std::io::Read`, and `'a`-lifetime `remaining()`.
 * Replace `kll::KllFloat` and `req::ReqFloat` with `common::NonNanFloat`. Use the same wrapper for non-NaN `f32` and `f64` items in KLL, REQ, Classic Quantiles, and Frequent Items.
 * Replace `FrequentItemValue`, `KllValue`, `ReqValue`, and `TupleSummaryValue` with `codec::Value`. Implement `encode(&self, &mut BytesWriter)` and `decode(&mut BytesReader<'_>) -> Result<Self, Error>` once per value type; built-in implementations cover `i32`, `i64`, `u32`, `u64`, `f32`, `f64`, `NonNanFloat<f32>`, `NonNanFloat<f64>`, and `String` across all five families.
-* Sketch deserializers (`CompactArrayOfDoublesSketch`, `BloomFilter`, `CountMinSketch`, `CpcSketch`, `FrequentItemsSketch`, `HllSketch`, `ReqSketch`, `TDigest`, `TDigestMut`, `CompactThetaSketch`, `CompactTupleSketch`, and `XorFilter`) now consistently return `InvalidData` when an input slice contains trailing bytes beyond the serialized sketch. Callers decoding from padded buffers or concatenated records should migrate to `deserialize_frame(&bytes)` (or `deserialize_frame_with(&bytes, deserializer)`).
+* Sketch deserializers (`CompactArrayOfDoublesSketch`, `BloomFilter`, `CountMinSketch`, `CpcSketch`, `FrequentItemsSketch`, `HllSketch`, `ReqSketch`, `TDigest`, `TDigestMut`, `CompactThetaSketch`, `CompactTupleSketch`, and `XorFilter`) now match `DdSketch`, `DensitySketch`, `KllSketch`, `QuantilesSketch`, and `UddSketch` in returning `InvalidData` when an input slice contains trailing bytes beyond the serialized sketch, so all sketch families consistently reject trailing bytes. Callers decoding from padded buffers or concatenated records should migrate to `deserialize_frame(&bytes)` (or `deserialize_frame_with(&bytes, deserializer)`).
 * `HllSketch::deserialize` now requires the full updatable physical layout for empty `LIST` images (8 empty slots) and `HLL4` images with zero auxiliary entries (reserved zeroed auxiliary table), and bounds updatable `HLL4` `lg_arr` by `lg_config_k + 1`. This breaks non-compact `HLL4` images written by `datasketches <= 0.3.0` without a reserved auxiliary table.
 
 ### New features
@@ -23,6 +23,7 @@ All significant changes to this project will be documented in this file.
 ### Improvements
 
 * Implement `Clone` for `ThetaSketch`, `ThetaUnion`, `ThetaIntersection`, `ArrayOfDoublesSketch`, `ArrayOfDoublesUnion`, `ArrayOfDoublesIntersection`, `TupleSketch`, `TupleUnion`, `TupleIntersection`, and `ReqSketchIterator`, and remove unnecessary summary trait bounds from `DefaultUpdatePolicy` and `DefaultUnionPolicy`.
+* Relax trait bounds on `ReqSketch::serialize` and `FrequentItemsSketch::serialize` to require only `T: codec::Value` instead of `Clone + Ord` or `Eq + Hash`.
 
 ### Performance improvements
 
@@ -36,6 +37,8 @@ All significant changes to this project will be documented in this file.
 * `CpcWrapper::new` now validates CPC compressed preamble coupon counts and flavor flags consistently with `CpcSketch::deserialize`, rejecting corrupt images with contradictory empty/table/window flags or out-of-range coupon counts.
 * `TDigest` and `TDigestMut` deserializers now validate payload length before allocating centroid storage for reference compatibility images.
 * `KllSketch` and `FrequentItemsSketch` now panic if a `String` exceeds `u32::MAX` bytes, preventing a truncated length prefix.
+* `KllSketch::merge` now traverses unsorted level 0 in reverse insertion order to match serialization and peer implementations.
+* `CpcSketch::deserialize` now initializes `kxp` to `2^lg_k` when HIP fields are absent, fixing `+inf` cardinality estimates after updating a deserialized empty sketch.
 
 ## v0.7.1 (2026-12-04)
 
