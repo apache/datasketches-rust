@@ -22,6 +22,7 @@
 //! created by a [`SummaryPolicy`] and updated through one or more [`SummaryUpdatePolicy`]
 //! implementations.
 
+use std::collections::HashSet;
 use std::fmt;
 use std::hash::Hash;
 use std::iter::FusedIterator;
@@ -47,6 +48,7 @@ use crate::thetafamily::common::constants::DEFAULT_LG_K;
 use crate::thetafamily::common::constants::FLAGS_IS_EMPTY;
 use crate::thetafamily::common::constants::FLAGS_IS_ORDERED;
 use crate::thetafamily::common::constants::MAX_THETA;
+use crate::thetafamily::common::fold_hash::FoldHashState;
 use crate::thetafamily::entry::EntrySketch;
 use crate::thetafamily::entry::KeySketch;
 use crate::thetafamily::entry::SketchEntry;
@@ -820,7 +822,7 @@ impl<S> CompactTupleSketch<S> {
             )));
         }
 
-        let retained_entries = Self::read_entries(cursor, num_entries, theta)?;
+        let retained_entries = Self::read_entries(cursor, num_entries, theta, ordered)?;
         Ok(Self::from_compact_state(CompactSketchState::non_empty(
             retained_entries,
             theta,
@@ -833,6 +835,7 @@ impl<S> CompactTupleSketch<S> {
         cursor: &mut BytesReader<'_>,
         num_entries: usize,
         theta: u64,
+        ordered: bool,
     ) -> Result<Vec<TupleEntry<S>>, Error>
     where
         S: Value,
@@ -843,12 +846,29 @@ impl<S> CompactTupleSketch<S> {
         }
         let mut retained_entries =
             Vec::with_capacity(cursor.initial_capacity::<TupleEntry<S>>(num_entries));
+        let mut prev_hash: Option<u64> = None;
+        let mut seen = (!ordered && num_entries > 1).then(|| {
+            HashSet::<u64, FoldHashState>::with_capacity_and_hasher(
+                num_entries,
+                FoldHashState::new(),
+            )
+        });
         for _ in 0..num_entries {
             let hash = cursor
                 .read_u64_le()
                 .map_err(insufficient_data("entry_hash"))?;
             if hash == 0 || hash >= theta {
                 return Err(Error::deserial("corrupted: invalid retained hash value"));
+            }
+            if ordered {
+                if prev_hash.is_some_and(|prev| hash <= prev) {
+                    return Err(Error::deserial(
+                        "corrupted: ordered hashes are not strictly increasing",
+                    ));
+                }
+                prev_hash = Some(hash);
+            } else if seen.as_mut().is_some_and(|seen| !seen.insert(hash)) {
+                return Err(Error::deserial("corrupted: duplicate retained hash"));
             }
             let summary = S::decode(cursor)?;
             retained_entries.push(TupleEntry::new(hash, summary));

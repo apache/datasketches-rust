@@ -357,6 +357,49 @@ fn malformed_input_is_rejected() {
 }
 
 #[test]
+fn uncompressed_hashes_must_be_unique_and_strictly_increasing_when_ordered() {
+    let mut sketch = ThetaSketchBuilder::default().build().unwrap();
+    sketch.update(1);
+    sketch.update(2);
+
+    for mut bytes in [
+        serialize_v2_exact(&[1, 2]),
+        sketch.compact(true).serialize(),
+    ] {
+        bytes[16..].rotate_left(8);
+        let err = CompactThetaSketch::deserialize(&bytes).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidData);
+
+        bytes.copy_within(16..24, 24);
+        let err = CompactThetaSketch::deserialize(&bytes).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidData);
+    }
+
+    let mut unordered = sketch.compact(false).serialize();
+    assert_eq!(unordered[5] & 0x10, 0);
+    unordered.copy_within(16..24, 24);
+    let err = CompactThetaSketch::deserialize(&unordered).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
+}
+
+#[test]
+fn compressed_hashes_require_ordered_flag_and_positive_deltas() {
+    let sketch = CompactThetaSketch::deserialize(&serialize_v2_exact(&[128, 129])).unwrap();
+    let mut bytes = sketch.serialize_compressed();
+    assert_eq!(bytes[3], 8);
+    let payload_offset = 8 + usize::from(bytes[4]);
+
+    let mut duplicate = bytes.clone();
+    duplicate[payload_offset + 1] = 0;
+    let err = CompactThetaSketch::deserialize(&duplicate).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
+
+    bytes[5] &= !0x10;
+    let err = CompactThetaSketch::deserialize(&bytes).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
+}
+
+#[test]
 fn compressed_hashes_must_be_nonzero_and_below_theta() {
     for width in [1, 56, 57, 63] {
         for count in [2, 128] {

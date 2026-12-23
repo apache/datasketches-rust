@@ -20,6 +20,7 @@
 //! This module provides ThetaSketch (mutable) and CompactThetaSketch (immutable)
 //! for cardinality estimation.
 
+use std::collections::HashSet;
 use std::fmt;
 use std::hash::Hash;
 use std::iter::FusedIterator;
@@ -50,6 +51,7 @@ use crate::thetafamily::common::constants::DEFAULT_LG_K;
 use crate::thetafamily::common::constants::FLAGS_IS_EMPTY;
 use crate::thetafamily::common::constants::FLAGS_IS_ORDERED;
 use crate::thetafamily::common::constants::MAX_THETA;
+use crate::thetafamily::common::fold_hash::FoldHashState;
 use crate::thetafamily::entry::EntrySketch;
 use crate::thetafamily::entry::KeySketch;
 use crate::thetafamily::entry::SketchEntry;
@@ -715,6 +717,7 @@ impl CompactThetaSketch {
         cursor: &mut BytesReader<'_>,
         num_entries: usize,
         theta: u64,
+        ordered: bool,
     ) -> Result<Vec<u64>, Error> {
         let required_bytes = num_entries
             .checked_mul(size_of::<u64>())
@@ -723,10 +726,27 @@ impl CompactThetaSketch {
             .read_slice(required_bytes)
             .map_err(insufficient_data("Theta entries"))?;
         let mut entries = Vec::with_capacity(num_entries);
+        let mut prev_hash: Option<u64> = None;
+        let mut seen = (!ordered && num_entries > 1).then(|| {
+            HashSet::<u64, FoldHashState>::with_capacity_and_hasher(
+                num_entries,
+                FoldHashState::new(),
+            )
+        });
         for chunk in payload.chunks_exact(size_of::<u64>()) {
             let hash = u64::from_le_bytes(chunk.try_into().unwrap());
             if hash == 0 || hash >= theta {
                 return Err(Error::deserial("corrupted: invalid retained hash value"));
+            }
+            if ordered {
+                if prev_hash.is_some_and(|prev| hash <= prev) {
+                    return Err(Error::deserial(
+                        "corrupted: ordered hashes are not strictly increasing",
+                    ));
+                }
+                prev_hash = Some(hash);
+            } else if seen.as_mut().is_some_and(|seen| !seen.insert(hash)) {
+                return Err(Error::deserial("corrupted: duplicate retained hash"));
             }
             entries.push(hash);
         }
@@ -769,7 +789,7 @@ impl CompactThetaSketch {
             )));
         }
 
-        let entries = Self::read_entries(cursor, num_entries, theta)?;
+        let entries = Self::read_entries(cursor, num_entries, theta, true)?;
 
         Ok(Self::from_compact_state(CompactSketchState::non_empty(
             entries, theta, seed_hash, true,
@@ -824,7 +844,7 @@ impl CompactThetaSketch {
             "deserialized CompactThetaSketch v2",
             ErrorKind::InvalidData,
         )?;
-        let entries = Self::read_entries(cursor, num_entries, theta)?;
+        let entries = Self::read_entries(cursor, num_entries, theta, true)?;
         Ok(Self::from_compact_state(CompactSketchState::non_empty(
             entries, theta, seed_hash, true,
         )))
@@ -900,8 +920,8 @@ impl CompactThetaSketch {
             }
             num_entries
         };
-        let entries = Self::read_entries(cursor, num_entries as usize, theta)?;
         let ordered = (flags & FLAGS_IS_ORDERED) != 0;
+        let entries = Self::read_entries(cursor, num_entries as usize, theta, ordered)?;
         Ok(Self::from_compact_state(CompactSketchState::non_empty(
             entries, theta, seed_hash, ordered,
         )))
@@ -923,6 +943,12 @@ impl CompactThetaSketch {
             )));
         }
         let flags = cursor.read_u8().map_err(insufficient_data("flags"))?;
+        let ordered = (flags & FLAGS_IS_ORDERED) != 0;
+        if !ordered {
+            return Err(Error::deserial(
+                "corrupted: Theta v4 sketch must be ordered",
+            ));
+        }
         let seed_hash = cursor
             .read_u16_le()
             .map_err(insufficient_data("seed_hash"))?;
@@ -972,8 +998,6 @@ impl CompactThetaSketch {
             .read_slice(required_bytes)
             .map_err(insufficient_data("Theta compressed entries"))?;
         let entries = unpack_deltas(payload, num_entries, entry_bits, theta)?;
-
-        let ordered = (flags & FLAGS_IS_ORDERED) != 0;
 
         let compact_state = if empty {
             CompactSketchState::empty(expected_seed_hash)
@@ -1128,10 +1152,15 @@ fn unpack_deltas(
     let mut entries = vec![0u64; num_entries];
     let mut previous = 0u64;
     let mut accept = |slot: &mut u64, delta: u64| -> Result<(), Error> {
+        if delta == 0 {
+            return Err(Error::deserial(
+                "corrupted: zero delta in compressed Theta sketch",
+            ));
+        }
         let value = previous
             .checked_add(delta)
             .ok_or_else(|| Error::deserial("Theta entry delta overflows"))?;
-        if value == 0 || value >= theta {
+        if value >= theta {
             return Err(Error::deserial("corrupted: invalid retained hash value"));
         }
         previous = value;
