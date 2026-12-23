@@ -72,6 +72,9 @@ where
 
     let entries: Vec<A::Entry> = if b_num_retained == 0 {
         retain_not_in_b(a, theta, a_ordered, |_| false)
+    } else if let Some(b_table) = b.hash_table() {
+        // A is screened by theta before lookup, so B's table needs no filtering.
+        retain_not_in_b(a, theta, a_ordered, |hash| b_table.entry(hash).is_some())
     } else if a_ordered && b_ordered {
         let mut b_hashes = b.hashes();
         let mut current = b_hashes.next();
@@ -81,20 +84,17 @@ where
             }
             current == Some(hash)
         })
-    } else if let Some(b_table) = b.hash_table() {
-        // Mutable B sketches already own an open-addressed hash table populated through
-        // MurmurHash3. Probing it directly avoids scanning B or allocating a temporary set; keys
-        // in B at or above theta are harmless because A entries are screened by theta first.
-        retain_not_in_b(a, theta, a_ordered, |hash| b_table.entry(hash).is_some())
     } else {
         let mut b_keys: HashSet<u64, FoldHashState> =
             HashSet::with_capacity_and_hasher(b_num_retained, FoldHashState::new());
-        for hash in b.hashes() {
-            if hash < theta {
-                b_keys.insert(hash);
-            } else if b_ordered {
-                break;
-            }
+        let hashes = b.hashes();
+        // B already excludes hashes at or above its own theta.
+        if b_theta == theta {
+            b_keys.extend(hashes);
+        } else if b_ordered {
+            b_keys.extend(hashes.take_while(|&hash| hash < theta));
+        } else {
+            b_keys.extend(hashes.filter(|&hash| hash < theta));
         }
         retain_not_in_b(a, theta, a_ordered, |hash| b_keys.contains(&hash))
     };
