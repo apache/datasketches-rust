@@ -99,17 +99,20 @@ impl<S: TableSlots> RawHashTable<S> {
         ))
     }
 
-    pub fn for_set_operation_with_slots(
-        lg_cur_size: u8,
-        lg_nom_size: u8,
+    pub fn for_intersection_with_slots(
+        count: usize,
         retention_theta: u64,
         seed: u64,
         seed_hash: u16,
         make_slots: impl FnOnce(usize) -> S,
     ) -> Self {
+        // At a 15/16 load factor each group of up to 15 entries needs one spare slot.
+        // Zero entries give lg_size = 0, the unallocated table.
+        let min_slots = count + count.div_ceil(15);
+        let lg_size = min_slots.next_power_of_two().ilog2() as u8;
         Self::allocate_with_slots(
-            lg_cur_size,
-            lg_nom_size,
+            lg_size,
+            lg_size.saturating_sub(1),
             ResizeFactor::X1,
             1.0,
             retention_theta,
@@ -195,7 +198,6 @@ impl<S: TableSlots> RawHashTable<S> {
     }
 
     /// Records an insertion when the table was sized for the entire input up front.
-    #[cfg(any(feature = "theta", feature = "tuple"))]
     #[inline]
     pub fn finish_presized_insert(&mut self) {
         self.num_retained += 1;
@@ -342,21 +344,6 @@ impl<S: TableSlots> RawHashTable<S> {
         self.slots = new_slots;
         self.num_retained = k;
     }
-}
-
-/// Returns minimal `lg_size` whose rebuild capacity can hold `count` entries at `load_factor`.
-pub fn lg_size_from_count_for_rebuild(count: usize, load_factor: f64) -> u8 {
-    let log2_n = if count == 0 {
-        0_u8
-    } else {
-        count.ilog2() as u8
-    };
-    log2_n
-        + (if count > (((1u128 << ((log2_n as u32) + 1)) as f64) * load_factor) as usize {
-            2
-        } else {
-            1
-        })
 }
 
 /// Computes initial `lg_size` for a hash table from target `lg_size`, minimum `lg_size`, and

@@ -29,9 +29,7 @@ use crate::error::ErrorKind;
 use crate::hash::DEFAULT_UPDATE_SEED;
 use crate::hash::check_seed_hash;
 use crate::hash::compute_seed_hash;
-use crate::thetafamily::common::constants::HASH_TABLE_REBUILD_THRESHOLD;
 use crate::thetafamily::common::constants::MAX_THETA;
-use crate::thetafamily::common::hash_table::lg_size_from_count_for_rebuild;
 
 /// Stateful intersection operator for ArrayOfNumbers sketches.
 ///
@@ -151,7 +149,7 @@ impl<T: ArrayOfNumbersValue, C: ArrayOfNumbersCombiner<T>> ArrayOfNumbersInterse
         validate_num_values(num_values)?;
         let seed_hash = compute_seed_hash(seed, ErrorKind::InvalidArgument)?;
         Ok(Self {
-            table: AodHashTable::for_intersection(0, 0, MAX_THETA, seed, seed_hash, num_values),
+            table: AodHashTable::for_intersection(0, MAX_THETA, seed, seed_hash, num_values),
             combiner,
             result_state: AodIntersectionState::Uninitialized,
         })
@@ -190,19 +188,7 @@ impl<T: ArrayOfNumbersValue, C: ArrayOfNumbersCombiner<T>> ArrayOfNumbersInterse
 
         let seed = self.table.seed();
         let new_table = |count, theta| {
-            let lg_size = if count == 0 {
-                0
-            } else {
-                lg_size_from_count_for_rebuild(count, HASH_TABLE_REBUILD_THRESHOLD)
-            };
-            AodHashTable::for_intersection(
-                lg_size,
-                lg_size.saturating_sub(1),
-                theta,
-                seed,
-                seed_hash,
-                num_values,
-            )
+            AodHashTable::for_intersection(count, theta, seed, seed_hash, num_values)
         };
         if sketch.is_empty() {
             self.table = new_table(0, MAX_THETA);
@@ -211,88 +197,47 @@ impl<T: ArrayOfNumbersValue, C: ArrayOfNumbersCombiner<T>> ArrayOfNumbersInterse
         }
 
         let result_theta = self.table.retention_theta().min(sketch.theta64());
-        let input_count = sketch.num_retained();
-        if input_count == 0 {
-            self.table = new_table(0, result_theta);
-            self.result_state = AodIntersectionState::NonEmpty;
-            return Ok(());
-        }
         if self.result_state == AodIntersectionState::NonEmpty && self.table.num_retained() == 0 {
             self.table.set_retention_theta(result_theta);
             return Ok(());
         }
 
-        if self.result_state == AodIntersectionState::Uninitialized {
-            let mut next_table = new_table(input_count, result_theta);
+        if self.result_state == AodIntersectionState::Uninitialized || sketch.num_retained() == 0 {
+            let mut next_table = new_table(sketch.num_retained(), result_theta);
             for entry in sketch.iter() {
-                if !next_table.insert_unique(entry.hash(), entry.values()) {
-                    return Err(Error::invalid_argument(
-                        "invalid or duplicate hash in intersection input",
-                    ));
-                }
-            }
-            if next_table.num_retained() != input_count {
-                return Err(Error::invalid_argument(
-                    "retained count mismatch in intersection input",
-                ));
+                next_table.insert_unique(entry.hash(), entry.values())?;
             }
             self.table = next_table;
             self.result_state = AodIntersectionState::NonEmpty;
             return Ok(());
         }
 
-        let max_matches = input_count.min(self.table.num_retained());
-        let stride = self.table.slots().stride();
-        let mut matched_hashes = Vec::new();
-        let mut matched_values = Vec::new();
-        let ordered = sketch.is_ordered();
-        let mut count = 0;
+        // Borrow the matching rows until we know how large to make the result table.
+        // This avoids staging a second copy of every matched summary.
+        let mut matches = Vec::new();
         for entry in sketch.iter() {
             let hash = entry.hash();
-            if hash < result_theta {
-                if let Some(existing) = self.table.find_values(hash) {
-                    if matched_hashes.len() == max_matches {
-                        return Err(Error::invalid_argument(
-                            "intersection match count exceeds input size",
-                        ));
-                    }
-                    matched_hashes.push(hash);
-                    let start = matched_values.len();
-                    matched_values.extend_from_slice(existing);
-                    self.combiner
-                        .combine(&mut matched_values[start..start + stride], entry.values());
+            if hash >= result_theta {
+                if sketch.is_ordered() {
+                    break;
                 }
-            } else if ordered {
-                break;
+                continue;
             }
-            count += 1;
-        }
-        if count > input_count || (!ordered && count < input_count) {
-            return Err(Error::invalid_argument(
-                "retained count mismatch in intersection input",
-            ));
+            if let Some(slot) = self.table.find_occupied_slot(hash) {
+                matches.push((slot, entry));
+            }
         }
 
-        if matched_hashes.is_empty() {
-            self.table = new_table(0, result_theta);
-            if result_theta == MAX_THETA {
-                self.result_state = AodIntersectionState::Empty;
-            }
-            return Ok(());
-        }
-
-        let mut next_table = new_table(matched_hashes.len(), result_theta);
-        for (hash, values) in matched_hashes
-            .into_iter()
-            .zip(matched_values.chunks_exact(stride))
-        {
-            if !next_table.insert_unique(hash, values) {
-                return Err(Error::invalid_argument(
-                    "duplicate hash in intersection input",
-                ));
-            }
+        let mut next_table = new_table(matches.len(), result_theta);
+        for (slot, entry) in matches {
+            let existing = self.table.slots().slot_values(slot);
+            let dst = next_table.insert_unique(entry.hash(), existing)?;
+            self.combiner.combine(dst, entry.values());
         }
         self.table = next_table;
+        if self.table.num_retained() == 0 && result_theta == MAX_THETA {
+            self.result_state = AodIntersectionState::Empty;
+        }
         Ok(())
     }
 

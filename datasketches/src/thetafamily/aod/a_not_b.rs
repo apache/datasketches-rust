@@ -135,7 +135,7 @@ impl ArrayOfNumbersANotB {
         let (hashes, values) = if b.num_retained() == 0 {
             retain_not_in_b(a, theta, |_| false)
         } else if let Some(b_table) = b.table {
-            retain_not_in_b(a, theta, |hash| b_table.find_values(hash).is_some())
+            retain_not_in_b(a, theta, |hash| b_table.find_occupied_slot(hash).is_some())
         } else if a.is_ordered() && b.is_ordered() {
             let mut remaining = b.keys.iter().copied().peekable();
             retain_not_in_b(a, theta, |hash| {
