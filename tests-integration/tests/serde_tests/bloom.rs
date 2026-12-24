@@ -27,6 +27,7 @@ use googletest::assert_that;
 use googletest::prelude::gt;
 
 use crate::assert_deserialize_frames;
+use crate::decode_hex;
 use crate::serialization_test_data;
 
 fn filter_snapshot(filter: &BloomFilter) -> (u64, u16, u64, u64, Vec<u8>) {
@@ -315,18 +316,6 @@ fn test_invalid_bit_array_lengths_are_rejected() {
         BloomFilter::deserialize(&truncated).unwrap_err().kind(),
         ErrorKind::InvalidData
     );
-}
-
-fn decode_hex(input: &str) -> Vec<u8> {
-    assert_eq!(input.len() % 2, 0);
-    input
-        .as_bytes()
-        .chunks_exact(2)
-        .map(|digits| {
-            let digits = std::str::from_utf8(digits).unwrap();
-            u8::from_str_radix(digits, 16).unwrap()
-        })
-        .collect()
 }
 
 #[test]

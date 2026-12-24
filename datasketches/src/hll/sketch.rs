@@ -468,14 +468,16 @@ impl HllSketch {
                 match hll_type {
                     HllType::Hll4 => {
                         let aux = AuxFormat::from_header(compact, lg_arr);
-                        Array4::deserialize(cursor, state, lg_config_k, aux, ooo)
-                            .map(Mode::Array4)?
+                        let array = Array4::deserialize(cursor, state, lg_config_k, aux, ooo)?;
+                        Mode::Array4(array)
                     }
                     HllType::Hll6 => {
-                        Mode::Array6(Array6::deserialize_registers(cursor, lg_config_k, ooo)?)
+                        let array = Array6::deserialize_registers(cursor, lg_config_k, ooo)?;
+                        Mode::Array6(array)
                     }
                     HllType::Hll8 => {
-                        Mode::Array8(Array8::deserialize_registers(cursor, lg_config_k, ooo)?)
+                        let array = Array8::deserialize_registers(cursor, state, lg_config_k, ooo)?;
+                        Mode::Array8(array)
                     }
                 }
             }

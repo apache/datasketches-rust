@@ -47,7 +47,8 @@
 //!   * `req` targets configurable high- or low-rank accuracy.
 //!   * `tdigest` emphasizes the tails.
 //!   * `uddsketch` bounds relative value error reproducibly via uniform bucket collapsing.
-//! * Use `aod` when retained Theta keys need fixed-size `f64` vector summaries, `tuple` for
+//! * Use `aod` when retained Theta keys need fixed-size `f32` or `f64` vector summaries (known as
+//!   `ArrayOfDoubles` in other DataSketches implementations when using `f64`), `tuple` for
 //!   application-defined summary types and combination policies, or `aos` when retained keys carry
 //!   variable-size arrays of UTF-8 strings.
 //!
@@ -62,7 +63,7 @@
 //!
 //! * `raw_bytes` for byte and string contents;
 //! * `canonical_float` for floating-point values;
-//! * `sign_extend` for short integers used with HLL, CPC, Theta, Tuple, and ArrayOfDoubles;
+//! * `sign_extend` for short integers used with HLL, CPC, Theta, Tuple, and ArrayOfNumbers;
 //! * `natural_extend` for short integers used with Bloom filters and Count-Min sketches.
 //!
 //! When interoperating with an implementation that skips empty strings, check for empty input
