@@ -37,9 +37,9 @@ impl<T: ArrayOfNumbersValue> ArrayOfNumbersCombiner<T> for SumCombiner {
 }
 
 fn sketch_with_range(start: u64, count: u64, num_values: u8) -> ArrayOfNumbersSketch<f64> {
-    let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let mut sketch = ArrayOfNumbersSketchBuilder::default()
         .num_values(num_values)
-        .build()
+        .build::<f64>()
         .unwrap();
     for key in start..start + count {
         sketch

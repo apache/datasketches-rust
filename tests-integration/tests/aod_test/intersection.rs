@@ -53,15 +53,15 @@ fn result_before_first_update_returns_none() {
 
 #[test]
 fn custom_combiner_controls_shared_values() {
-    let mut a = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let mut a = ArrayOfNumbersSketchBuilder::default()
         .num_values(2)
-        .build()
+        .build::<f64>()
         .unwrap();
     a.update("shared", [3.0, 9.0]).unwrap();
     a.update("only_a", [100.0, 100.0]).unwrap();
-    let mut b = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let mut b = ArrayOfNumbersSketchBuilder::default()
         .num_values(2)
-        .build()
+        .build::<f64>()
         .unwrap();
     b.update("shared", [4.0, 8.0]).unwrap();
     b.update("only_b", [200.0, 200.0]).unwrap();
@@ -77,12 +77,12 @@ fn custom_combiner_controls_shared_values() {
 
 #[test]
 fn sum_combiner_accumulates_shared_values() {
-    let mut a = ArrayOfNumbersSketchBuilder::<f64>::default()
-        .build()
+    let mut a = ArrayOfNumbersSketchBuilder::default()
+        .build::<f64>()
         .unwrap();
     a.update("shared", [3.0]).unwrap();
-    let mut b = ArrayOfNumbersSketchBuilder::<f64>::default()
-        .build()
+    let mut b = ArrayOfNumbersSketchBuilder::default()
+        .build::<f64>()
         .unwrap();
     b.update("shared", [4.0]).unwrap();
 
@@ -100,15 +100,15 @@ fn sum_combiner_accumulates_shared_values() {
         &[7.0]
     );
 
-    let mut a = ArrayOfNumbersSketchBuilder::<f32>::default()
+    let mut a = ArrayOfNumbersSketchBuilder::default()
         .num_values(2)
-        .build()
+        .build::<f32>()
         .unwrap();
     a.update("shared", [1.0, 2.0]).unwrap();
     a.update("only_a", [3.0, 4.0]).unwrap();
-    let mut b = ArrayOfNumbersSketchBuilder::<f32>::default()
+    let mut b = ArrayOfNumbersSketchBuilder::default()
         .num_values(2)
-        .build()
+        .build::<f32>()
         .unwrap();
     b.update("shared", [10.0, 20.0]).unwrap();
     b.update("only_b", [30.0, 40.0]).unwrap();
@@ -125,10 +125,10 @@ fn disjoint_result_is_empty_and_later_inputs_still_require_compatibility() {
     let a = sketch_with_range(0, 100, 2);
     let b = sketch_with_range(100, 100, 2);
     let wrong_num_values = sketch_with_range(0, 1, 1);
-    let mut wrong_seed = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let mut wrong_seed = ArrayOfNumbersSketchBuilder::default()
         .num_values(2)
         .seed(2)
-        .build()
+        .build::<f64>()
         .unwrap();
     wrong_seed.update(0_u64, [1.0, 1.0]).unwrap();
 

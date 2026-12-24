@@ -17,7 +17,6 @@
 
 use std::fmt;
 use std::hash::Hash;
-use std::marker::PhantomData;
 
 use crate::aod::hash_table::AodHashTable;
 use crate::aod::hash_table::AodIter;
@@ -200,17 +199,16 @@ impl<'a, T: ArrayOfNumbersValue> ArrayOfNumbersSketchView<'a, T> {
 /// Retained hashes and their fixed-width numeric arrays are stored in contiguous buffers without
 /// per-entry heap allocations.
 ///
-/// Use `ArrayOfNumbersSketch<f64>` (built via `ArrayOfNumbersSketchBuilder::<f64>`) for
-/// `ArrayOfDoubles` sketches.
+/// Use `ArrayOfNumbersSketch<f64>` for `ArrayOfDoubles` sketches.
 ///
 /// # Examples
 ///
 /// ```
 /// use datasketches::aod::ArrayOfNumbersSketchBuilder;
 ///
-/// let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
+/// let mut sketch = ArrayOfNumbersSketchBuilder::default()
 ///     .num_values(2)
-///     .build()?;
+///     .build::<f64>()?;
 /// sketch.update("user-1", [1.0, 25.0])?;
 /// sketch.update("user-1", [1.0, 15.0])?;
 /// assert_eq!(sketch.num_retained(), 1);
@@ -745,43 +743,18 @@ impl<'a, T: ArrayOfNumbersValue> From<&'a CompactArrayOfNumbersSketch<T>>
 ///
 /// Configuration is stored without validation and checked when [`build`](Self::build) is called.
 ///
-/// Use `ArrayOfNumbersSketchBuilder::<f64>` to build an `ArrayOfDoubles` sketch.
+/// Use `build::<f64>()` to build an `ArrayOfDoubles` sketch.
 #[doc(alias = "ArrayOfDoublesSketchBuilder")]
-pub struct ArrayOfNumbersSketchBuilder<T> {
+#[derive(Debug, Clone)]
+pub struct ArrayOfNumbersSketchBuilder {
     lg_k: u8,
     resize_factor: ResizeFactor,
     sampling_probability: f32,
     seed: u64,
     num_values: u8,
-    marker: PhantomData<fn() -> T>,
 }
 
-impl<T> fmt::Debug for ArrayOfNumbersSketchBuilder<T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ArrayOfNumbersSketchBuilder")
-            .field("lg_k", &self.lg_k)
-            .field("resize_factor", &self.resize_factor)
-            .field("sampling_probability", &self.sampling_probability)
-            .field("seed", &self.seed)
-            .field("num_values", &self.num_values)
-            .finish()
-    }
-}
-
-impl<T> Clone for ArrayOfNumbersSketchBuilder<T> {
-    fn clone(&self) -> Self {
-        Self {
-            lg_k: self.lg_k,
-            resize_factor: self.resize_factor,
-            sampling_probability: self.sampling_probability,
-            seed: self.seed,
-            num_values: self.num_values,
-            marker: PhantomData,
-        }
-    }
-}
-
-impl<T> Default for ArrayOfNumbersSketchBuilder<T> {
+impl Default for ArrayOfNumbersSketchBuilder {
     fn default() -> Self {
         Self {
             lg_k: DEFAULT_LG_K,
@@ -789,12 +762,11 @@ impl<T> Default for ArrayOfNumbersSketchBuilder<T> {
             sampling_probability: 1.0,
             seed: DEFAULT_UPDATE_SEED,
             num_values: 1,
-            marker: PhantomData,
         }
     }
 }
 
-impl<T: ArrayOfNumbersValue> ArrayOfNumbersSketchBuilder<T> {
+impl ArrayOfNumbersSketchBuilder {
     /// Sets `lg_k`, the base-2 logarithm of the nominal capacity (`4..=26`).
     pub fn lg_k(mut self, lg_k: u8) -> Self {
         self.lg_k = lg_k;
@@ -825,13 +797,13 @@ impl<T: ArrayOfNumbersValue> ArrayOfNumbersSketchBuilder<T> {
         self
     }
 
-    /// Builds an [`ArrayOfNumbersSketch`].
+    /// Builds an [`ArrayOfNumbersSketch`] with element type `T`.
     ///
     /// # Errors
     ///
     /// Returns `InvalidArgument` if `num_values` is zero, `lg_k` is outside `4..=26`,
     /// `sampling_probability` is outside `(0.0, 1.0]`, or the computed seed hash is zero.
-    pub fn build(self) -> Result<ArrayOfNumbersSketch<T>, Error> {
+    pub fn build<T: ArrayOfNumbersValue>(self) -> Result<ArrayOfNumbersSketch<T>, Error> {
         let table = AodHashTable::new_aod(
             self.lg_k,
             self.resize_factor,

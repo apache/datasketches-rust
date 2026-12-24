@@ -31,15 +31,15 @@ fn construction_validates_seed() {
 
 #[test]
 fn difference_keeps_only_values_from_a() {
-    let mut a = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let mut a = ArrayOfNumbersSketchBuilder::default()
         .num_values(2)
-        .build()
+        .build::<f64>()
         .unwrap();
     a.update("shared", [3.0, 4.0]).unwrap();
     a.update("only_a", [5.0, 6.0]).unwrap();
-    let mut b = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let mut b = ArrayOfNumbersSketchBuilder::default()
         .num_values(2)
-        .build()
+        .build::<f64>()
         .unwrap();
     b.update("shared", [30.0, 40.0]).unwrap();
     b.update("only_b", [50.0, 60.0]).unwrap();
@@ -52,15 +52,15 @@ fn difference_keeps_only_values_from_a() {
     assert_eq!(result.num_values(), 2);
     assert_eq!(result.iter().next().unwrap().values(), &[5.0, 6.0]);
 
-    let mut a = ArrayOfNumbersSketchBuilder::<f32>::default()
+    let mut a = ArrayOfNumbersSketchBuilder::default()
         .num_values(2)
-        .build()
+        .build::<f32>()
         .unwrap();
     a.update("shared", [1.0, 2.0]).unwrap();
     a.update("only_a", [3.0, 4.0]).unwrap();
-    let mut b = ArrayOfNumbersSketchBuilder::<f32>::default()
+    let mut b = ArrayOfNumbersSketchBuilder::default()
         .num_values(2)
-        .build()
+        .build::<f32>()
         .unwrap();
     b.update("shared", [10.0, 20.0]).unwrap();
     b.update("only_b", [30.0, 40.0]).unwrap();
@@ -73,10 +73,10 @@ fn difference_keeps_only_values_from_a() {
 
 #[test]
 fn empty_inputs_use_the_operator_seed_and_preserve_num_values() {
-    let empty_other_seed = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let empty_other_seed = ArrayOfNumbersSketchBuilder::default()
         .num_values(3)
         .seed(2)
-        .build()
+        .build::<f64>()
         .unwrap();
     let non_empty = sketch_with_range(0, 10, 3);
     let op = ArrayOfNumbersANotB::default();
@@ -94,12 +94,12 @@ fn empty_inputs_use_the_operator_seed_and_preserve_num_values() {
 
 #[test]
 fn inputs_require_matching_num_values_even_when_empty() {
-    let empty_two = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let empty_two = ArrayOfNumbersSketchBuilder::default()
         .num_values(2)
-        .build()
+        .build::<f64>()
         .unwrap();
-    let empty_one = ArrayOfNumbersSketchBuilder::<f64>::default()
-        .build()
+    let empty_one = ArrayOfNumbersSketchBuilder::default()
+        .build::<f64>()
         .unwrap();
     let error = ArrayOfNumbersANotB::default()
         .compute(&empty_two, &empty_one, true)
@@ -109,13 +109,13 @@ fn inputs_require_matching_num_values_even_when_empty() {
 
 #[test]
 fn non_empty_inputs_require_the_operator_seed() {
-    let mut other_seed = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let mut other_seed = ArrayOfNumbersSketchBuilder::default()
         .seed(2)
-        .build()
+        .build::<f64>()
         .unwrap();
     other_seed.update("value", [1.0]).unwrap();
-    let empty = ArrayOfNumbersSketchBuilder::<f64>::default()
-        .build()
+    let empty = ArrayOfNumbersSketchBuilder::default()
+        .build::<f64>()
         .unwrap();
     let good = sketch_with_range(0, 10, 1);
     let op = ArrayOfNumbersANotB::default();

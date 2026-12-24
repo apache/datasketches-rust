@@ -56,9 +56,9 @@ use crate::thetafamily::common::hash_table::lg_size_from_count_for_rebuild;
 ///     }
 /// }
 ///
-/// let mut a = ArrayOfNumbersSketchBuilder::<f64>::default().build()?;
+/// let mut a = ArrayOfNumbersSketchBuilder::default().build::<f64>()?;
 /// a.update("shared", [3.0])?;
-/// let mut b = ArrayOfNumbersSketchBuilder::<f64>::default().build()?;
+/// let mut b = ArrayOfNumbersSketchBuilder::default().build::<f64>()?;
 /// b.update("shared", [4.0])?;
 ///
 /// let mut intersection = ArrayOfNumbersIntersection::new(1, SumCombiner)?;

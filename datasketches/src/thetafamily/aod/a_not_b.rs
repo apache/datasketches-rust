@@ -42,10 +42,10 @@ use crate::thetafamily::common::fold_hash::FoldHashState;
 /// use datasketches::aod::ArrayOfNumbersANotB;
 /// use datasketches::aod::ArrayOfNumbersSketchBuilder;
 ///
-/// let mut a = ArrayOfNumbersSketchBuilder::<f64>::default().build()?;
+/// let mut a = ArrayOfNumbersSketchBuilder::default().build::<f64>()?;
 /// a.update("apple", [1.0])?;
 /// a.update("banana", [2.0])?;
-/// let mut b = ArrayOfNumbersSketchBuilder::<f64>::default().build()?;
+/// let mut b = ArrayOfNumbersSketchBuilder::default().build::<f64>()?;
 /// b.update("banana", [20.0])?;
 ///
 /// let diff = ArrayOfNumbersANotB::default().compute(&a, &b, true)?;
