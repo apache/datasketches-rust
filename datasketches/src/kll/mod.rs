@@ -23,9 +23,9 @@
 //!
 //! The compact binary serialization format supports cross-language interchange.
 //!
-//! Items must implement [`Ord`]. For `f32` and `f64`, use
-//! [`NonNanFloat`](crate::common::NonNanFloat). It rejects NaN and provides ordinary numerical
-//! ordering. Use a newtype that implements [`Ord`] for custom ordering.
+//! Items must implement [`Ord`]. For `f32` and `f64`, use [`NonNanFloat`](crate::common::NonNanFloat).
+//! It rejects NaN and provides ordinary numerical ordering. Use a newtype that implements [`Ord`]
+//! for custom ordering.
 //!
 //! # Examples
 //!

@@ -285,9 +285,9 @@ impl<T: Clone + Ord> SortedView<T> {
 
     /// Returns approximate quantiles in the order of the input `ranks`.
     ///
-    /// Uses the endpoint and search rules of
-    /// [`QuantilesSketch::quantile`](super::QuantilesSketch::quantile). Returns `Ok(None)` if
-    /// the view is empty. An empty `ranks` slice on a nonempty view returns `Ok(Some(vec![]))`.
+    /// Uses the endpoint and search rules of [`QuantilesSketch::quantile`](super::QuantilesSketch::quantile).
+    /// Returns `Ok(None)` if the view is empty.
+    /// An empty `ranks` slice on a nonempty view returns `Ok(Some(vec![]))`.
     ///
     /// # Errors
     ///
@@ -339,9 +339,9 @@ impl<T: Clone + Ord> SortedView<T> {
 
     /// Returns the approximate probability mass over `split_points`.
     ///
-    /// Ties at split points follow the same rules as
-    /// [`QuantilesSketch::pmf`](super::QuantilesSketch::pmf). Returns `Ok(None)` if the view is
-    /// empty. An empty `split_points` slice on a nonempty view returns `Ok(Some(vec![1.0]))`.
+    /// Ties at split points follow the same rules as [`QuantilesSketch::pmf`](super::QuantilesSketch::pmf).
+    /// Returns `Ok(None)` if the view is empty.
+    /// An empty `split_points` slice on a nonempty view returns `Ok(Some(vec![1.0]))`.
     ///
     /// # Errors
     ///

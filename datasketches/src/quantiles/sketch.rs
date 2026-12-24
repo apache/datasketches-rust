@@ -47,8 +47,8 @@ fn merge_and_compact<T: Ord>(left: Vec<T>, right: Vec<T>, rng: &mut SplitMix64) 
 
 /// Classic Quantiles sketch for estimating quantiles and ranks.
 ///
-/// A sketch built with [`update`](Self::update) starts sampling when the stream reaches `2 * k`
-/// items. The stream minimum and maximum remain exact at any stream size.
+/// A sketch built with [`update`](Self::update) starts sampling when the stream reaches `2 * k` items.
+/// The stream minimum and maximum remain exact at any stream size.
 /// The default is `k = 128`.
 #[derive(Clone)]
 pub struct QuantilesSketch<T> {

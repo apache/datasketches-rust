@@ -70,14 +70,14 @@ impl DatadogDeserializer {
     ///
     /// Preserves optional exact summary-statistic blocks (`count`, `sum`, `min`, `max`) emitted by
     /// `DDSketchWithExactSummaryStatistics` in Java and Go; bare `DDSketch` images without summary
-    /// blocks decode with [`min_value`](DdSketch::min_value), [`max_value`](DdSketch::max_value),
-    /// and [`sum`](DdSketch::sum) set to `None` and re-encode without summary blocks. Exact
-    /// summary extrema and finite sums must be sign-consistent with occupied buckets. Custom
-    /// `minIndexedValue` thresholds are not stored in Datadog's compact binary format, so
-    /// non-empty zero buckets accept any sign-consistent summary bounds while subsequent
-    /// updates use the mapping-derived [`zero_threshold`](DdSketch::zero_threshold). Extreme
-    /// bucket index bounds allow `0.25` bins of slack before flooring to accept `sketches-go`
-    /// `1 / math.Log2(gamma)` rounding near domain limits.
+    /// blocks decode with [`min_value`](DdSketch::min_value), [`max_value`](DdSketch::max_value), and
+    /// [`sum`](DdSketch::sum) set to `None` and re-encode without summary blocks. Exact summary extrema
+    /// and finite sums must be sign-consistent with occupied buckets. Custom `minIndexedValue`
+    /// thresholds are not stored in Datadog's compact binary format, so non-empty zero buckets
+    /// accept any sign-consistent summary bounds while subsequent updates use the mapping-derived
+    /// [`zero_threshold`](DdSketch::zero_threshold). Extreme bucket index bounds allow `0.25` bins of
+    /// slack before flooring to accept `sketches-go` `1 / math.Log2(gamma)` rounding near domain
+    /// limits.
     ///
     /// Datadog's compact binary format omits [`StoreKind`] and encodes sparse bins as compact index
     /// deltas. A small image can therefore span up to `67_108_864` bins (`512 MiB` of counters)
@@ -666,9 +666,8 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// `rank * total_weight`, any sketch with `total_weight <= 1.0` returns the minimum bucket for
     /// all interior ranks `0.0 < rank < 1.0`, and small fractional totals above `1.0` skew
     /// interior quantiles downward. When exact summary statistics are present, `rank == 0.0`
-    /// returns [`min_value`](Self::min_value), `rank == 1.0` returns
-    /// [`max_value`](Self::max_value), and interior estimates are clamped to `[min_value,
-    /// max_value]`.
+    /// returns [`min_value`](Self::min_value), `rank == 1.0` returns [`max_value`](Self::max_value),
+    /// and interior estimates are clamped to `[min_value, max_value]`.
     ///
     /// # Errors
     ///

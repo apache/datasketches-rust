@@ -27,8 +27,8 @@ use crate::error::Error;
 /// A round trip must preserve the equality and ordering used by the sketch.
 ///
 /// The sketch determines how values are arranged in an image.
-/// [`Deserializer`](crate::codec::Deserializer) and
-/// [`FrameDeserializer`](crate::codec::FrameDeserializer) handle complete sketches and frames.
+/// [`Deserializer`](crate::codec::Deserializer) and [`FrameDeserializer`](crate::codec::FrameDeserializer)
+/// handle complete sketches and frames.
 ///
 /// Built-in numbers use little-endian bytes. `f32` and `f64` preserve all bit patterns, while
 /// [`NonNanFloat`] rejects NaN. A [`String`] uses a little-endian `u32` byte length followed by
