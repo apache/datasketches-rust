@@ -15,7 +15,6 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use std::fmt;
 use std::iter::FusedIterator;
 
 use crate::aod::ArrayOfNumbersEntry;
@@ -320,13 +319,3 @@ impl<T: ArrayOfNumbersValue> ExactSizeIterator for AodIter<'_, T> {
 }
 
 impl<T: ArrayOfNumbersValue> FusedIterator for AodIter<'_, T> {}
-
-impl<T> fmt::Debug for AodIter<'_, T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("AodIter")
-            .field("stride", &self.stride)
-            .field("index", &self.index)
-            .field("remaining", &self.remaining)
-            .finish()
-    }
-}
