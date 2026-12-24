@@ -23,6 +23,7 @@ use datasketches::xor::XorFilterBuilder;
 use datasketches::xor::XorFilterType;
 
 use crate::assert_deserialize_frames;
+use crate::decode_hex;
 use crate::serialization_test_data;
 
 // Generated from datasketches-java commit 1ed3eab435a4767d672ce5797eb53f66b14d78bb.
@@ -142,18 +143,6 @@ fn trailing_storage_is_rejected() {
             ErrorKind::InvalidData
         );
     }
-}
-
-fn decode_hex(input: &str) -> Vec<u8> {
-    assert_eq!(input.len() % 2, 0);
-    input
-        .as_bytes()
-        .chunks_exact(2)
-        .map(|digits| {
-            let digits = std::str::from_utf8(digits).unwrap();
-            u8::from_str_radix(digits, 16).unwrap()
-        })
-        .collect()
 }
 
 #[test]

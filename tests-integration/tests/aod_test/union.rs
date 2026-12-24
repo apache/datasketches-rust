@@ -15,8 +15,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use datasketches::aod::ArrayOfDoublesSketchBuilder;
-use datasketches::aod::ArrayOfDoublesUnionBuilder;
+use datasketches::aod::ArrayOfNumbersSketchBuilder;
+use datasketches::aod::ArrayOfNumbersUnionBuilder;
 use datasketches::error::ErrorKind;
 use tests_integration::MAX_THETA;
 use tests_integration::ZERO_HASH_SEED;
@@ -26,30 +26,30 @@ use crate::sketch_with_range;
 #[test]
 fn builder_validates_configuration_at_build() {
     for error in [
-        ArrayOfDoublesUnionBuilder::default()
+        ArrayOfNumbersUnionBuilder::<f64>::default()
             .num_values(0)
             .build()
             .unwrap_err(),
-        ArrayOfDoublesUnionBuilder::default()
+        ArrayOfNumbersUnionBuilder::<f64>::default()
             .lg_k(3)
             .build()
             .unwrap_err(),
-        ArrayOfDoublesUnionBuilder::default()
+        ArrayOfNumbersUnionBuilder::<f64>::default()
             .lg_k(27)
             .build()
             .unwrap_err(),
-        ArrayOfDoublesUnionBuilder::default()
+        ArrayOfNumbersUnionBuilder::<f64>::default()
             .sampling_probability(-0.1)
             .build()
             .unwrap_err(),
-        ArrayOfDoublesUnionBuilder::default()
+        ArrayOfNumbersUnionBuilder::<f64>::default()
             .seed(ZERO_HASH_SEED)
             .build()
             .unwrap_err(),
     ] {
         assert_eq!(error.kind(), ErrorKind::InvalidArgument);
     }
-    ArrayOfDoublesUnionBuilder::default()
+    ArrayOfNumbersUnionBuilder::<f64>::default()
         .lg_k(4)
         .build()
         .unwrap();
@@ -57,20 +57,20 @@ fn builder_validates_configuration_at_build() {
 
 #[test]
 fn union_adds_overlapping_values_element_by_element() {
-    let mut a = ArrayOfDoublesSketchBuilder::default()
+    let mut a = ArrayOfNumbersSketchBuilder::<f64>::default()
         .num_values(2)
         .build()
         .unwrap();
     a.update("shared", [1.0, 2.0]).unwrap();
     a.update("only_a", [3.0, 4.0]).unwrap();
-    let mut b = ArrayOfDoublesSketchBuilder::default()
+    let mut b = ArrayOfNumbersSketchBuilder::<f64>::default()
         .num_values(2)
         .build()
         .unwrap();
     b.update("shared", [10.0, 20.0]).unwrap();
     b.update("only_b", [30.0, 40.0]).unwrap();
 
-    let mut union = ArrayOfDoublesUnionBuilder::default()
+    let mut union = ArrayOfNumbersUnionBuilder::<f64>::default()
         .num_values(2)
         .build()
         .unwrap();
@@ -83,20 +83,42 @@ fn union_adds_overlapping_values_element_by_element() {
     let mut values: Vec<_> = result.iter().map(|entry| entry.values().to_vec()).collect();
     values.sort_by(|a, b| a[0].total_cmp(&b[0]));
     assert_eq!(values, [vec![3.0, 4.0], vec![11.0, 22.0], vec![30.0, 40.0]]);
+
+    let mut a = ArrayOfNumbersSketchBuilder::<f32>::default()
+        .num_values(2)
+        .build()
+        .unwrap();
+    a.update("shared", [1.0, 2.0]).unwrap();
+    a.update("only_a", [3.0, 4.0]).unwrap();
+    let mut b = ArrayOfNumbersSketchBuilder::<f32>::default()
+        .num_values(2)
+        .build()
+        .unwrap();
+    b.update("shared", [10.0, 20.0]).unwrap();
+    b.update("only_b", [30.0, 40.0]).unwrap();
+    let mut union = ArrayOfNumbersUnionBuilder::<f32>::default()
+        .num_values(2)
+        .build()
+        .unwrap();
+    union.update(&a).unwrap();
+    union.update(&b.compact(true)).unwrap();
+    let result = union.to_sketch(true);
+    assert_eq!(result.num_retained(), 3);
+    assert!(result.iter().any(|entry| entry.values() == [11.0, 22.0]));
 }
 
 #[test]
 fn union_rejects_incompatible_inputs_without_mutation() {
     let input = sketch_with_range(0, 10, 2);
     let wrong_num_values = sketch_with_range(10, 10, 1);
-    let mut wrong_seed = ArrayOfDoublesSketchBuilder::default()
+    let mut wrong_seed = ArrayOfNumbersSketchBuilder::<f64>::default()
         .num_values(2)
         .seed(2)
         .build()
         .unwrap();
     wrong_seed.update(100_u64, [1.0, 1.0]).unwrap();
 
-    let mut union = ArrayOfDoublesUnionBuilder::default()
+    let mut union = ArrayOfNumbersUnionBuilder::<f64>::default()
         .num_values(2)
         .build()
         .unwrap();
@@ -116,7 +138,7 @@ fn union_rejects_incompatible_inputs_without_mutation() {
 #[test]
 fn reset_restores_the_initial_empty_state() {
     let input = sketch_with_range(0, 100, 1);
-    let mut union = ArrayOfDoublesUnionBuilder::default()
+    let mut union = ArrayOfNumbersUnionBuilder::<f64>::default()
         .sampling_probability(0.5)
         .build()
         .unwrap();

@@ -15,14 +15,66 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use crate::codec::BytesWriter;
 use crate::error::Error;
 
-/// Combines the value arrays of keys shared by two ArrayOfDoubles sketches during intersection.
-pub trait ArrayOfDoublesCombiner {
+/// A fixed-width numeric value supported by the ArrayOfNumbers compact wire format.
+///
+/// This trait is sealed and currently implemented only for `f32` and `f64`.
+pub trait ArrayOfNumbersValue: private::ArrayOfNumbersValue {}
+
+mod private {
+    use std::fmt;
+
+    use crate::codec::BytesWriter;
+
+    pub trait ArrayOfNumbersValue: Copy + Send + Sync + fmt::Debug + PartialEq + 'static {
+        const ZERO: Self;
+
+        fn add_assign_value(&mut self, value: Self);
+        fn write_le(self, bytes: &mut BytesWriter);
+        fn from_le_slice(bytes: &[u8]) -> Self;
+    }
+}
+
+macro_rules! impl_array_of_numbers_value {
+    ($ty:ty, $write_fn:ident) => {
+        impl private::ArrayOfNumbersValue for $ty {
+            const ZERO: Self = 0.0;
+
+            #[inline]
+            fn add_assign_value(&mut self, value: Self) {
+                *self += value;
+            }
+
+            #[inline]
+            fn write_le(self, bytes: &mut BytesWriter) {
+                bytes.$write_fn(self);
+            }
+
+            #[inline]
+            fn from_le_slice(bytes: &[u8]) -> Self {
+                <$ty>::from_le_bytes(bytes.try_into().unwrap())
+            }
+        }
+
+        impl ArrayOfNumbersValue for $ty {}
+    };
+}
+
+impl_array_of_numbers_value!(f32, write_f32_le);
+impl_array_of_numbers_value!(f64, write_f64_le);
+
+/// Combines value arrays of type `T` for keys shared by two ArrayOfNumbers sketches during
+/// intersection.
+///
+/// Implement `ArrayOfNumbersCombiner<f64>` for `ArrayOfDoubles` intersections.
+#[doc(alias = "ArrayOfDoublesCombiner")]
+pub trait ArrayOfNumbersCombiner<T> {
     /// Combines `incoming` into `existing` in place.
     ///
     /// Both slices have length equal to the intersection operator's configured `num_values`.
-    fn combine(&self, existing: &mut [f64], incoming: &[f64]);
+    fn combine(&self, existing: &mut [T], incoming: &[T]);
 }
 
 pub fn validate_num_values(num_values: u8) -> Result<(), Error> {

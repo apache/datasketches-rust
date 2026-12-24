@@ -19,13 +19,13 @@ use std::hint::black_box;
 
 use benchmarks::Bencher;
 use benchmarks::Runner;
-use datasketches::aod::ArrayOfDoublesSketchBuilder;
-use datasketches::aod::ArrayOfDoublesUnion;
-use datasketches::aod::ArrayOfDoublesUnionBuilder;
-use datasketches::aod::CompactArrayOfDoublesSketch;
+use datasketches::aod::ArrayOfNumbersSketchBuilder;
+use datasketches::aod::ArrayOfNumbersUnion;
+use datasketches::aod::ArrayOfNumbersUnionBuilder;
+use datasketches::aod::CompactArrayOfNumbersSketch;
 
-fn build_union(rows: u64, num_values: u8) -> ArrayOfDoublesUnion {
-    let mut sketch = ArrayOfDoublesSketchBuilder::default()
+fn build_union(rows: u64, num_values: u8) -> ArrayOfNumbersUnion<f64> {
+    let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
         .lg_k(14)
         .num_values(num_values)
         .build()
@@ -34,7 +34,7 @@ fn build_union(rows: u64, num_values: u8) -> ArrayOfDoublesUnion {
     for key in 0..rows {
         sketch.update(key, &values).unwrap();
     }
-    let mut union = ArrayOfDoublesUnionBuilder::default()
+    let mut union = ArrayOfNumbersUnionBuilder::<f64>::default()
         .lg_k(12)
         .num_values(num_values)
         .build()
@@ -53,7 +53,7 @@ fn serialize_union(bencher: Bencher, rows: u64, num_values: u8, ordered: bool, d
 }
 
 fn deserialize_compact(bencher: Bencher, ordered: bool) {
-    let mut sketch = ArrayOfDoublesSketchBuilder::default()
+    let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
         .lg_k(12)
         .num_values(3)
         .build()
@@ -64,7 +64,7 @@ fn deserialize_compact(bencher: Bencher, ordered: bool) {
     let bytes = sketch.compact(ordered).serialize();
 
     bencher.bench_local(|| {
-        black_box(CompactArrayOfDoublesSketch::deserialize(black_box(&bytes)).unwrap())
+        black_box(CompactArrayOfNumbersSketch::<f64>::deserialize(black_box(&bytes)).unwrap())
     });
 }
 

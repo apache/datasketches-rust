@@ -17,8 +17,9 @@
 
 use std::collections::HashSet;
 
-use crate::aod::ArrayOfDoublesUnion;
-use crate::aod::CompactArrayOfDoublesSketch;
+use crate::aod::ArrayOfNumbersUnion;
+use crate::aod::CompactArrayOfNumbersSketch;
+use crate::aod::policy::ArrayOfNumbersValue;
 use crate::aod::union::CompactUnionSlots;
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
@@ -41,7 +42,9 @@ const SKETCH_TYPE: u8 = 3;
 const FLAGS_HAS_ENTRIES: u8 = 1 << 3;
 const HEADER_SIZE: usize = 16;
 
-pub fn serialize_compact(sketch: &CompactArrayOfDoublesSketch) -> Vec<u8> {
+pub fn serialize_compact<T: ArrayOfNumbersValue>(
+    sketch: &CompactArrayOfNumbersSketch<T>,
+) -> Vec<u8> {
     let mut bytes = compact_header(
         sketch.is_empty(),
         sketch.is_ordered(),
@@ -49,17 +52,21 @@ pub fn serialize_compact(sketch: &CompactArrayOfDoublesSketch) -> Vec<u8> {
         sketch.theta64(),
         sketch.num_values(),
         sketch.num_retained(),
+        size_of::<T>(),
     );
     for &hash in &sketch.hashes {
         bytes.write_u64_le(hash);
     }
     for &value in &sketch.values {
-        bytes.write_f64_le(value);
+        value.write_le(&mut bytes);
     }
     bytes.into_bytes()
 }
 
-pub fn serialize_union(union: &ArrayOfDoublesUnion, ordered: bool) -> Vec<u8> {
+pub fn serialize_union<T: ArrayOfNumbersValue>(
+    union: &ArrayOfNumbersUnion<T>,
+    ordered: bool,
+) -> Vec<u8> {
     let table = &union.table;
     let slots_storage = table.slots();
     let Some(CompactUnionSlots {
@@ -68,7 +75,16 @@ pub fn serialize_union(union: &ArrayOfDoublesUnion, ordered: bool) -> Vec<u8> {
         slots,
     }) = union.compact_slots(ordered)
     else {
-        return compact_header(true, true, 0, MAX_THETA, slots_storage.num_values, 0).into_bytes();
+        return compact_header(
+            true,
+            true,
+            0,
+            MAX_THETA,
+            slots_storage.num_values,
+            0,
+            size_of::<T>(),
+        )
+        .into_bytes();
     };
     let mut bytes = compact_header(
         false,
@@ -77,13 +93,14 @@ pub fn serialize_union(union: &ArrayOfDoublesUnion, ordered: bool) -> Vec<u8> {
         theta,
         slots_storage.num_values,
         slots.len(),
+        size_of::<T>(),
     );
     for &(hash, _) in &slots {
         bytes.write_u64_le(hash);
     }
     for (_, slot) in slots {
         for &value in slots_storage.slot_values(slot as usize) {
-            bytes.write_f64_le(value);
+            value.write_le(&mut bytes);
         }
     }
     bytes.into_bytes()
@@ -96,9 +113,12 @@ fn compact_header(
     theta: u64,
     num_values: u8,
     num_entries: usize,
+    value_size: usize,
 ) -> BytesWriter {
-    let payload_size =
-        num_entries * (size_of::<u64>() + usize::from(num_values) * size_of::<f64>());
+    let entry_size = size_of::<u64>() + usize::from(num_values) * value_size;
+    let payload_size = num_entries
+        .checked_mul(entry_size)
+        .expect("ArrayOfNumbers entry payload length overflows usize");
     let mut bytes = BytesWriter::with_capacity(
         HEADER_SIZE + if num_entries > 0 { 8 + payload_size } else { 0 },
     );
@@ -122,17 +142,17 @@ fn compact_header(
     bytes.write_u64_le(theta);
     if num_entries > 0 {
         bytes.write_u32_le(
-            u32::try_from(num_entries).expect("ArrayOfDoubles retained entries exceed u32"),
+            u32::try_from(num_entries).expect("ArrayOfNumbers retained entries exceed u32"),
         );
         bytes.write_u32_le(0);
     }
     bytes
 }
 
-pub fn deserialize_compact(
+pub fn deserialize_compact<T: ArrayOfNumbersValue>(
     cursor: &mut BytesReader<'_>,
     seed: u64,
-) -> Result<CompactArrayOfDoublesSketch, Error> {
+) -> Result<CompactArrayOfNumbersSketch<T>, Error> {
     let expected_seed_hash = compute_seed_hash(seed, ErrorKind::InvalidData)?;
     let preamble_longs = cursor
         .read_u8()
@@ -175,7 +195,7 @@ pub fn deserialize_compact(
         ));
     }
     if is_empty {
-        return Ok(CompactArrayOfDoublesSketch::empty(
+        return Ok(CompactArrayOfNumbersSketch::empty(
             expected_seed_hash,
             num_values,
         ));
@@ -184,12 +204,12 @@ pub fn deserialize_compact(
     check_seed_hash(
         expected_seed_hash,
         seed_hash,
-        "deserialized CompactArrayOfDoublesSketch",
+        "deserialized CompactArrayOfNumbersSketch",
         ErrorKind::InvalidData,
     )?;
 
     if !has_entries {
-        return Ok(CompactArrayOfDoublesSketch::from_raw_parts(
+        return Ok(CompactArrayOfNumbersSketch::from_raw_parts(
             false,
             is_ordered,
             seed_hash,
@@ -213,13 +233,13 @@ pub fn deserialize_compact(
     }
 
     let stride = usize::from(num_values);
-    let entry_size = size_of::<u64>() + stride * size_of::<f64>();
+    let entry_size = size_of::<u64>() + stride * size_of::<T>();
     let required_bytes = num_entries.checked_mul(entry_size).ok_or_else(|| {
-        Error::insufficient_data_of("ArrayOfDoubles entries", "payload length overflows usize")
+        Error::insufficient_data_of("ArrayOfNumbers entries", "payload length overflows usize")
     })?;
     let payload = cursor
         .read_slice(required_bytes)
-        .map_err(insufficient_data("ArrayOfDoubles entries"))?;
+        .map_err(insufficient_data("ArrayOfNumbers entries"))?;
     let (hash_bytes, value_bytes) = payload.split_at(num_entries * size_of::<u64>());
 
     let mut hashes = Vec::with_capacity(num_entries);
@@ -242,11 +262,11 @@ pub fn deserialize_compact(
         hashes.push(hash);
     }
 
-    let values: Vec<f64> = value_bytes
-        .chunks_exact(size_of::<f64>())
-        .map(|chunk| f64::from_le_bytes(chunk.try_into().unwrap()))
+    let values: Vec<T> = value_bytes
+        .chunks_exact(size_of::<T>())
+        .map(T::from_le_slice)
         .collect();
-    Ok(CompactArrayOfDoublesSketch::from_raw_parts(
+    Ok(CompactArrayOfNumbersSketch::from_raw_parts(
         false, is_ordered, seed_hash, theta, num_values, hashes, values,
     ))
 }
