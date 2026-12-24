@@ -41,6 +41,7 @@ All significant changes to this project will be documented in this file.
 
 * `KllSketch::deserialize` and `KllSketch::deserialize_frame` now return `InvalidData` when a single-level exact-mode image omits its serialized `min_item` or `max_item` from the retained items.
 * `CpcWrapper::new` now validates CPC compressed preamble coupon counts and flavor flags consistently with `CpcSketch::deserialize`, rejecting corrupt images with contradictory empty/table/window flags or out-of-range coupon counts.
+* `CpcSketch` now supports dense sets of surprising values at small `lg_k` during updates and deserialization. `CpcSketch` and `CpcWrapper` reject sliding windows that extend past the last column.
 * `CompactThetaSketch` and `CompactTupleSketch` now reject ordered images with duplicate or descending hashes. Compressed Theta images are always decoded as ordered, even when the ordered flag is clear.
 * Theta and Tuple intersections and set differences now reject non-empty inputs with a mismatched seed hash even when the result is already known to be empty. Failed intersection updates preserve the previous result.
 * `FrequentItemsSketch` now allocates storage based on the number of retained items when deserializing, while preserving the reported map size. It rejects duplicate keys and inconsistent weights for sketches with zero error.
