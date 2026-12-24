@@ -41,11 +41,11 @@ fn serialize_union(bencher: Bencher, rows: u64, hll_type: HllType, direct: bool)
 
 pub fn register(runner: &mut Runner) {
     let targets = [
-        ("hll4", HllType::Hll4, 500),
-        ("hll6", HllType::Hll6, 600),
+        ("hll4", HllType::Hll4, 1_000),
+        ("hll6", HllType::Hll6, 1_500),
         ("hll8", HllType::Hll8, 50_000),
     ];
-    let sparse_cases = [(0, 10_000_000), (4, 8_000_000), (100, 1_500_000)];
+    let sparse_cases = [(0, 20_000_000), (4, 16_000_000), (100, 1_500_000)];
     for &(label, hll_type, dense_rounds) in &targets {
         for &(rows, rounds) in &sparse_cases {
             runner.compare(

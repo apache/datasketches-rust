@@ -53,7 +53,50 @@ fn rust_generated_snapshots_round_trip_and_match_fresh_builds() {
             expected.update(value);
         }
         assert_eq!(expected.serialize(), bytes, "{filename}");
+        let compressed = expected.serialize_compressed();
+        let restored = UddSketch::deserialize(&compressed).unwrap();
+        assert_eq!(restored.serialize(), bytes, "{filename}");
     }
+}
+
+#[test]
+fn compressed_frames_preserve_packed_and_wide_buckets() {
+    // With gamma = 2 each doubling moves one bucket. The first block alternates
+    // gaps of one and two with four weights. The next block needs zero bits.
+    let mut sketch = UddSketch::new(256, 1.0 / 3.0).unwrap();
+    for i in 0..100 {
+        let value = 1.5 * 2f64.powi(i + i.min(32) / 2);
+        let weight = match i {
+            0..=32 => (i % 4 + 1) as u64,
+            65 => 1 << 40, // Force a varint block before the short tail.
+            _ => 1,
+        };
+        sketch.update_with_weight(value, weight);
+    }
+    let plain = sketch.serialize();
+    let mut packed = sketch.serialize_compressed();
+    assert!(packed.len() < plain.len());
+    // Version 2 run length, first key and count, then three block tags and packed data.
+    assert_eq!(
+        &packed[32..50],
+        &[
+            100, 2, 0, 0x12, 0xf1, 0x18, 0x8f, 0xf1, 0x18, 0x8f, 0xf1, 0x18, 0x8f, 0xf1, 0x18,
+            0x8f, 0, 0xff
+        ]
+    );
+    let (first, second) = assert_deserialize_frames(
+        &packed,
+        &plain,
+        UddSketch::deserialize_frame,
+        UddSketch::deserialize_frame,
+    );
+    assert_eq!(first.serialize(), plain);
+    assert_eq!(second.serialize_compressed(), packed);
+    for end in 0..packed.len() {
+        assert_invalid_data(&packed[..end]);
+    }
+    packed[35] = 0xfe;
+    assert_invalid_data(&packed);
 }
 
 #[test]
@@ -93,7 +136,8 @@ fn corrupted_headers_and_bucket_invariants_are_rejected() {
     // Header field corruptions.
     for (offset, bad_byte) in [
         (0usize, 2u8), // wrong preamble_longs for non-empty
-        (1, 2),        // unsupported serial_version
+        (1, 2),        // compressed image without any weighted blocks
+        (1, 3),        // unsupported serial_version
         (2, 20),       // wrong family_id (TDIGEST)
         (3, 0x80),     // reserved flag bit 7
         (3, 0x7e),     // FLAGS_IS_EMPTY combined with non-empty flags
@@ -303,6 +347,7 @@ fn v1_wire_format_golden_fixture_is_pinned() {
     fresh.update_with_weight(1.0, 128);
     fresh.update_with_weight(6.0, 2);
     assert_eq!(fresh.serialize(), GOLDEN_V1);
+    assert_eq!(fresh.serialize_compressed(), GOLDEN_V1);
     assert_eq!(decoded.quantile(0.5).unwrap(), fresh.quantile(0.5).unwrap());
 }
 

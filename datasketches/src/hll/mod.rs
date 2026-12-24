@@ -108,6 +108,9 @@ pub enum HllType {
     Hll8,
 }
 
+// Counting 128 registers at a time lets each block use byte counters without overflow.
+const REGISTERS_PER_BLOCK: usize = 128;
+
 const KEY_BITS_26: u32 = 26;
 const KEY_MASK_26: u32 = (1 << KEY_BITS_26) - 1;
 

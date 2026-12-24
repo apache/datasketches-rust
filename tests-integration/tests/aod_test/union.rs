@@ -31,6 +31,10 @@ fn builder_validates_configuration_at_build() {
             .build()
             .unwrap_err(),
         ArrayOfDoublesUnionBuilder::default()
+            .lg_k(3)
+            .build()
+            .unwrap_err(),
+        ArrayOfDoublesUnionBuilder::default()
             .lg_k(27)
             .build()
             .unwrap_err(),
@@ -45,6 +49,10 @@ fn builder_validates_configuration_at_build() {
     ] {
         assert_eq!(error.kind(), ErrorKind::InvalidArgument);
     }
+    ArrayOfDoublesUnionBuilder::default()
+        .lg_k(4)
+        .build()
+        .unwrap();
 }
 
 #[test]

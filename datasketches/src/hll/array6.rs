@@ -22,6 +22,8 @@ use crate::common::NumStdDev;
 use crate::error::Error;
 use crate::hll::Coupon;
 use crate::hll::HllType;
+use crate::hll::REGISTERS_PER_BLOCK;
+use crate::hll::array8::Array8;
 use crate::hll::estimator::EstimateState;
 use crate::hll::estimator::Estimator;
 use crate::hll::serialization::HLL_PREAMBLE_SIZE;
@@ -49,6 +51,39 @@ impl Array6 {
             num_zeros: k,
             estimator: Estimator::new(lg_config_k),
         }
+    }
+
+    pub fn from_array8(src: &Array8, lg_config_k: u8) -> Self {
+        let mut bytes = vec![0u8; num_bytes_for_k(1 << lg_config_k)].into_boxed_slice();
+        for (chunk, out) in src.values().chunks_exact(4).zip(bytes.chunks_exact_mut(3)) {
+            let v0 = chunk[0].min(63);
+            let v1 = chunk[1].min(63);
+            let v2 = chunk[2].min(63);
+            let v3 = chunk[3].min(63);
+            out[0] = v0 | (v1 << 6);
+            out[1] = (v1 >> 2) | (v2 << 4);
+            out[2] = (v2 >> 4) | (v3 << 2);
+        }
+        let (num_zeros, estimator) = src.estimation_parts();
+        Self {
+            lg_config_k,
+            bytes,
+            num_zeros,
+            estimator: estimator.clone(),
+        }
+    }
+
+    pub fn to_array8(&self) -> Array8 {
+        let mut bytes = vec![0u8; 1 << self.lg_config_k].into_boxed_slice();
+        for (chunk, out) in self.bytes.chunks_exact(3).zip(bytes.chunks_exact_mut(4)) {
+            out.copy_from_slice(&unpack_registers(chunk));
+        }
+        Array8::from_parts(
+            self.lg_config_k,
+            bytes,
+            self.num_zeros,
+            self.estimator.clone(),
+        )
     }
 
     #[inline]
@@ -157,11 +192,14 @@ impl Array6 {
             .read_slice(num_bytes)
             .map_err(insufficient_data("HLL6 payload"))?;
         let mut actual_num_zeros = 0;
-        for c in registers[..num_bytes - 1].chunks_exact(3) {
-            let packed = u32::from_le_bytes([c[0], c[1], c[2], 0]);
-            for shift in [0, 6, 12, 18] {
-                actual_num_zeros += u32::from((packed >> shift) & 63 == 0);
+        for block in registers.chunks(REGISTERS_PER_BLOCK * 6 / 8) {
+            let mut zeros = 0u8;
+            for chunk in block.chunks_exact(3) {
+                for value in unpack_registers(chunk) {
+                    zeros += u8::from(value == 0);
+                }
             }
+            actual_num_zeros += u32::from(zeros);
         }
         if actual_num_zeros != num_zeros {
             return Err(Error::deserial("HLL6 zero count disagrees with registers"));
@@ -203,6 +241,16 @@ impl Array6 {
     pub fn estimated_size(&self) -> usize {
         self.bytes.len()
     }
+}
+
+#[inline]
+fn unpack_registers(chunk: &[u8]) -> [u8; 4] {
+    [
+        chunk[0] & 63,
+        (chunk[0] >> 6) | ((chunk[1] & 15) << 2),
+        (chunk[1] >> 4) | ((chunk[2] & 3) << 4),
+        chunk[2] >> 2,
+    ]
 }
 
 #[inline]

@@ -77,21 +77,21 @@ fn merge_serialized_partials(bencher: Bencher, items_per_partition: u64) {
 }
 
 pub fn register(runner: &mut Runner) {
-    for (lg_k, rounds) in [(11, 230_000), (14, 26_000)] {
+    for (lg_k, rounds) in [(11, 650_000), (14, 60_000)] {
         runner.case(
             format!("cpc::union::empty_from_sliding/{lg_k}"),
             rounds,
             |b| empty_from_sliding(b, lg_k),
         );
     }
-    for (src_lg_k, dst_lg_k, rounds) in [(11, 11, 100_000), (14, 11, 11_000)] {
+    for (src_lg_k, dst_lg_k, rounds) in [(11, 11, 230_000), (14, 11, 22_000)] {
         runner.case(
             format!("cpc::union::merge_partials/{src_lg_k}_into_{dst_lg_k}"),
             rounds,
             |b| merge_partials(b, src_lg_k, dst_lg_k),
         );
     }
-    for (items, rounds) in [(4_096, 550), (262_144, 13)] {
+    for (items, rounds) in [(4_096, 500), (262_144, 25)] {
         runner.case(
             format!("cpc::union::merge_serialized_partials/lg21/{items}"),
             rounds,

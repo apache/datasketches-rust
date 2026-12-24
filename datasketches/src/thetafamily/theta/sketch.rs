@@ -42,9 +42,6 @@ use crate::hash::compute_seed_hash;
 use crate::theta::hash_table::ThetaEntry;
 use crate::theta::hash_table::ThetaHashTable;
 use crate::theta::serialization;
-use crate::theta::serialization::V2_PREAMBLE_EMPTY;
-use crate::theta::serialization::V2_PREAMBLE_ESTIMATE;
-use crate::theta::serialization::V2_PREAMBLE_PRECISE;
 use crate::thetafamily::common::binomial_bounds;
 use crate::thetafamily::common::constants::DEFAULT_LG_K;
 use crate::thetafamily::common::constants::FLAGS_IS_EMPTY;
@@ -53,8 +50,11 @@ use crate::thetafamily::common::constants::MAX_THETA;
 use crate::thetafamily::entry::EntrySketch;
 use crate::thetafamily::entry::KeySketch;
 use crate::thetafamily::entry::SketchEntry;
+use crate::thetafamily::entry::check_retained_hash;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
 use crate::thetafamily::entry::hash_table::SketchHashTableIter;
+use crate::thetafamily::entry::read_count_and_theta;
+use crate::thetafamily::entry::read_theta;
 use crate::thetafamily::entry::sketch_state::CompactSketchState;
 use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
 
@@ -103,6 +103,7 @@ enum ThetaSketchIter<'a> {
 impl Iterator for ThetaSketchIter<'_> {
     type Item = ThetaEntry;
 
+    #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         match self {
             Self::Mutable(iter) => iter.next().copied(),
@@ -478,6 +479,9 @@ impl ThetaSketch {
 ///
 /// This is the serialized-friendly form of a theta sketch: a compact array of retained hash values
 /// plus theta and a 16-bit seed hash. It can be ordered (sorted ascending) or unordered.
+///
+/// Built-in deserializers check that retained hashes are in `(0, theta)` and strictly increasing
+/// for ordered images. They assume hashes in unordered images are unique.
 #[derive(Clone)]
 pub struct CompactThetaSketch {
     compact_state: CompactSketchState<u64>,
@@ -709,13 +713,16 @@ impl CompactThetaSketch {
                 "unsupported serial version: expected 1, 2, 3, or 4, got {ser_ver}",
             ))),
         }
+        .map(Self::from_compact_state)
     }
 
     fn read_entries(
         cursor: &mut BytesReader<'_>,
         num_entries: usize,
         theta: u64,
-    ) -> Result<Vec<u64>, Error> {
+        seed_hash: u16,
+        ordered: bool,
+    ) -> Result<CompactSketchState<u64>, Error> {
         let required_bytes = num_entries
             .checked_mul(size_of::<u64>())
             .ok_or_else(|| Error::deserial("Theta entry payload length overflows"))?;
@@ -723,64 +730,42 @@ impl CompactThetaSketch {
             .read_slice(required_bytes)
             .map_err(insufficient_data("Theta entries"))?;
         let mut entries = Vec::with_capacity(num_entries);
+        let mut lower_bound = 0;
         for chunk in payload.chunks_exact(size_of::<u64>()) {
             let hash = u64::from_le_bytes(chunk.try_into().unwrap());
-            if hash == 0 || hash >= theta {
-                return Err(Error::deserial("corrupted: invalid retained hash value"));
+            check_retained_hash(hash, lower_bound, theta)?;
+            if ordered {
+                lower_bound = hash;
             }
             entries.push(hash);
         }
-        Ok(entries)
-    }
-
-    fn deserialize_theta(value: u64) -> Result<u64, Error> {
-        if !(1..=MAX_THETA).contains(&value) {
-            return Err(Error::deserial(format!(
-                "corrupted: theta must be in [1, {MAX_THETA}], got {value}"
-            )));
-        }
-        Ok(value)
+        Ok(CompactSketchState::non_empty(
+            entries, theta, seed_hash, ordered,
+        ))
     }
 
     fn deserialize_v1(
         cursor: &mut BytesReader<'_>,
-        expected_seed_hash: u16,
-    ) -> Result<Self, Error> {
-        let seed_hash = expected_seed_hash;
+        seed_hash: u16,
+    ) -> Result<CompactSketchState<u64>, Error> {
         cursor.read_u8().map_err(insufficient_data("<unused>"))?;
         cursor
             .read_u32_le()
             .map_err(insufficient_data("<unused_u32_0>"))?;
-        let num_entries = cursor
-            .read_u32_le()
-            .map_err(insufficient_data("num_entries"))? as usize;
-        cursor
-            .read_u32_le()
-            .map_err(insufficient_data("<unused_u32_1>"))?;
-        let theta = Self::deserialize_theta(
-            cursor
-                .read_u64_le()
-                .map_err(insufficient_data("theta_long"))?,
-        )?;
-
+        // Version 1 always stores a three-word preamble.
+        let (num_entries, theta) = read_count_and_theta(cursor, 3)?;
         if num_entries == 0 && theta == MAX_THETA {
-            return Ok(Self::from_compact_state(CompactSketchState::empty(
-                seed_hash,
-            )));
+            return Ok(CompactSketchState::empty(seed_hash));
         }
 
-        let entries = Self::read_entries(cursor, num_entries, theta)?;
-
-        Ok(Self::from_compact_state(CompactSketchState::non_empty(
-            entries, theta, seed_hash, true,
-        )))
+        Self::read_entries(cursor, num_entries, theta, seed_hash, true)
     }
 
     fn deserialize_v2(
         pre_longs: u8,
         cursor: &mut BytesReader<'_>,
         expected_seed_hash: u16,
-    ) -> Result<Self, Error> {
+    ) -> Result<CompactSketchState<u64>, Error> {
         cursor.read_u8().map_err(insufficient_data("<unused>"))?;
         cursor
             .read_u16_le()
@@ -788,34 +773,13 @@ impl CompactThetaSketch {
         let seed_hash = cursor
             .read_u16_le()
             .map_err(insufficient_data("seed_hash"))?;
-        let (num_entries, theta) = match pre_longs {
-            V2_PREAMBLE_EMPTY => (0, MAX_THETA),
-            V2_PREAMBLE_PRECISE | V2_PREAMBLE_ESTIMATE => {
-                let num_entries = cursor
-                    .read_u32_le()
-                    .map_err(insufficient_data("num_entries"))?
-                    as usize;
-                cursor
-                    .read_u32_le()
-                    .map_err(insufficient_data("<unused_u32>"))?;
-                let theta = if pre_longs == V2_PREAMBLE_ESTIMATE {
-                    Self::deserialize_theta(
-                        cursor
-                            .read_u64_le()
-                            .map_err(insufficient_data("theta_long"))?,
-                    )?
-                } else {
-                    MAX_THETA
-                };
-                (num_entries, theta)
-            }
-            _ => return Err(Error::invalid_preamble_longs(&[1, 2, 3], pre_longs)),
-        };
+        if pre_longs == 1 {
+            return Ok(CompactSketchState::empty(expected_seed_hash));
+        }
+        let (num_entries, theta) = read_count_and_theta(cursor, pre_longs)?;
 
         if num_entries == 0 && theta == MAX_THETA {
-            return Ok(Self::from_compact_state(CompactSketchState::empty(
-                expected_seed_hash,
-            )));
+            return Ok(CompactSketchState::empty(expected_seed_hash));
         }
 
         check_seed_hash(
@@ -824,17 +788,14 @@ impl CompactThetaSketch {
             "deserialized CompactThetaSketch v2",
             ErrorKind::InvalidData,
         )?;
-        let entries = Self::read_entries(cursor, num_entries, theta)?;
-        Ok(Self::from_compact_state(CompactSketchState::non_empty(
-            entries, theta, seed_hash, true,
-        )))
+        Self::read_entries(cursor, num_entries, theta, seed_hash, true)
     }
 
     fn deserialize_v3(
         pre_longs: u8,
         cursor: &mut BytesReader<'_>,
         expected_seed_hash: u16,
-    ) -> Result<Self, Error> {
+    ) -> Result<CompactSketchState<u64>, Error> {
         cursor
             .read_u16_le()
             .map_err(insufficient_data("<unused_u32>"))?;
@@ -870,9 +831,7 @@ impl CompactThetaSketch {
                     .read_u64_le()
                     .map_err(insufficient_data("theta_long"))?;
             }
-            return Ok(Self::from_compact_state(CompactSketchState::empty(
-                expected_seed_hash,
-            )));
+            return Ok(CompactSketchState::empty(expected_seed_hash));
         }
 
         check_seed_hash(
@@ -881,37 +840,20 @@ impl CompactThetaSketch {
             "deserialized CompactThetaSketch v3",
             ErrorKind::InvalidData,
         )?;
-        let mut theta = MAX_THETA;
-        let num_entries = if pre_longs == 1 {
-            1
+        let (num_entries, theta) = if pre_longs == 1 {
+            (1, MAX_THETA)
         } else {
-            let num_entries = cursor
-                .read_u32_le()
-                .map_err(insufficient_data("num_entries"))?;
-            cursor
-                .read_u32_le()
-                .map_err(insufficient_data("<unused_u32>"))?;
-            if pre_longs > 2 {
-                theta = Self::deserialize_theta(
-                    cursor
-                        .read_u64_le()
-                        .map_err(insufficient_data("theta_long"))?,
-                )?;
-            }
-            num_entries
+            read_count_and_theta(cursor, pre_longs)?
         };
-        let entries = Self::read_entries(cursor, num_entries as usize, theta)?;
         let ordered = (flags & FLAGS_IS_ORDERED) != 0;
-        Ok(Self::from_compact_state(CompactSketchState::non_empty(
-            entries, theta, seed_hash, ordered,
-        )))
+        Self::read_entries(cursor, num_entries, theta, seed_hash, ordered)
     }
 
     fn deserialize_v4(
         pre_longs: u8,
         cursor: &mut BytesReader<'_>,
         expected_seed_hash: u16,
-    ) -> Result<Self, Error> {
+    ) -> Result<CompactSketchState<u64>, Error> {
         if pre_longs > 2 {
             return Err(Error::invalid_preamble_longs(&[1, 2], pre_longs));
         }
@@ -936,11 +878,7 @@ impl CompactThetaSketch {
             )?;
         }
         let theta = if pre_longs > 1 {
-            Self::deserialize_theta(
-                cursor
-                    .read_u64_le()
-                    .map_err(insufficient_data("theta_long"))?,
-            )?
+            read_theta(cursor)?
         } else {
             MAX_THETA
         };
@@ -953,10 +891,13 @@ impl CompactThetaSketch {
                 .map_err(insufficient_data("num_entries_byte"))?;
             num_entries |= (entry_count_byte as usize) << ((i as usize) << 3);
         }
-        if empty && num_entries != 0 {
-            return Err(Error::deserial(
-                "empty Theta v4 sketch has nonzero num_entries",
-            ));
+        if empty {
+            if num_entries != 0 {
+                return Err(Error::deserial(
+                    "empty Theta v4 sketch has nonzero num_entries",
+                ));
+            }
+            return Ok(CompactSketchState::empty(expected_seed_hash));
         }
         if num_entries > 0 && !(1..=63).contains(&entry_bits) {
             return Err(Error::deserial(format!(
@@ -973,14 +914,10 @@ impl CompactThetaSketch {
             .map_err(insufficient_data("Theta compressed entries"))?;
         let entries = unpack_deltas(payload, num_entries, entry_bits, theta)?;
 
-        let ordered = (flags & FLAGS_IS_ORDERED) != 0;
-
-        let compact_state = if empty {
-            CompactSketchState::empty(expected_seed_hash)
-        } else {
-            CompactSketchState::non_empty(entries, theta, seed_hash, ordered)
-        };
-        Ok(Self::from_compact_state(compact_state))
+        // Version 4 encodes ordered deltas regardless of the ordered flag.
+        Ok(CompactSketchState::non_empty(
+            entries, theta, seed_hash, true,
+        ))
     }
 
     /// Returns an estimate of the sketch's memory usage in bytes.
@@ -1087,7 +1024,7 @@ impl ThetaSketchBuilder {
     ///
     /// # Errors
     ///
-    /// Returns an error if `lg_k` is outside `[5, 26]`, `sampling_probability` is outside
+    /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside
     /// `(0.0, 1.0]`, or the computed seed hash is zero.
     ///
     /// # Examples
@@ -1128,12 +1065,9 @@ fn unpack_deltas(
     let mut entries = vec![0u64; num_entries];
     let mut previous = 0u64;
     let mut accept = |slot: &mut u64, delta: u64| -> Result<(), Error> {
-        let value = previous
-            .checked_add(delta)
-            .ok_or_else(|| Error::deserial("Theta entry delta overflows"))?;
-        if value == 0 || value >= theta {
-            return Err(Error::deserial("corrupted: invalid retained hash value"));
-        }
+        // Both operands fit in 63 bits: the previous hash is below theta and entry_bits <= 63.
+        let value = previous + delta;
+        check_retained_hash(value, previous, theta)?;
         previous = value;
         *slot = value;
         Ok(())

@@ -146,6 +146,9 @@ fn non_empty_inputs_require_the_operator_seed() {
 
     let err = op.compute(&good, &other_seed, true).unwrap_err();
     assert_eq!(err.kind(), ErrorKind::InvalidArgument);
+
+    let err = op.compute(&empty, &other_seed, true).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidArgument);
 }
 
 #[test]
