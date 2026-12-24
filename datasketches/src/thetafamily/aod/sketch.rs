@@ -39,6 +39,9 @@ use crate::thetafamily::common::constants::MAX_THETA;
 use crate::thetafamily::common::sort::sort_by_hash_key;
 
 /// A retained hash key and its associated slice of numeric values.
+///
+/// Use `ArrayOfNumbersEntry<'a, f64>` for `ArrayOfDoubles` entries.
+#[doc(alias = "ArrayOfDoublesEntry")]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ArrayOfNumbersEntry<'a, T> {
     hash: u64,
@@ -69,6 +72,9 @@ impl<'a, T> ArrayOfNumbersEntry<'a, T> {
 /// Accepted by [`ArrayOfNumbersUnion`](crate::aod::ArrayOfNumbersUnion),
 /// [`ArrayOfNumbersIntersection`](crate::aod::ArrayOfNumbersIntersection), and
 /// [`ArrayOfNumbersANotB`](crate::aod::ArrayOfNumbersANotB).
+///
+/// Use `ArrayOfNumbersSketchView<'a, f64>` for `ArrayOfDoubles` views.
+#[doc(alias = "ArrayOfDoublesSketchView")]
 pub struct ArrayOfNumbersSketchView<'a, T> {
     pub(super) table: Option<&'a AodHashTable<T>>,
     pub(super) keys: &'a [u64],
@@ -194,12 +200,15 @@ impl<'a, T: ArrayOfNumbersValue> ArrayOfNumbersSketchView<'a, T> {
 /// Retained hashes and their fixed-width numeric arrays are stored in contiguous buffers without
 /// per-entry heap allocations.
 ///
+/// Use `ArrayOfNumbersSketch<f64>` (built via `ArrayOfNumbersSketchBuilder::<f64>`) for
+/// `ArrayOfDoubles` sketches.
+///
 /// # Examples
 ///
 /// ```
 /// use datasketches::aod::ArrayOfNumbersSketchBuilder;
 ///
-/// let mut sketch = ArrayOfNumbersSketchBuilder::default()
+/// let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
 ///     .num_values(2)
 ///     .build()?;
 /// sketch.update("user-1", [1.0, 25.0])?;
@@ -208,6 +217,7 @@ impl<'a, T: ArrayOfNumbersValue> ArrayOfNumbersSketchView<'a, T> {
 /// assert_eq!(sketch.iter().next().unwrap().values(), &[2.0, 40.0]);
 /// # Ok::<(), datasketches::error::Error>(())
 /// ```
+#[doc(alias = "ArrayOfDoublesSketch")]
 #[derive(Clone)]
 pub struct ArrayOfNumbersSketch<T> {
     table: AodHashTable<T>,
@@ -379,6 +389,9 @@ impl<'a, T: ArrayOfNumbersValue> From<&'a ArrayOfNumbersSketch<T>>
 }
 
 /// Compact, immutable ArrayOfNumbers sketch backed by contiguous hash and value arrays.
+///
+/// Use `CompactArrayOfNumbersSketch<f64>` for compact `ArrayOfDoubles` sketches.
+#[doc(alias = "CompactArrayOfDoublesSketch")]
 #[derive(Clone)]
 pub struct CompactArrayOfNumbersSketch<T> {
     is_empty: bool,
@@ -711,6 +724,9 @@ impl<'a, T: ArrayOfNumbersValue> From<&'a CompactArrayOfNumbersSketch<T>>
 /// Builder for [`ArrayOfNumbersSketch`].
 ///
 /// Configuration is stored without validation and checked when [`build`](Self::build) is called.
+///
+/// Use `ArrayOfNumbersSketchBuilder::<f64>` to build an `ArrayOfDoubles` sketch.
+#[doc(alias = "ArrayOfDoublesSketchBuilder")]
 pub struct ArrayOfNumbersSketchBuilder<T> {
     lg_k: u8,
     resize_factor: ResizeFactor,

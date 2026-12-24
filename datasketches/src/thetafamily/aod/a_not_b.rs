@@ -33,16 +33,19 @@ use crate::thetafamily::common::fold_hash::FoldHashState;
 ///
 /// Surviving keys keep their values from `A` unchanged.
 ///
+/// Pass `ArrayOfNumbersSketch<f64>` or `CompactArrayOfNumbersSketch<f64>` inputs for
+/// `ArrayOfDoubles` set differences.
+///
 /// # Examples
 ///
 /// ```
 /// use datasketches::aod::ArrayOfNumbersANotB;
 /// use datasketches::aod::ArrayOfNumbersSketchBuilder;
 ///
-/// let mut a = ArrayOfNumbersSketchBuilder::default().build()?;
+/// let mut a = ArrayOfNumbersSketchBuilder::<f64>::default().build()?;
 /// a.update("apple", [1.0])?;
 /// a.update("banana", [2.0])?;
-/// let mut b = ArrayOfNumbersSketchBuilder::default().build()?;
+/// let mut b = ArrayOfNumbersSketchBuilder::<f64>::default().build()?;
 /// b.update("banana", [20.0])?;
 ///
 /// let diff = ArrayOfNumbersANotB::default().compute(&a, &b, true)?;
@@ -50,6 +53,8 @@ use crate::thetafamily::common::fold_hash::FoldHashState;
 /// assert_eq!(diff.iter().next().unwrap().values(), &[1.0]);
 /// # Ok::<(), datasketches::error::Error>(())
 /// ```
+#[doc(alias = "ArrayOfDoublesANotB")]
+#[doc(alias = "ArrayOfDoublesAnotB")]
 #[derive(Debug, Clone, Copy)]
 pub struct ArrayOfNumbersANotB {
     seed_hash: u16,

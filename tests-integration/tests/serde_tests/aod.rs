@@ -20,10 +20,8 @@ use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
-use datasketches::aod::ArrayOfDoublesSketchBuilder;
 use datasketches::aod::ArrayOfNumbersSketchBuilder;
 use datasketches::aod::ArrayOfNumbersUnionBuilder;
-use datasketches::aod::CompactArrayOfDoublesSketch;
 use datasketches::aod::CompactArrayOfNumbersSketch;
 use datasketches::codec::SeededDeserializer;
 use datasketches::error::ErrorKind;
@@ -38,7 +36,7 @@ const N_STD: [u64; 8] = [0, 1, 10, 100, 1_000, 10_000, 100_000, 1_000_000];
 
 fn test_sketch_file(path: PathBuf, expected_cardinality: u64, num_values: u8) {
     let mut bytes = fs::read(&path).unwrap();
-    let sketch = CompactArrayOfDoublesSketch::deserialize(&bytes)
+    let sketch = CompactArrayOfNumbersSketch::<f64>::deserialize(&bytes)
         .unwrap_or_else(|err| panic!("deserialization failed for {}: {err}", path.display()));
 
     assert_eq!(sketch.num_values(), num_values, "{}", path.display());
@@ -61,7 +59,7 @@ fn test_sketch_file(path: PathBuf, expected_cardinality: u64, num_values: u8) {
     }
 
     let serialized = sketch.serialize();
-    let restored = CompactArrayOfDoublesSketch::deserialize(&serialized).unwrap();
+    let restored = CompactArrayOfNumbersSketch::<f64>::deserialize(&serialized).unwrap();
     assert_eq!(restored.serialize(), serialized, "{}", path.display());
     assert_eq!(restored.estimate(), sketch.estimate());
     for (expected, actual) in sketch.iter().zip(restored.iter()) {
@@ -70,7 +68,7 @@ fn test_sketch_file(path: PathBuf, expected_cardinality: u64, num_values: u8) {
     }
     bytes.push(0);
     assert_eq!(
-        CompactArrayOfDoublesSketch::deserialize(&bytes)
+        CompactArrayOfNumbersSketch::<f64>::deserialize(&bytes)
             .unwrap_err()
             .kind(),
         ErrorKind::InvalidData,
@@ -126,7 +124,7 @@ fn rust_compatibility() {
             let filename = format!("aod_{num_values}_n{n}_rust.sk");
             let path = serialization_test_data("rust_generated_files", &filename);
             let bytes = fs::read(&path).unwrap();
-            let sketch = CompactArrayOfDoublesSketch::deserialize(&bytes).unwrap();
+            let sketch = CompactArrayOfNumbersSketch::<f64>::deserialize(&bytes).unwrap();
             assert!(sketch.is_ordered(), "{filename}");
             assert_eq!(sketch.serialize(), bytes, "roundtrip: {filename}");
             test_sketch_file(path, n, num_values);
@@ -136,7 +134,7 @@ fn rust_compatibility() {
 
 fn entries(path: &Path) -> BTreeMap<u64, Vec<f64>> {
     let bytes = fs::read(path).unwrap();
-    CompactArrayOfDoublesSketch::deserialize(&bytes)
+    CompactArrayOfNumbersSketch::<f64>::deserialize(&bytes)
         .unwrap()
         .iter()
         .map(|entry| (entry.hash(), entry.values().to_vec()))
@@ -211,7 +209,7 @@ fn non_empty_images_without_entries_preserve_state_and_require_seed() {
         let filename = format!("aod_1_non_empty_no_entries_{suffix}.sk");
         let path = serialization_test_data(directory, &filename);
         let bytes = fs::read(&path).unwrap();
-        let sketch = CompactArrayOfDoublesSketch::deserialize(&bytes).unwrap();
+        let sketch = CompactArrayOfNumbersSketch::<f64>::deserialize(&bytes).unwrap();
 
         assert!(!sketch.is_empty(), "{filename}");
         assert_eq!(sketch.num_retained(), 0, "{filename}");
@@ -219,14 +217,16 @@ fn non_empty_images_without_entries_preserve_state_and_require_seed() {
         assert_eq!(sketch.num_values(), 1, "{filename}");
         let serialized = sketch.serialize();
         assert_eq!(
-            CompactArrayOfDoublesSketch::deserialize(&serialized)
+            CompactArrayOfNumbersSketch::<f64>::deserialize(&serialized)
                 .unwrap()
                 .serialize(),
             serialized
         );
-        let error =
-            CompactArrayOfDoublesSketch::deserialize_with(&bytes, SeededDeserializer::new(8))
-                .unwrap_err();
+        let error = CompactArrayOfNumbersSketch::<f64>::deserialize_with(
+            &bytes,
+            SeededDeserializer::new(8),
+        )
+        .unwrap_err();
         assert_eq!(error.kind(), ErrorKind::InvalidData, "{filename}");
     }
 }
@@ -238,7 +238,7 @@ fn empty_serialization_matches_the_cpp_canonical_image() {
         "aod_1_n0_cpp.sk",
     ))
     .unwrap();
-    let sketch = ArrayOfDoublesSketchBuilder::default()
+    let sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
         .seed(123)
         .build()
         .unwrap()
@@ -253,11 +253,11 @@ fn empty_deserialization_uses_the_supplied_seed() {
         "aod_1_n0_java.sk",
     ))
     .unwrap();
-    let other_seed_hash = ArrayOfDoublesSketchBuilder::default()
+    let other_seed_hash = ArrayOfNumbersSketchBuilder::<f64>::default()
         .build()
         .unwrap()
         .seed_hash();
-    let expected_seed_hash = ArrayOfDoublesSketchBuilder::default()
+    let expected_seed_hash = ArrayOfNumbersSketchBuilder::<f64>::default()
         .seed(123)
         .build()
         .unwrap()
@@ -269,23 +269,27 @@ fn empty_deserialization_uses_the_supplied_seed() {
     ))
     .unwrap();
     assert_ne!(u16::from_le_bytes(go_bytes[6..8].try_into().unwrap()), 0);
-    let go_restored =
-        CompactArrayOfDoublesSketch::deserialize_with(&go_bytes, SeededDeserializer::new(123))
-            .unwrap();
+    let go_restored = CompactArrayOfNumbersSketch::<f64>::deserialize_with(
+        &go_bytes,
+        SeededDeserializer::new(123),
+    )
+    .unwrap();
     assert!(go_restored.is_empty());
     assert_eq!(go_restored.seed_hash(), expected_seed_hash);
 
     for stored_seed_hash in [0, other_seed_hash] {
         let mut bytes = expected.clone();
         bytes[6..8].copy_from_slice(&stored_seed_hash.to_le_bytes());
-        let restored =
-            CompactArrayOfDoublesSketch::deserialize_with(&bytes, SeededDeserializer::new(123))
-                .unwrap();
+        let restored = CompactArrayOfNumbersSketch::<f64>::deserialize_with(
+            &bytes,
+            SeededDeserializer::new(123),
+        )
+        .unwrap();
         assert!(restored.is_empty());
         assert_eq!(restored.seed_hash(), expected_seed_hash);
     }
 
-    let error = CompactArrayOfDoublesSketch::deserialize_with(
+    let error = CompactArrayOfNumbersSketch::<f64>::deserialize_with(
         &expected,
         SeededDeserializer::new(ZERO_HASH_SEED),
     )
@@ -294,7 +298,7 @@ fn empty_deserialization_uses_the_supplied_seed() {
 }
 
 fn assert_invalid_data(bytes: &[u8]) {
-    let error = CompactArrayOfDoublesSketch::deserialize(bytes).unwrap_err();
+    let error = CompactArrayOfNumbersSketch::<f64>::deserialize(bytes).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidData);
 }
 
@@ -339,7 +343,7 @@ fn invalid_header_fields_are_rejected() {
     empty_with_entries[4] |= 1 << 2;
     assert_invalid_data(&empty_with_entries);
 
-    let mut zero_hash_sketch = ArrayOfDoublesSketchBuilder::default()
+    let mut zero_hash_sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
         .seed(0)
         .num_values(2)
         .build()
@@ -349,9 +353,11 @@ fn invalid_header_fields_are_rejected() {
     assert_eq!(zero_hash_sketch.num_retained(), 0);
     assert_eq!(zero_hash_sketch.theta64(), MAX_THETA);
     let zero_hash_bytes = zero_hash_sketch.compact(true).serialize();
-    let zero_hash_restored =
-        CompactArrayOfDoublesSketch::deserialize_with(&zero_hash_bytes, SeededDeserializer::new(0))
-            .unwrap();
+    let zero_hash_restored = CompactArrayOfNumbersSketch::<f64>::deserialize_with(
+        &zero_hash_bytes,
+        SeededDeserializer::new(0),
+    )
+    .unwrap();
     assert!(!zero_hash_restored.is_empty());
     assert_eq!(zero_hash_restored.num_retained(), 0);
     assert_eq!(zero_hash_restored.theta64(), MAX_THETA);
@@ -364,8 +370,9 @@ fn invalid_header_fields_are_rejected() {
     excessive_num_values[5] = 4;
     assert_invalid_data(&excessive_num_values);
 
-    let error = CompactArrayOfDoublesSketch::deserialize_with(&bytes, SeededDeserializer::new(8))
-        .unwrap_err();
+    let error =
+        CompactArrayOfNumbersSketch::<f64>::deserialize_with(&bytes, SeededDeserializer::new(8))
+            .unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidData);
 }
 
@@ -412,7 +419,7 @@ fn invalid_hashes_are_rejected() {
 
 #[test]
 fn duplicate_hashes_are_rejected_in_unordered_images() {
-    let mut sketch = ArrayOfDoublesSketchBuilder::default()
+    let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
         .num_values(3)
         .build()
         .unwrap();
@@ -429,9 +436,7 @@ fn duplicate_hashes_are_rejected_in_unordered_images() {
 
 #[test]
 fn direct_union_serialization_matches_compact_sketch_path() {
-    use datasketches::aod::ArrayOfDoublesUnionBuilder;
-
-    let empty = ArrayOfDoublesUnionBuilder::default()
+    let empty = ArrayOfNumbersUnionBuilder::<f64>::default()
         .num_values(2)
         .build()
         .unwrap();
@@ -453,12 +458,12 @@ fn direct_union_serialization_matches_compact_sketch_path() {
         (5, 1e-12, 1.0, 10),
         (5, 1.0, 0.1, 200),
     ] {
-        let mut a = ArrayOfDoublesSketchBuilder::default()
+        let mut a = ArrayOfNumbersSketchBuilder::<f64>::default()
             .num_values(2)
             .seed(seed)
             .build()
             .unwrap();
-        let mut b = ArrayOfDoublesSketchBuilder::default()
+        let mut b = ArrayOfNumbersSketchBuilder::<f64>::default()
             .num_values(2)
             .seed(seed)
             .sampling_probability(input_p)
@@ -469,7 +474,7 @@ fn direct_union_serialization_matches_compact_sketch_path() {
             b.update(key + count / 2, [2.0, 10.0]).unwrap();
         }
 
-        let mut union = ArrayOfDoublesUnionBuilder::default()
+        let mut union = ArrayOfNumbersUnionBuilder::<f64>::default()
             .num_values(2)
             .seed(seed)
             .lg_k(lg_k)
@@ -485,12 +490,12 @@ fn direct_union_serialization_matches_compact_sketch_path() {
             if ordered {
                 assert_eq!(direct, via_sketch);
             }
-            let decoded_direct = CompactArrayOfDoublesSketch::deserialize_with(
+            let decoded_direct = CompactArrayOfNumbersSketch::<f64>::deserialize_with(
                 &direct,
                 SeededDeserializer::new(seed),
             )
             .unwrap();
-            let decoded_sketch = CompactArrayOfDoublesSketch::deserialize_with(
+            let decoded_sketch = CompactArrayOfNumbersSketch::<f64>::deserialize_with(
                 &via_sketch,
                 SeededDeserializer::new(seed),
             )
@@ -594,7 +599,7 @@ fn f32_serialization_matches_cpp() {
 
 #[test]
 fn cross_type_deserialization_is_rejected() {
-    let mut f64_sketch = ArrayOfDoublesSketchBuilder::default()
+    let mut f64_sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
         .num_values(1)
         .build()
         .unwrap();
@@ -604,13 +609,13 @@ fn cross_type_deserialization_is_rejected() {
     assert_eq!(error.kind(), ErrorKind::InvalidData);
 
     let f32_bytes = decode_hex(GO_F32_N10_HEX);
-    let error = CompactArrayOfDoublesSketch::deserialize(&f32_bytes).unwrap_err();
+    let error = CompactArrayOfNumbersSketch::<f64>::deserialize(&f32_bytes).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidData);
 }
 
 #[test]
 fn compact_round_trip_preserves_values() {
-    let mut sketch = ArrayOfDoublesSketchBuilder::default()
+    let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
         .num_values(3)
         .build()
         .unwrap();
@@ -621,7 +626,7 @@ fn compact_round_trip_preserves_values() {
     }
     for ordered in [false, true] {
         let bytes = sketch.compact(ordered).serialize();
-        let restored = CompactArrayOfDoublesSketch::deserialize(&bytes).unwrap();
+        let restored = CompactArrayOfNumbersSketch::<f64>::deserialize(&bytes).unwrap();
         assert_eq!(restored.is_ordered(), ordered);
         assert_eq!(restored.serialize(), bytes);
 
@@ -659,12 +664,12 @@ fn compact_round_trip_preserves_values() {
 
 #[test]
 fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
-    let first = ArrayOfDoublesSketchBuilder::default()
+    let first = ArrayOfNumbersSketchBuilder::<f64>::default()
         .build()
         .unwrap()
         .compact(true)
         .serialize();
-    let mut sketch = ArrayOfDoublesSketchBuilder::default()
+    let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
         .seed(123)
         .num_values(2)
         .build()
@@ -674,9 +679,12 @@ fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
     let (decoded_first, decoded_second) = assert_deserialize_frames(
         &first,
         &second,
-        CompactArrayOfDoublesSketch::deserialize_frame,
+        CompactArrayOfNumbersSketch::<f64>::deserialize_frame,
         |bytes| {
-            CompactArrayOfDoublesSketch::deserialize_frame_with(bytes, SeededDeserializer::new(123))
+            CompactArrayOfNumbersSketch::<f64>::deserialize_frame_with(
+                bytes,
+                SeededDeserializer::new(123),
+            )
         },
     );
     assert!(decoded_first.is_empty());

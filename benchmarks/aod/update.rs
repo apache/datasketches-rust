@@ -19,7 +19,7 @@ use std::hint::black_box;
 
 use benchmarks::Bencher;
 use benchmarks::Runner;
-use datasketches::aod::ArrayOfDoublesSketchBuilder;
+use datasketches::aod::ArrayOfNumbersSketchBuilder;
 use datasketches::hash::value::raw_bytes;
 
 use crate::hash_inputs::ITEMS;
@@ -30,7 +30,7 @@ use crate::hash_inputs::variable_byte_slices;
 fn update_u64<const N: usize>(bencher: Bencher) {
     let summary = [1.0; N];
     bencher.bench_local(|| {
-        let mut sketch = ArrayOfDoublesSketchBuilder::default()
+        let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
             .lg_k(14)
             .num_values(N as u8)
             .build()
@@ -46,7 +46,7 @@ fn bytes_32_3(bencher: Bencher) {
     let values = bytes_32_values();
 
     bencher.bench_local(|| {
-        let mut sketch = ArrayOfDoublesSketchBuilder::default()
+        let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
             .lg_k(14)
             .num_values(3)
             .build()
@@ -65,7 +65,7 @@ fn variable_bytes_3(bencher: Bencher) {
     let keys = variable_byte_slices(&values);
 
     bencher.bench_local(|| {
-        let mut sketch = ArrayOfDoublesSketchBuilder::default()
+        let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
             .lg_k(14)
             .num_values(3)
             .build()

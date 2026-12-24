@@ -67,7 +67,10 @@ impl_array_of_numbers_value!(f64, write_f64_le);
 
 /// Combines value arrays of type `T` for keys shared by two ArrayOfNumbers sketches during
 /// intersection.
-pub trait ArrayOfNumbersCombiner<T = f64> {
+///
+/// Implement `ArrayOfNumbersCombiner<f64>` for `ArrayOfDoubles` intersections.
+#[doc(alias = "ArrayOfDoublesCombiner")]
+pub trait ArrayOfNumbersCombiner<T> {
     /// Combines `incoming` into `existing` in place.
     ///
     /// Both slices have length equal to the intersection operator's configured `num_values`.

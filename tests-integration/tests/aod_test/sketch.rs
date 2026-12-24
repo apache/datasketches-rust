@@ -15,9 +15,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use datasketches::aod::ArrayOfDoublesSketchBuilder;
 use datasketches::aod::ArrayOfNumbersSketchBuilder;
-use datasketches::aod::CompactArrayOfDoublesSketch;
+use datasketches::aod::CompactArrayOfNumbersSketch;
 use datasketches::common::NumStdDev;
 use datasketches::error::ErrorKind;
 use tests_integration::MAX_THETA;
@@ -28,19 +27,19 @@ use crate::sketch_with_range;
 #[test]
 fn builder_validates_configuration_at_build() {
     for error in [
-        ArrayOfDoublesSketchBuilder::default()
+        ArrayOfNumbersSketchBuilder::<f64>::default()
             .num_values(0)
             .build()
             .unwrap_err(),
-        ArrayOfDoublesSketchBuilder::default()
+        ArrayOfNumbersSketchBuilder::<f64>::default()
             .lg_k(3)
             .build()
             .unwrap_err(),
-        ArrayOfDoublesSketchBuilder::default()
+        ArrayOfNumbersSketchBuilder::<f64>::default()
             .sampling_probability(f32::INFINITY)
             .build()
             .unwrap_err(),
-        ArrayOfDoublesSketchBuilder::default()
+        ArrayOfNumbersSketchBuilder::<f64>::default()
             .seed(ZERO_HASH_SEED)
             .build()
             .unwrap_err(),
@@ -48,7 +47,7 @@ fn builder_validates_configuration_at_build() {
         assert_eq!(error.kind(), ErrorKind::InvalidArgument);
     }
     assert_eq!(
-        ArrayOfDoublesSketchBuilder::default()
+        ArrayOfNumbersSketchBuilder::<f64>::default()
             .lg_k(4)
             .build()
             .unwrap()
@@ -59,7 +58,7 @@ fn builder_validates_configuration_at_build() {
 
 #[test]
 fn updates_accumulate_values_and_validate_length_atomically() {
-    let mut sketch = ArrayOfDoublesSketchBuilder::default()
+    let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
         .num_values(2)
         .build()
         .unwrap();
@@ -102,7 +101,7 @@ fn updates_accumulate_values_and_validate_length_atomically() {
 
 #[test]
 fn invalid_first_update_leaves_the_sketch_empty() {
-    let mut sketch = ArrayOfDoublesSketchBuilder::default()
+    let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
         .num_values(2)
         .build()
         .unwrap();
@@ -116,7 +115,7 @@ fn invalid_first_update_leaves_the_sketch_empty() {
 
 #[test]
 fn trim_reset_and_bounds_follow_tuple_semantics() {
-    let mut sketch = ArrayOfDoublesSketchBuilder::default()
+    let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
         .lg_k(4)
         .build()
         .unwrap();
@@ -171,7 +170,7 @@ fn compact_and_view_preserve_entries_and_state() {
 fn sampled_non_empty_sketch_without_entries_is_not_empty() {
     let screened_key = (0_u64..)
         .find(|key| {
-            let mut sketch = ArrayOfDoublesSketchBuilder::default()
+            let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
                 .sampling_probability(0.01)
                 .build()
                 .unwrap();
@@ -179,7 +178,7 @@ fn sampled_non_empty_sketch_without_entries_is_not_empty() {
             !sketch.is_empty() && sketch.num_retained() == 0
         })
         .unwrap();
-    let mut sketch = ArrayOfDoublesSketchBuilder::default()
+    let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
         .sampling_probability(0.01)
         .build()
         .unwrap();
@@ -193,7 +192,7 @@ fn sampled_non_empty_sketch_without_entries_is_not_empty() {
     assert_eq!(compact.num_retained(), 0);
     assert_eq!(compact.theta64(), sketch.theta64());
 
-    let restored = CompactArrayOfDoublesSketch::deserialize(&compact.serialize()).unwrap();
+    let restored = CompactArrayOfNumbersSketch::<f64>::deserialize(&compact.serialize()).unwrap();
     assert!(!restored.is_empty());
     assert_eq!(restored.theta64(), compact.theta64());
     assert_eq!(restored.num_retained(), 0);

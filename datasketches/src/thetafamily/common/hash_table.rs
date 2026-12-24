@@ -29,7 +29,7 @@ use crate::thetafamily::common::constants::MIN_LG_K;
 use crate::thetafamily::common::constants::STRIDE_MASK;
 
 /// Backing slot storage for [`RawHashTable`], abstracting AoS entry vectors (`Theta`, `Tuple`) and
-/// strided SoA key/value buffers (`ArrayOfDoubles`).
+/// strided SoA key/value buffers (`ArrayOfNumbers`).
 pub trait TableSlots {
     fn len(&self) -> usize;
 
@@ -44,7 +44,7 @@ pub trait TableSlots {
     fn estimated_size(&self) -> usize;
 }
 
-/// Open-addressed QuickSelect hash table shared across Theta, Tuple, and ArrayOfDoubles sketches.
+/// Open-addressed QuickSelect hash table shared across Theta, Tuple, and ArrayOfNumbers sketches.
 ///
 /// The slot container `S` supplies per-slot key inspection and slot movement while this type owns
 /// parameter validation, MurmurHash3 key screening, double-hash probing, resizing, QuickSelect

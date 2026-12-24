@@ -37,22 +37,25 @@ use crate::thetafamily::common::sort::sort_by_hash_key;
 ///
 /// Values associated with a key present in multiple inputs are added element by element.
 ///
+/// Use `ArrayOfNumbersUnion<f64>` (built via `ArrayOfNumbersUnionBuilder::<f64>`) for
+/// `ArrayOfDoubles` unions.
+///
 /// # Examples
 ///
 /// ```
 /// use datasketches::aod::ArrayOfNumbersSketchBuilder;
 /// use datasketches::aod::ArrayOfNumbersUnionBuilder;
 ///
-/// let mut a = ArrayOfNumbersSketchBuilder::default()
+/// let mut a = ArrayOfNumbersSketchBuilder::<f64>::default()
 ///     .num_values(2)
 ///     .build()?;
 /// a.update("shared", [1.0, 2.0])?;
-/// let mut b = ArrayOfNumbersSketchBuilder::default()
+/// let mut b = ArrayOfNumbersSketchBuilder::<f64>::default()
 ///     .num_values(2)
 ///     .build()?;
 /// b.update("shared", [10.0, 20.0])?;
 ///
-/// let mut union = ArrayOfNumbersUnionBuilder::default()
+/// let mut union = ArrayOfNumbersUnionBuilder::<f64>::default()
 ///     .num_values(2)
 ///     .build()?;
 /// union.update(&a)?;
@@ -62,6 +65,7 @@ use crate::thetafamily::common::sort::sort_by_hash_key;
 /// assert_eq!(result.iter().next().unwrap().values(), &[11.0, 22.0]);
 /// # Ok::<(), datasketches::error::Error>(())
 /// ```
+#[doc(alias = "ArrayOfDoublesUnion")]
 #[derive(Clone)]
 pub struct ArrayOfNumbersUnion<T> {
     pub(super) table: AodHashTable<T>,
@@ -205,10 +209,10 @@ impl<T: ArrayOfNumbersValue> ArrayOfNumbersUnion<T> {
     /// use datasketches::aod::ArrayOfNumbersUnionBuilder;
     /// use datasketches::aod::CompactArrayOfNumbersSketch;
     ///
-    /// let mut sketch = ArrayOfNumbersSketchBuilder::default().build()?;
+    /// let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default().build()?;
     /// sketch.update("apple", [1.0])?;
     ///
-    /// let mut union = ArrayOfNumbersUnionBuilder::default().build()?;
+    /// let mut union = ArrayOfNumbersUnionBuilder::<f64>::default().build()?;
     /// union.update(&sketch)?;
     ///
     /// let bytes = union.serialize(true);
@@ -235,6 +239,9 @@ impl<T: ArrayOfNumbersValue> ArrayOfNumbersUnion<T> {
 /// Builder for [`ArrayOfNumbersUnion`].
 ///
 /// Configuration is stored without validation and checked when [`build`](Self::build) is called.
+///
+/// Use `ArrayOfNumbersUnionBuilder::<f64>` to build an `ArrayOfDoubles` union.
+#[doc(alias = "ArrayOfDoublesUnionBuilder")]
 pub struct ArrayOfNumbersUnionBuilder<T> {
     lg_k: u8,
     resize_factor: ResizeFactor,

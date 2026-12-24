@@ -47,8 +47,9 @@
 //!   * `req` targets configurable high- or low-rank accuracy.
 //!   * `tdigest` emphasizes the tails.
 //!   * `uddsketch` bounds relative value error reproducibly via uniform bucket collapsing.
-//! * Use `aod` when retained Theta keys need fixed-size `f32` or `f64` vector summaries, or `tuple`
-//!   for application-defined summary types and combination policies.
+//! * Use `aod` when retained Theta keys need fixed-size `f32` or `f64` vector summaries (known as
+//!   `ArrayOfDoubles` in other DataSketches implementations when using `f64`), or `tuple` for
+//!   application-defined summary types and combination policies.
 //!
 //! See each module's documentation for accuracy, memory, serialization, and update examples.
 //!

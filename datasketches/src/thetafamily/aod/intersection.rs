@@ -38,6 +38,8 @@ use crate::thetafamily::common::hash_table::lg_size_from_count_for_rebuild;
 /// The caller supplies an [`ArrayOfNumbersCombiner`] for values associated with shared keys. A
 /// newly created operator has no result until its first successful [`update`](Self::update).
 ///
+/// Use `ArrayOfNumbersIntersection<f64, C>` for `ArrayOfDoubles` intersections.
+///
 /// # Examples
 ///
 /// ```
@@ -54,9 +56,9 @@ use crate::thetafamily::common::hash_table::lg_size_from_count_for_rebuild;
 ///     }
 /// }
 ///
-/// let mut a = ArrayOfNumbersSketchBuilder::default().build()?;
+/// let mut a = ArrayOfNumbersSketchBuilder::<f64>::default().build()?;
 /// a.update("shared", [3.0])?;
-/// let mut b = ArrayOfNumbersSketchBuilder::default().build()?;
+/// let mut b = ArrayOfNumbersSketchBuilder::<f64>::default().build()?;
 /// b.update("shared", [4.0])?;
 ///
 /// let mut intersection = ArrayOfNumbersIntersection::new(1, SumCombiner)?;
@@ -74,6 +76,7 @@ use crate::thetafamily::common::hash_table::lg_size_from_count_for_rebuild;
 /// );
 /// # Ok::<(), datasketches::error::Error>(())
 /// ```
+#[doc(alias = "ArrayOfDoublesIntersection")]
 pub struct ArrayOfNumbersIntersection<T, C> {
     table: AodHashTable<T>,
     combiner: C,

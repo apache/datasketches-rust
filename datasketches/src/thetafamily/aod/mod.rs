@@ -17,11 +17,16 @@
 
 //! ArrayOfNumbers extends Theta distinct-count estimation with fixed-width numeric vector
 //! summaries stored in contiguous arrays. Each update supplies `num_values` values, and repeated
-//! or unioned keys combine values element by element. `ArrayOfDoubles` names are retained as `f64`
-//! aliases.
+//! or unioned keys combine values element by element.
 //!
-//! Supported element types are `f32` and `f64`. `num_values` counts elements, not bytes. Compact
-//! images do not tag the element type, so callers must deserialize with the correct `T`.
+//! Supported element types are `f32` and `f64` ([`ArrayOfNumbersValue`]). Callers coming from
+//! DataSketches implementations that expose a concrete `ArrayOfDoubles` family should instantiate
+//! these generic types with `f64`, such as `ArrayOfNumbersSketch<f64>`,
+//! `CompactArrayOfNumbersSketch<f64>`, `ArrayOfNumbersSketchBuilder::<f64>`,
+//! `ArrayOfNumbersUnionBuilder::<f64>`, and `ArrayOfNumbersCombiner<f64>`.
+//!
+//! `num_values` counts elements, not bytes. Compact images do not tag the element type, so callers
+//! must deserialize with the correct `T`.
 //!
 //! # Cross-language hashing
 //!
@@ -36,9 +41,10 @@
 //!
 //! # Cross-language compatibility
 //!
-//! `ArrayOfDoubles` retains the name of DataSketches Java's `ArrayOfDoublesSketch` and stores
-//! `f64` values in Rust. Its counterparts are `compact_array_tuple_sketch` in DataSketches C++
-//! and `ArrayOfDoublesSketch` in DataSketches Go.
+//! `ArrayOfNumbersSketch<f64>` corresponds to `ArrayOfDoublesSketch` in DataSketches Java and Go
+//! and `array_of_doubles_sketch` (`array_tuple_sketch<array<double>>`) in DataSketches C++.
+//! `ArrayOfNumbersSketch<f32>` corresponds to `array_tuple_sketch<array<float>>` in DataSketches
+//! C++ and `ArrayOfNumbersSketch[float32]` in DataSketches Go.
 //!
 //! * Interchange uses the compact ArrayOfNumbers binary format (`Family::TUPLE`, `sketch_type =
 //!   3`). DataSketches Java's updatable `ArrayOfDoublesUpdatableSketch.toByteArray()` (`sketch_type
@@ -64,6 +70,7 @@
 //! assert_eq!(entry.values(), &[3.0, 30.0]);
 //! # Ok::<(), datasketches::error::Error>(())
 //! ```
+#![doc(alias = "ArrayOfDoubles")]
 
 mod a_not_b;
 mod hash_table;
@@ -76,7 +83,6 @@ mod union;
 pub use self::a_not_b::ArrayOfNumbersANotB;
 pub use self::intersection::ArrayOfNumbersIntersection;
 pub use self::policy::ArrayOfNumbersCombiner;
-pub use self::policy::ArrayOfNumbersCombiner as ArrayOfDoublesCombiner;
 pub use self::policy::ArrayOfNumbersValue;
 pub use self::sketch::ArrayOfNumbersEntry;
 pub use self::sketch::ArrayOfNumbersSketch;
@@ -85,22 +91,3 @@ pub use self::sketch::ArrayOfNumbersSketchView;
 pub use self::sketch::CompactArrayOfNumbersSketch;
 pub use self::union::ArrayOfNumbersUnion;
 pub use self::union::ArrayOfNumbersUnionBuilder;
-
-/// A retained hash and its `f64` values.
-pub type ArrayOfDoublesEntry<'a> = ArrayOfNumbersEntry<'a, f64>;
-/// Mutable ArrayOfDoubles sketch using `f64` summaries.
-pub type ArrayOfDoublesSketch = ArrayOfNumbersSketch<f64>;
-/// Builder for [`ArrayOfDoublesSketch`].
-pub type ArrayOfDoublesSketchBuilder = ArrayOfNumbersSketchBuilder<f64>;
-/// Read-only view of a mutable or compact ArrayOfDoubles sketch.
-pub type ArrayOfDoublesSketchView<'a> = ArrayOfNumbersSketchView<'a, f64>;
-/// Compact, immutable ArrayOfDoubles sketch.
-pub type CompactArrayOfDoublesSketch = CompactArrayOfNumbersSketch<f64>;
-/// Union of ArrayOfDoubles sketches.
-pub type ArrayOfDoublesUnion = ArrayOfNumbersUnion<f64>;
-/// Builder for [`ArrayOfDoublesUnion`].
-pub type ArrayOfDoublesUnionBuilder = ArrayOfNumbersUnionBuilder<f64>;
-/// Intersection of ArrayOfDoubles sketches with a caller-supplied combiner.
-pub type ArrayOfDoublesIntersection<C> = ArrayOfNumbersIntersection<f64, C>;
-/// Set difference operator (`A and not B`) for ArrayOfDoubles sketches.
-pub type ArrayOfDoublesANotB = ArrayOfNumbersANotB;
