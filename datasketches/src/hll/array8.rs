@@ -21,11 +21,13 @@ use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
 use crate::codec::assert::insufficient_data;
 use crate::common::NumStdDev;
+use crate::common::inv_pow2::inv_pow2;
 use crate::error::Error;
 use crate::hll::Coupon;
 use crate::hll::HllType;
 use crate::hll::array4::AUX_TOKEN;
 use crate::hll::array6::num_bytes_for_k;
+use crate::hll::array6::pack_registers;
 use crate::hll::estimator::EstimateState;
 use crate::hll::estimator::Estimator;
 use crate::hll::serialization::COUPON_SIZE_BYTES;
@@ -256,15 +258,15 @@ impl Array8 {
             if block.iter().fold(0, |acc, &value| acc | value) < 32 {
                 for values in block.chunks_exact(LANES) {
                     for (lane, &value) in lanes.iter_mut().zip(values) {
-                        *lane += inverse_power_of_two(value);
+                        *lane += inv_pow2(value);
                     }
                 }
             } else {
                 for &value in block {
                     if value < 32 {
-                        kxq0_sum += inverse_power_of_two(value);
+                        kxq0_sum += inv_pow2(value);
                     } else {
-                        kxq1_sum += inverse_power_of_two(value);
+                        kxq1_sum += inv_pow2(value);
                     }
                 }
             }
@@ -374,23 +376,9 @@ impl Array8 {
             &estimation.estimator,
         );
 
-        // The zero fill also supplies the trailing padding byte that Array6 expects for its 16-bit
-        // windows.
         let mut bytes = bytes.into_bytes();
         bytes.resize(total_size, 0);
-        for (chunk, out) in self
-            .bytes
-            .chunks_exact(4)
-            .zip(bytes[HLL_PREAMBLE_SIZE..].chunks_exact_mut(3))
-        {
-            let v0 = chunk[0].min(63);
-            let v1 = chunk[1].min(63);
-            let v2 = chunk[2].min(63);
-            let v3 = chunk[3].min(63);
-            out[0] = v0 | (v1 << 6);
-            out[1] = (v1 >> 2) | (v2 << 4);
-            out[2] = (v2 >> 4) | (v3 << 2);
-        }
+        pack_registers(&self.bytes, &mut bytes[HLL_PREAMBLE_SIZE..]);
 
         bytes
     }
@@ -448,10 +436,4 @@ impl Array8 {
     pub fn estimated_size(&self) -> usize {
         self.bytes.len()
     }
-}
-
-/// Returns `2^-value` for a register value, without a division.
-#[inline(always)]
-fn inverse_power_of_two(value: u8) -> f64 {
-    f64::from_bits((1023 - u64::from(value)) << 52)
 }
