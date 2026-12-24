@@ -52,6 +52,8 @@ All significant changes to this project will be documented in this file.
 * `KllSketch::merge` now traverses unsorted level 0 in reverse insertion order to match serialization and peer implementations.
 * `CpcSketch::deserialize` now initializes `kxp` to `2^lg_k` when HIP fields are absent, fixing `+inf` cardinality estimates after updating a deserialized empty sketch.
 * `ThetaSketchBuilder`, `ThetaUnionBuilder`, `TupleSketchBuilder`, `TupleUnionBuilder`, `ArrayOfDoublesSketchBuilder`, and `ArrayOfDoublesUnionBuilder` now accept `lg_k = 4` (16 nominal entries), the minimum used by DataSketches Java, C++, and Go. `lg_k` below 4 is still rejected. Sketches with `lg_k` of 5 or more are unchanged.
+* A rejected `TupleSketch::update` on the generic `TupleSketch<ArrayOfStringsPolicy>` path (and any policy overriding the new `SummaryUpdatePolicy::validate_update` hook) now panics before the sketch hashes, screens by theta, or flips `is_empty`, so an illegal update leaves every observable field unchanged, including across `std::panic::catch_unwind`. The typed `ArrayOfStringsSketch::update` contract is unchanged (it returns `InvalidArgument` without mutation).
+* `CompactTupleSketch` and `CompactArrayOfStringsSketch` deserializers now validate the full serial-version-3 canonical-empty preamble mask shared with DataSketches C++ `check_empty_v3` and Java `checkEmptyPre0`: `pre_longs`, serial version, family, sketch type, the unused byte 4, and the read-only/empty/compact flags must match exactly, the reserved, single-item, and high two flag bits must be clear, and the ordered flag and seed hash are ignored. Non-canonical empty images that previously decoded are now rejected as `InvalidData`.
 
 ## v0.7.1 (2026-12-04)
 

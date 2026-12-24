@@ -60,6 +60,8 @@ use crate::tuple::hash_table::TupleEntry;
 use crate::tuple::hash_table::TupleHashTable;
 use crate::tuple::policy::SummaryPolicy;
 use crate::tuple::policy::SummaryUpdatePolicy;
+use crate::tuple::serialization::EMPTY_SKETCH_MASK;
+use crate::tuple::serialization::EMPTY_SKETCH_TEST;
 use crate::tuple::serialization::SERIAL_VERSION;
 use crate::tuple::serialization::SERIAL_VERSION_LEGACY;
 use crate::tuple::serialization::SKETCH_TYPE;
@@ -346,6 +348,11 @@ where
     /// exists, `value` is folded into the retained summary. Updates screened out by theta do not
     /// change any summary.
     ///
+    /// # Panics
+    ///
+    /// Panics if [`SummaryUpdatePolicy::validate_update`] rejects `value`. Validation runs before
+    /// the sketch hashes, screens, or modifies any state, so a panic leaves the sketch unchanged.
+    ///
     /// # Examples
     ///
     /// ```
@@ -360,6 +367,10 @@ where
     where
         P: SummaryUpdatePolicy<U>,
     {
+        // Validate before hashing, theta screening, or flipping is_empty so a policy that rejects
+        // an update (by panicking) leaves every observable field unchanged. This keeps the generic
+        // path as atomic as the typed ArrayOfStrings wrapper, including across catch_unwind.
+        self.policy.validate_update(&value);
         self.is_empty = false;
         let policy = &self.policy;
         self.table.try_insert(key, |existing| match existing {
@@ -751,19 +762,20 @@ impl<S> CompactTupleSketch<S> {
         S: Value,
     {
         let expected_seed_hash = compute_seed_hash(seed, ErrorKind::InvalidData)?;
-        let pre_longs = cursor
-            .read_u8()
-            .map_err(insufficient_data("preamble_longs"))?;
-        let ser_ver = cursor
-            .read_u8()
-            .map_err(insufficient_data("serial_version"))?;
-        let family_id = cursor.read_u8().map_err(insufficient_data("family_id"))?;
-        let sketch_type = cursor.read_u8().map_err(insufficient_data("sketch_type"))?;
-        cursor.read_u8().map_err(insufficient_data("<unused>"))?;
-        let flags = cursor.read_u8().map_err(insufficient_data("flags"))?;
-        let seed_hash = cursor
-            .read_u16_le()
-            .map_err(insufficient_data("seed_hash"))?;
+        // Read the full 8-byte preamble up front so the canonical-empty mask can examine it as a
+        // single little-endian u64, matching DataSketches C++ `check_empty_v3` and Java
+        // `EmptyCompactSketch`.
+        let preamble = cursor
+            .read_slice(8)
+            .map_err(insufficient_data("preamble"))?;
+        // `read_slice(8)` guarantees an 8-byte slice, so indexing is in bounds.
+        let pre_longs = preamble[0];
+        let ser_ver = preamble[1];
+        let family_id = preamble[2];
+        let sketch_type = preamble[3];
+        // preamble[4] is the unused byte, validated by the canonical-empty mask for v3 images.
+        let flags = preamble[5];
+        let seed_hash = u16::from_le_bytes([preamble[6], preamble[7]]);
 
         Family::TUPLE.validate_id(family_id)?;
         ensure_preamble_longs_in(&[1, 2, 3], pre_longs)?;
@@ -784,13 +796,24 @@ impl<S> CompactTupleSketch<S> {
         let ordered = (flags & FLAGS_IS_ORDERED) != 0;
 
         // The canonical empty compact Tuple image is the single-word preamble (pre_longs = 1).
-        // Images that set IS_EMPTY with a two- or three-word preamble (for example a 16-byte
-        // pre_longs = 2, count = 0 image) are non-canonical and rejected to match the canonical
-        // empty rule shared with DataSketches Java and C++.
+        // For serial version 3 the entire preamble is checked against the canonical-empty mask
+        // shared with DataSketches C++ (`check_empty_v3`) and Java (`checkEmptyPre0`): pre_longs,
+        // serial version, family, sketch type, the unused byte 4, and the read-only/empty/compact
+        // flags must match exactly; the reserved, single-item, and high two flag bits must be
+        // clear; the ordered flag and the seed hash are ignored. Legacy serial-version-1 empty
+        // images are not masked upstream and only need a single-word preamble here.
         if empty && pre_longs != 1 {
             return Err(Error::deserial(format!(
                 "empty Tuple sketch must use the canonical single-word preamble (pre_longs = 1), got pre_longs = {pre_longs}"
             )));
+        }
+        if empty && ser_ver == SERIAL_VERSION {
+            let pre0 = u64::from_le_bytes(preamble.try_into().expect("preamble is 8 bytes"));
+            if (pre0 & EMPTY_SKETCH_MASK) != EMPTY_SKETCH_TEST {
+                return Err(Error::deserial(format!(
+                    "empty Tuple sketch preamble does not match the canonical-empty mask: 0x{pre0:016x}"
+                )));
+            }
         }
 
         if !empty {

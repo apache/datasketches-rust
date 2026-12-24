@@ -236,15 +236,23 @@ impl SummaryPolicy for ArrayOfStringsPolicy {
 }
 
 impl SummaryUpdatePolicy<Vec<String>> for ArrayOfStringsPolicy {
+    fn validate_update(&self, value: &Vec<String>) {
+        // Validate before the sketch hashes, screens, or flips is_empty so a rejected update
+        // leaves every observable field unchanged (atomic across catch_unwind).
+        check_num_strings(value.len()).expect("summary length within MAX_NUM_STRINGS");
+    }
+
     /// Replaces the retained summary with `value`.
     ///
     /// # Panics
     ///
     /// Panics if `value.len()` exceeds
-    /// [`MAX_NUM_STRINGS`](crate::aos::MAX_NUM_STRINGS). The check runs inside
-    /// [`ArrayOfStringsSummary::from`] before `summary` is modified, so an overflow leaves the
-    /// retained summary unchanged. The [`ArrayOfStringsSketch`](crate::aos::ArrayOfStringsSketch)
-    /// wrapper validates the length and returns `InvalidArgument` instead of reaching this path.
+    /// [`MAX_NUM_STRINGS`](crate::aos::MAX_NUM_STRINGS). The check runs in
+    /// [`SummaryUpdatePolicy::validate_update`] before this method is reached, and
+    /// [`ArrayOfStringsSummary::from`] re-checks it before `summary` is modified, so an overflow
+    /// leaves the retained summary unchanged. The
+    /// [`ArrayOfStringsSketch`](crate::aos::ArrayOfStringsSketch) wrapper validates the length
+    /// and returns `InvalidArgument` instead of reaching this path.
     fn update(&self, summary: &mut Self::Summary, value: Vec<String>) {
         *summary = ArrayOfStringsSummary::from(value);
     }

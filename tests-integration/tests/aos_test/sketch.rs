@@ -15,6 +15,9 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use std::panic::AssertUnwindSafe;
+use std::panic::catch_unwind;
+
 use datasketches::aos::ArrayOfStringsPolicy;
 use datasketches::aos::ArrayOfStringsSketchBuilder;
 use datasketches::aos::ArrayOfStringsSummary;
@@ -411,26 +414,140 @@ fn generic_tuple_builder_accepts_127_and_round_trips() {
     assert_eq!(restored.iter().next().unwrap().summary().values(), &values);
 }
 
-/// The generic Tuple path panics above the limit without modifying the retained summary.
+/// A rejected update on the generic `TupleSketch<ArrayOfStringsPolicy>` path panics before the
+/// sketch hashes, screens, or modifies any state, so the first illegal update on an empty sketch
+/// leaves every observable field unchanged.
 #[test]
-#[should_panic(expected = "MAX_NUM_STRINGS")]
-fn generic_tuple_builder_panics_above_128() {
+fn generic_tuple_path_rejects_first_illegal_update_atomically() {
     let mut sketch = TupleSketchBuilder::new(ArrayOfStringsPolicy)
         .build()
         .unwrap();
-    sketch.update(1_u64, vec!["keep".to_string()]);
     let values: Vec<String> = (0..128).map(|i| i.to_string()).collect();
-    sketch.update(2_u64, values);
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        sketch.update(2_u64, values);
+    }));
+    assert!(result.is_err(), "update should panic on >127 strings");
+    assert!(sketch.is_empty(), "is_empty must remain true after a panic");
+    assert_eq!(sketch.num_retained(), 0, "no entry may be retained");
+    assert_eq!(sketch.theta64(), MAX_THETA, "theta must remain MAX_THETA");
+    assert_eq!(sketch.estimate(), 0.0, "estimate must remain 0.0");
 }
 
+/// A rejected update for an already-present key also leaves the retained summary unchanged.
 #[test]
-#[should_panic(expected = "MAX_NUM_STRINGS")]
-fn generic_tuple_builder_panics_at_256() {
+fn generic_tuple_path_rejects_illegal_update_for_existing_key_atomically() {
     let mut sketch = TupleSketchBuilder::new(ArrayOfStringsPolicy)
         .build()
         .unwrap();
-    let values: Vec<String> = (0..256).map(|i| i.to_string()).collect();
-    sketch.update(1_u64, values);
+    let kept: Vec<String> = vec!["keep".to_string()];
+    sketch.update(1_u64, kept.clone());
+    assert_eq!(sketch.num_retained(), 1);
+    let before_summary = sketch.iter().next().unwrap().summary().values().to_vec();
+    let too_many: Vec<String> = (0..256).map(|i| i.to_string()).collect();
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        sketch.update(1_u64, too_many);
+    }));
+    assert!(result.is_err(), "update should panic on >127 strings");
+    assert!(
+        !sketch.is_empty(),
+        "sketch stays non-empty after a panic on an existing key"
+    );
+    assert_eq!(sketch.num_retained(), 1, "retained count must not change");
+    assert_eq!(
+        sketch.iter().next().unwrap().summary().values(),
+        &kept,
+        "existing summary must be unchanged"
+    );
+    assert_eq!(
+        sketch.iter().next().unwrap().summary().values(),
+        before_summary.as_slice(),
+        "existing summary must be unchanged"
+    );
+}
+
+/// A rejected update whose key hash is screened out by theta (hash == 0 or hash >= theta) still
+/// panics before any state mutation, so it does not silently mark the sketch non-empty.
+///
+/// For the `hash >= theta` case the key is proven screened first: a legal update of the same key
+/// on a fresh sampling sketch adds no entry. Then, on a *fresh* sampling sketch, the illegal
+/// update of that same screened key panics during validation (before hashing, theta screening,
+/// or flipping `is_empty`), so the sketch stays empty.
+#[test]
+fn generic_tuple_path_rejects_illegal_screened_update_atomically() {
+    // hash >= theta: build a sketch with sampling so theta is tiny, then prove the key is
+    // screened by a legal update that retains nothing (it still flips is_empty, matching Java).
+    let screened_key = u64::MAX;
+    let mut probe = TupleSketchBuilder::new(ArrayOfStringsPolicy)
+        .sampling_probability(1e-12)
+        .build()
+        .unwrap();
+    probe.update(screened_key, vec!["legal".to_string()]);
+    assert_eq!(
+        probe.num_retained(),
+        0,
+        "screened_key must hash to a value >= the sampling theta"
+    );
+
+    // On a fresh sampling sketch the illegal update of the screened key must panic before
+    // validation, hashing, theta screening, or the is_empty flip, leaving the sketch empty.
+    let mut sampled = TupleSketchBuilder::new(ArrayOfStringsPolicy)
+        .sampling_probability(1e-12)
+        .build()
+        .unwrap();
+    let too_many: Vec<String> = (0..128).map(|i| i.to_string()).collect();
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        sampled.update(screened_key, too_many);
+    }));
+    assert!(
+        result.is_err(),
+        "screened (hash >= theta) illegal update must still panic"
+    );
+    assert!(
+        sampled.is_empty(),
+        "is_empty must remain true after a screened illegal update panics before state mutation"
+    );
+    assert_eq!(
+        sampled.num_retained(),
+        0,
+        "a screened illegal update must not retain an entry"
+    );
+    assert_eq!(
+        sampled.estimate(),
+        0.0,
+        "estimate must remain 0.0 after a screened illegal update"
+    );
+
+    // hash == 0: the `hash == 0` fast path in `probe_slot` is exercised for keys whose 63-bit hash
+    // is exactly zero. Such keys are astronomically rare and not reachable via a public integer
+    // key, so this case is covered by the unit-level screening invariants instead. Here we assert
+    // the weaker but still important contract: a zero-valued integer key is *not* screened (it
+    // hashes to a nonzero value), so an illegal update of it panics via validation without being
+    // mistaken for a silent no-op.
+    let mut sketch = TupleSketchBuilder::new(ArrayOfStringsPolicy)
+        .build()
+        .unwrap();
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        sketch.update(0_u64, (0..128).map(|i| i.to_string()).collect::<Vec<_>>());
+    }));
+    assert!(result.is_err(), "illegal update of key 0 must panic");
+    assert!(sketch.is_empty(), "is_empty must remain true after a panic");
+    assert_eq!(sketch.num_retained(), 0);
+}
+
+/// The generic path still panics for a plain illegal update (regression guard for the panic
+/// contract), mirroring the prior `should_panic` tests via `catch_unwind`.
+#[test]
+fn generic_tuple_path_panics_for_illegal_updates() {
+    for count in [128_usize, 256] {
+        let mut sketch = TupleSketchBuilder::new(ArrayOfStringsPolicy)
+            .build()
+            .unwrap();
+        let values: Vec<String> = (0..count).map(|i| i.to_string()).collect();
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            sketch.update(1_u64, values);
+        }));
+        assert!(result.is_err(), "count {count} should panic");
+    }
 }
 
 #[test]

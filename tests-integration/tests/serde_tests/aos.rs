@@ -504,6 +504,103 @@ fn non_canonical_empty_images_are_rejected_by_frame_decoder() {
     assert_eq!(error.kind(), ErrorKind::InvalidData);
 }
 
+/// The canonical empty serial-version-3 preamble is checked against the full upstream mask shared
+/// with DataSketches C++ `check_empty_v3` and Java `checkEmptyPre0`: pre_longs, serial version,
+/// family, sketch type, the unused byte 4, and the read-only/empty/compact flags must match
+/// exactly; the reserved, single-item, and high two flag bits must be clear; the ordered flag and
+/// the seed hash are ignored. The canonical Java empty image used by this test is
+/// `[1, 3, 9, 1, 0, 0x0E, 0, 0]` (no ordered flag); the canonical C++/Rust/Go empties set ordered
+/// (`0x1E`). Both decode, and so do Go empties carrying a nonzero seed hash.
+#[test]
+fn canonical_empty_v3_preamble_mask_is_enforced() {
+    // Legal empties: ordered flag absent (Java) or present (C++/Rust/Go), seed hash zero or not.
+    let java_empty: [u8; 8] = [1, 3, 9, 1, 0, 0x0e, 0, 0];
+    let cpp_empty: [u8; 8] = [1, 3, 9, 1, 0, 0x1e, 0, 0];
+    let mut go_empty = cpp_empty;
+    go_empty[6..8].copy_from_slice(&0x93CCu16.to_le_bytes());
+    for bytes in [
+        java_empty.as_slice(),
+        cpp_empty.as_slice(),
+        go_empty.as_slice(),
+    ] {
+        let restored = CompactArrayOfStringsSketch::deserialize(bytes).unwrap();
+        assert!(restored.is_empty(), "{bytes:02x?}");
+        assert_eq!(restored.num_retained(), 0);
+        assert_eq!(restored.theta64(), MAX_THETA);
+    }
+    // The frame decoder accepts the same canonical empties and returns the whole 8-byte image.
+    let (restored, rest) = CompactArrayOfStringsSketch::deserialize_frame(&cpp_empty).unwrap();
+    assert!(restored.is_empty());
+    assert!(rest.is_empty());
+}
+
+/// Each examined byte or flag bit that diverges from the canonical empty v3 mask is rejected by
+/// both the whole-slice and frame decoders. Non-empty no-entries images (which set a multi-word
+/// preamble with count = 0 and theta < MAX_THETA) are still accepted.
+#[test]
+fn non_canonical_empty_v3_preamble_fields_are_rejected() {
+    let canonical: [u8; 8] = [1, 3, 9, 1, 0, 0x1e, 0, 0];
+
+    // Single-word (pre_longs = 1) images with IS_EMPTY set but a non-canonical preamble field.
+    // (index, value) pairs that break the canonical-empty mask.
+    let mutations: &[(usize, u8, &str)] = &[
+        (0, 3, "pre_longs != 1"),
+        (1, 4, "serial_version != 3"),
+        (2, 3, "family != 9"),
+        (3, 5, "sketch_type != 1"),
+        (4, 1, "unused byte 4 nonzero"),
+        // flags missing READ_ONLY (EMPTY|COMPACT only = 0x0C)
+        (5, 0x0c, "flags missing READ_ONLY"),
+        // flags missing COMPACT (READ_ONLY|EMPTY only = 0x06)
+        (5, 0x06, "flags missing COMPACT"),
+        // reserved flag bit 0 set (0x1F)
+        (5, 0x1f, "reserved flag bit set"),
+        // single-item flag bit 5 set (0x3E)
+        (5, 0x3e, "single-item flag bit set"),
+        // high flag bit 6 set (0x5E)
+        (5, 0x5e, "high flag bit 6 set"),
+        // high flag bit 7 set (0x9E)
+        (5, 0x9e, "high flag bit 7 set"),
+    ];
+    for &(index, value, label) in mutations {
+        let mut corrupted = canonical;
+        corrupted[index] = value;
+        let err = CompactArrayOfStringsSketch::deserialize(&corrupted).unwrap_err();
+        assert_eq!(
+            err.kind(),
+            ErrorKind::InvalidData,
+            "{label}: {corrupted:02x?}"
+        );
+        let err = CompactArrayOfStringsSketch::deserialize_frame(&corrupted).unwrap_err();
+        assert_eq!(
+            err.kind(),
+            ErrorKind::InvalidData,
+            "frame {label}: {corrupted:02x?}"
+        );
+    }
+
+    // A canonical empty with a nonzero seed hash still decodes (seed hash is ignored by the mask).
+    let mut nonzero_seed = canonical;
+    nonzero_seed[6..8].copy_from_slice(&0x1234u16.to_le_bytes());
+    let restored = CompactArrayOfStringsSketch::deserialize(&nonzero_seed).unwrap();
+    assert!(restored.is_empty());
+}
+
+/// A non-empty no-entries image (multi-word preamble, count = 0, theta < MAX_THETA) is accepted by
+/// the same decoder path and is distinct from the canonical empty single-word image.
+#[test]
+fn non_empty_no_entries_image_is_accepted() {
+    let path =
+        serialization_test_data("java_generated_files", "aos_1_non_empty_no_entries_java.sk");
+    let bytes = fs::read(&path).unwrap();
+    assert_eq!(bytes[0], 3, "fixture is a three-word preamble");
+    assert_eq!(bytes[5] & (1 << 2), 0, "fixture is not empty");
+    let sketch = CompactArrayOfStringsSketch::deserialize(&bytes).unwrap();
+    assert!(!sketch.is_empty());
+    assert_eq!(sketch.num_retained(), 0);
+    assert!(sketch.theta64() < MAX_THETA);
+}
+
 fn assert_invalid_data(bytes: &[u8]) {
     let error = CompactArrayOfStringsSketch::deserialize(bytes).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidData);

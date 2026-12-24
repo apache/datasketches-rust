@@ -47,6 +47,17 @@ pub trait SummaryPolicy {
 pub trait SummaryUpdatePolicy<U>: SummaryPolicy {
     /// Folds an update value into an existing summary.
     fn update(&self, summary: &mut Self::Summary, value: U);
+
+    /// Validates an update value before the sketch hashes, screens, or modifies any state.
+    ///
+    /// The default implementation accepts every value. Policies that reject some update values
+    /// (for example a fixed-size summary whose length exceeds a cross-language limit) override this
+    /// to panic before the sketch touches its state, so a rejected update leaves the sketch
+    /// unchanged. Because [`TupleSketch`](crate::tuple::TupleSketch)'s `update` is infallible, a
+    /// rejected update panics from this
+    /// hook before any state mutation, preserving full atomicity across
+    /// [`std::panic::catch_unwind`].
+    fn validate_update(&self, _value: &U) {}
 }
 
 /// Defines how two summaries that share the same key are combined.
