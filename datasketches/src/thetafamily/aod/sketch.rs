@@ -65,7 +65,6 @@ impl<'a, T> ArrayOfNumbersEntry<'a, T> {
 /// Accepted by [`ArrayOfNumbersUnion`](crate::aod::ArrayOfNumbersUnion),
 /// [`ArrayOfNumbersIntersection`](crate::aod::ArrayOfNumbersIntersection), and
 /// [`ArrayOfNumbersANotB`](crate::aod::ArrayOfNumbersANotB).
-#[derive(Clone, Copy)]
 pub struct ArrayOfNumbersSketchView<'a, T> {
     pub(super) table: Option<&'a AodHashTable<T>>,
     pub(super) keys: &'a [u64],
@@ -78,7 +77,7 @@ pub struct ArrayOfNumbersSketchView<'a, T> {
     is_ordered: bool,
 }
 
-impl<T: ArrayOfNumbersValue> fmt::Debug for ArrayOfNumbersSketchView<'_, T> {
+impl<T> fmt::Debug for ArrayOfNumbersSketchView<'_, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ArrayOfNumbersSketchView")
             .field("seed_hash", &self.seed_hash)
@@ -90,6 +89,14 @@ impl<T: ArrayOfNumbersValue> fmt::Debug for ArrayOfNumbersSketchView<'_, T> {
             .finish()
     }
 }
+
+impl<T> Clone for ArrayOfNumbersSketchView<'_, T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for ArrayOfNumbersSketchView<'_, T> {}
 
 impl<'a, T: ArrayOfNumbersValue> ArrayOfNumbersSketchView<'a, T> {
     /// Returns the number of numeric values associated with each key.
@@ -621,7 +628,6 @@ impl<'a, T: ArrayOfNumbersValue> From<&'a CompactArrayOfNumbersSketch<T>>
 /// Builder for [`ArrayOfNumbersSketch`].
 ///
 /// Configuration is stored without validation and checked when [`build`](Self::build) is called.
-#[derive(Debug, Clone)]
 pub struct ArrayOfNumbersSketchBuilder<T> {
     lg_k: u8,
     resize_factor: ResizeFactor,
@@ -629,6 +635,31 @@ pub struct ArrayOfNumbersSketchBuilder<T> {
     seed: u64,
     num_values: u8,
     marker: PhantomData<fn() -> T>,
+}
+
+impl<T> fmt::Debug for ArrayOfNumbersSketchBuilder<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ArrayOfNumbersSketchBuilder")
+            .field("lg_k", &self.lg_k)
+            .field("resize_factor", &self.resize_factor)
+            .field("sampling_probability", &self.sampling_probability)
+            .field("seed", &self.seed)
+            .field("num_values", &self.num_values)
+            .finish()
+    }
+}
+
+impl<T> Clone for ArrayOfNumbersSketchBuilder<T> {
+    fn clone(&self) -> Self {
+        Self {
+            lg_k: self.lg_k,
+            resize_factor: self.resize_factor,
+            sampling_probability: self.sampling_probability,
+            seed: self.seed,
+            num_values: self.num_values,
+            marker: PhantomData,
+        }
+    }
 }
 
 impl<T> Default for ArrayOfNumbersSketchBuilder<T> {

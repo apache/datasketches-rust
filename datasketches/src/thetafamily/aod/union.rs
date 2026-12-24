@@ -234,7 +234,6 @@ impl<T: ArrayOfNumbersValue> ArrayOfNumbersUnion<T> {
 /// Builder for [`ArrayOfNumbersUnion`].
 ///
 /// Configuration is stored without validation and checked when [`build`](Self::build) is called.
-#[derive(Debug, Clone)]
 pub struct ArrayOfNumbersUnionBuilder<T> {
     lg_k: u8,
     resize_factor: ResizeFactor,
@@ -242,6 +241,31 @@ pub struct ArrayOfNumbersUnionBuilder<T> {
     seed: u64,
     num_values: u8,
     marker: PhantomData<fn() -> T>,
+}
+
+impl<T> fmt::Debug for ArrayOfNumbersUnionBuilder<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ArrayOfNumbersUnionBuilder")
+            .field("lg_k", &self.lg_k)
+            .field("resize_factor", &self.resize_factor)
+            .field("sampling_probability", &self.sampling_probability)
+            .field("seed", &self.seed)
+            .field("num_values", &self.num_values)
+            .finish()
+    }
+}
+
+impl<T> Clone for ArrayOfNumbersUnionBuilder<T> {
+    fn clone(&self) -> Self {
+        Self {
+            lg_k: self.lg_k,
+            resize_factor: self.resize_factor,
+            sampling_probability: self.sampling_probability,
+            seed: self.seed,
+            num_values: self.num_values,
+            marker: PhantomData,
+        }
+    }
 }
 
 impl<T> Default for ArrayOfNumbersUnionBuilder<T> {

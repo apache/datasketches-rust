@@ -74,11 +74,7 @@ use crate::thetafamily::common::hash_table::lg_size_from_count_for_rebuild;
 /// );
 /// # Ok::<(), datasketches::error::Error>(())
 /// ```
-pub struct ArrayOfNumbersIntersection<T, C>
-where
-    T: ArrayOfNumbersValue,
-    C: ArrayOfNumbersCombiner<T>,
-{
+pub struct ArrayOfNumbersIntersection<T, C> {
     table: AodHashTable<T>,
     combiner: C,
     result_state: AodIntersectionState,
