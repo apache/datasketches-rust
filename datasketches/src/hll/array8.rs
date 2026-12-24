@@ -243,20 +243,33 @@ impl Array8 {
     }
 
     fn rebuild_estimation(&self) -> Estimation {
-        let num_zeros = self.bytes.iter().filter(|&&v| v == 0).count() as u32;
+        const LANES: usize = 8;
 
+        // Every term is a power of two and `k <= 2^21`, so both sums are exact in `f64` and do not
+        // depend on the order of addition.
+        let mut num_zeros = 0u32;
+        let mut lanes = [0.0f64; LANES];
         let mut kxq0_sum = 0.0;
         let mut kxq1_sum = 0.0;
-
-        for &val in self.bytes.iter() {
-            if val == 0 {
-                kxq0_sum += 1.0;
-            } else if val < 32 {
-                kxq0_sum += 1.0 / (1u64 << val) as f64;
+        for block in self.bytes.chunks(128) {
+            num_zeros += u32::from(block.iter().map(|&value| u8::from(value == 0)).sum::<u8>());
+            if block.iter().fold(0, |acc, &value| acc | value) < 32 {
+                for values in block.chunks_exact(LANES) {
+                    for (lane, &value) in lanes.iter_mut().zip(values) {
+                        *lane += inverse_power_of_two(value);
+                    }
+                }
             } else {
-                kxq1_sum += 1.0 / (1u64 << val) as f64;
+                for &value in block {
+                    if value < 32 {
+                        kxq0_sum += inverse_power_of_two(value);
+                    } else {
+                        kxq1_sum += inverse_power_of_two(value);
+                    }
+                }
             }
         }
+        kxq0_sum += lanes.iter().sum::<f64>();
 
         let mut estimator = Estimator::new(self.lg_config_k);
         estimator.restore_kxq(kxq0_sum, kxq1_sum);
@@ -361,17 +374,25 @@ impl Array8 {
             &estimation.estimator,
         );
 
-        for chunk in self.bytes.chunks_exact(4) {
+        // The zero fill also supplies the trailing padding byte that Array6 expects for its 16-bit
+        // windows.
+        let mut bytes = bytes.into_bytes();
+        bytes.resize(total_size, 0);
+        for (chunk, out) in self
+            .bytes
+            .chunks_exact(4)
+            .zip(bytes[HLL_PREAMBLE_SIZE..].chunks_exact_mut(3))
+        {
             let v0 = chunk[0].min(63);
             let v1 = chunk[1].min(63);
             let v2 = chunk[2].min(63);
             let v3 = chunk[3].min(63);
-            bytes.write_slice(&[v0 | (v1 << 6), (v1 >> 2) | (v2 << 4), (v2 >> 4) | (v3 << 2)]);
+            out[0] = v0 | (v1 << 6);
+            out[1] = (v1 >> 2) | (v2 << 4);
+            out[2] = (v2 >> 4) | (v3 << 2);
         }
-        // Array6 reads and writes 16-bit windows and expects one trailing padding byte.
-        bytes.write_u8(0);
 
-        bytes.into_bytes()
+        bytes
     }
 
     fn serialize_as_hll4(&self, lg_config_k: u8) -> Vec<u8> {
@@ -400,25 +421,37 @@ impl Array8 {
             &estimation.estimator,
         );
 
-        for pair in self.bytes.chunks_exact(2) {
+        let mut bytes = bytes.into_bytes();
+        bytes.resize(HLL_PREAMBLE_SIZE + num_bytes, 0);
+        for (pair, out) in self
+            .bytes
+            .chunks_exact(2)
+            .zip(&mut bytes[HLL_PREAMBLE_SIZE..])
+        {
             let lo = (pair[0] - cur_min).min(AUX_TOKEN);
             let hi = (pair[1] - cur_min).min(AUX_TOKEN);
-            bytes.write_u8(lo | (hi << 4));
+            *out = lo | (hi << 4);
         }
 
         if aux_count > 0 {
             for (slot, &val) in self.bytes.iter().enumerate() {
                 if val - cur_min >= AUX_TOKEN {
-                    bytes.write_u32_le(Coupon::pack(slot as u32, val).raw());
+                    bytes.extend_from_slice(&Coupon::pack(slot as u32, val).raw().to_le_bytes());
                 }
             }
         }
 
-        bytes.into_bytes()
+        bytes
     }
 
     /// Returns an estimate of memory usage in bytes.
     pub fn estimated_size(&self) -> usize {
         self.bytes.len()
     }
+}
+
+/// Returns `2^-value` for a register value, without a division.
+#[inline(always)]
+fn inverse_power_of_two(value: u8) -> f64 {
+    f64::from_bits((1023 - u64::from(value)) << 52)
 }

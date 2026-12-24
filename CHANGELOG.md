@@ -35,6 +35,7 @@ All significant changes to this project will be documented in this file.
 * Speed up native `DdSketch::<u64>::deserialize` on populated sketches.
 * Speed up large weighted updates to populated KLL sketches and reduce temporary allocations.
 * Speed up `HllUnion::to_sketch` when converting dense unions to `HllType::Hll4` or `HllType::Hll6`.
+* Speed up the first `HllUnion` query after merging dense sketches, and `HllUnion::serialize` for dense unions with `HllType::Hll4` or `HllType::Hll6`.
 * Speed up `CountMinSketch::update` and `CountMinSketch::estimate` for integer items.
 
 ### Bug fixes
