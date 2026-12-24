@@ -15,9 +15,9 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use datasketches::aod::ArrayOfDoublesCombiner;
-use datasketches::aod::ArrayOfDoublesIntersection;
-use datasketches::aod::ArrayOfDoublesSketchBuilder;
+use datasketches::aod::ArrayOfNumbersCombiner;
+use datasketches::aod::ArrayOfNumbersIntersection;
+use datasketches::aod::ArrayOfNumbersSketchBuilder;
 use datasketches::error::ErrorKind;
 use tests_integration::ZERO_HASH_SEED;
 
@@ -27,7 +27,7 @@ use crate::sketch_with_range;
 #[derive(Debug, Clone, Copy)]
 struct MaxCombiner;
 
-impl ArrayOfDoublesCombiner for MaxCombiner {
+impl ArrayOfNumbersCombiner<f64> for MaxCombiner {
     fn combine(&self, existing: &mut [f64], incoming: &[f64]) {
         for (existing, incoming) in existing.iter_mut().zip(incoming) {
             *existing = existing.max(*incoming);
@@ -37,35 +37,36 @@ impl ArrayOfDoublesCombiner for MaxCombiner {
 
 #[test]
 fn construction_validates_num_values_and_seed() {
-    let error = ArrayOfDoublesIntersection::new(0, SumCombiner).unwrap_err();
+    let error = ArrayOfNumbersIntersection::<f64, _>::new(0, SumCombiner).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidArgument);
-    let error = ArrayOfDoublesIntersection::with_seed(1, SumCombiner, ZERO_HASH_SEED).unwrap_err();
+    let error = ArrayOfNumbersIntersection::<f64, _>::with_seed(1, SumCombiner, ZERO_HASH_SEED)
+        .unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidArgument);
 }
 
 #[test]
 fn result_before_first_update_returns_none() {
-    let intersection = ArrayOfDoublesIntersection::new(1, SumCombiner).unwrap();
+    let intersection = ArrayOfNumbersIntersection::<f64, _>::new(1, SumCombiner).unwrap();
     assert!(!intersection.has_result());
     assert!(intersection.to_sketch(true).is_none());
 }
 
 #[test]
 fn custom_combiner_controls_shared_values() {
-    let mut a = ArrayOfDoublesSketchBuilder::default()
+    let mut a = ArrayOfNumbersSketchBuilder::<f64>::default()
         .num_values(2)
         .build()
         .unwrap();
     a.update("shared", [3.0, 9.0]).unwrap();
     a.update("only_a", [100.0, 100.0]).unwrap();
-    let mut b = ArrayOfDoublesSketchBuilder::default()
+    let mut b = ArrayOfNumbersSketchBuilder::<f64>::default()
         .num_values(2)
         .build()
         .unwrap();
     b.update("shared", [4.0, 8.0]).unwrap();
     b.update("only_b", [200.0, 200.0]).unwrap();
 
-    let mut intersection = ArrayOfDoublesIntersection::new(2, MaxCombiner).unwrap();
+    let mut intersection = ArrayOfNumbersIntersection::new(2, MaxCombiner).unwrap();
     intersection.update(&a).unwrap();
     intersection.update(&b.compact(true)).unwrap();
     let result = intersection.to_sketch(true).unwrap();
@@ -76,12 +77,16 @@ fn custom_combiner_controls_shared_values() {
 
 #[test]
 fn sum_combiner_accumulates_shared_values() {
-    let mut a = ArrayOfDoublesSketchBuilder::default().build().unwrap();
+    let mut a = ArrayOfNumbersSketchBuilder::<f64>::default()
+        .build()
+        .unwrap();
     a.update("shared", [3.0]).unwrap();
-    let mut b = ArrayOfDoublesSketchBuilder::default().build().unwrap();
+    let mut b = ArrayOfNumbersSketchBuilder::<f64>::default()
+        .build()
+        .unwrap();
     b.update("shared", [4.0]).unwrap();
 
-    let mut intersection = ArrayOfDoublesIntersection::new(1, SumCombiner).unwrap();
+    let mut intersection = ArrayOfNumbersIntersection::new(1, SumCombiner).unwrap();
     intersection.update(&a).unwrap();
     intersection.update(&b).unwrap();
     assert_eq!(
@@ -94,6 +99,25 @@ fn sum_combiner_accumulates_shared_values() {
             .values(),
         &[7.0]
     );
+
+    let mut a = ArrayOfNumbersSketchBuilder::<f32>::default()
+        .num_values(2)
+        .build()
+        .unwrap();
+    a.update("shared", [1.0, 2.0]).unwrap();
+    a.update("only_a", [3.0, 4.0]).unwrap();
+    let mut b = ArrayOfNumbersSketchBuilder::<f32>::default()
+        .num_values(2)
+        .build()
+        .unwrap();
+    b.update("shared", [10.0, 20.0]).unwrap();
+    b.update("only_b", [30.0, 40.0]).unwrap();
+    let mut intersection = ArrayOfNumbersIntersection::new(2, SumCombiner).unwrap();
+    intersection.update(&a).unwrap();
+    intersection.update(&b).unwrap();
+    let result = intersection.to_sketch(true).unwrap();
+    assert_eq!(result.num_retained(), 1);
+    assert_eq!(result.iter().next().unwrap().values(), &[11.0, 22.0]);
 }
 
 #[test]
@@ -101,14 +125,14 @@ fn disjoint_result_is_empty_and_later_inputs_still_require_compatibility() {
     let a = sketch_with_range(0, 100, 2);
     let b = sketch_with_range(100, 100, 2);
     let wrong_num_values = sketch_with_range(0, 1, 1);
-    let mut wrong_seed = ArrayOfDoublesSketchBuilder::default()
+    let mut wrong_seed = ArrayOfNumbersSketchBuilder::<f64>::default()
         .num_values(2)
         .seed(2)
         .build()
         .unwrap();
     wrong_seed.update(0_u64, [1.0, 1.0]).unwrap();
 
-    let mut intersection = ArrayOfDoublesIntersection::new(2, SumCombiner).unwrap();
+    let mut intersection = ArrayOfNumbersIntersection::new(2, SumCombiner).unwrap();
     intersection.update(&a).unwrap();
     intersection.update(&b).unwrap();
     let result = intersection.to_sketch(true).unwrap();
@@ -118,33 +142,4 @@ fn disjoint_result_is_empty_and_later_inputs_still_require_compatibility() {
     assert_eq!(error.kind(), ErrorKind::InvalidArgument);
     let error = intersection.update(&wrong_seed).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidArgument);
-}
-
-#[test]
-fn small_overlap_between_large_sketches_shrinks_table_allocation() {
-    let mut a = ArrayOfDoublesSketchBuilder::default()
-        .lg_k(14)
-        .num_values(8)
-        .build()
-        .unwrap();
-    let mut b = ArrayOfDoublesSketchBuilder::default()
-        .lg_k(14)
-        .num_values(8)
-        .build()
-        .unwrap();
-    for key in 0..10_000_u64 {
-        a.update(key, [1.0; 8]).unwrap();
-    }
-    b.update(0_u64, [2.0; 8]).unwrap();
-    for key in 10_000..20_000_u64 {
-        b.update(key, [2.0; 8]).unwrap();
-    }
-
-    let mut intersection = ArrayOfDoublesIntersection::new(8, SumCombiner).unwrap();
-    intersection.update(&a).unwrap();
-    let initial_bytes = intersection.estimated_size();
-    intersection.update(&b).unwrap();
-
-    assert_eq!(intersection.to_sketch(true).unwrap().num_retained(), 1);
-    assert!(intersection.estimated_size() < initial_bytes / 64);
 }

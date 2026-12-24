@@ -19,10 +19,10 @@ use std::cmp::Ordering;
 
 use datasketches::codec::BytesReader;
 use datasketches::codec::BytesWriter;
+use datasketches::codec::Value;
 use datasketches::common::SearchCriteria;
 use datasketches::error::Error;
 use datasketches::kll::KllSketch;
-use datasketches::kll::KllValue;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct NumericString(String);
@@ -42,19 +42,13 @@ impl PartialOrd for NumericString {
     }
 }
 
-impl KllValue for NumericString {
-    const MIN_SERIALIZED_SIZE: usize = String::MIN_SERIALIZED_SIZE;
-
-    fn serialized_size(&self) -> usize {
-        self.0.serialized_size()
+impl Value for NumericString {
+    fn encode(&self, writer: &mut BytesWriter) {
+        self.0.encode(writer);
     }
 
-    fn serialize_value(&self, writer: &mut BytesWriter) {
-        self.0.serialize_value(writer);
-    }
-
-    fn deserialize_value(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
-        String::deserialize_value(reader).map(Self)
+    fn decode(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        String::decode(reader).map(Self)
     }
 }
 

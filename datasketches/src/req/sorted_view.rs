@@ -131,21 +131,21 @@ where
     /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`, even if the view is
     /// empty.
     pub fn quantile(&self, rank: f64, criteria: SearchCriteria) -> Result<Option<T>, Error> {
-        if !(0.0..=1.0).contains(&rank) {
-            return Err(Error::invalid_argument(format!(
-                "rank {rank} must be in [0, 1]"
-            )));
-        }
+        validate_rank(rank)?;
+        Ok(self.quantile_at_valid_rank(rank, criteria))
+    }
+
+    pub(super) fn quantile_at_valid_rank(&self, rank: f64, criteria: SearchCriteria) -> Option<T> {
         if self.is_empty() {
-            return Ok(None);
+            return None;
         }
 
         // Compaction may discard extrema, and large weights can lose precision in f64.
         if rank == 0.0 {
-            return Ok(Some(self.min_item.as_ref().unwrap().clone()));
+            return Some(self.min_item.as_ref().unwrap().clone());
         }
         if rank == 1.0 {
-            return Ok(Some(self.max_item.as_ref().unwrap().clone()));
+            return Some(self.max_item.as_ref().unwrap().clone());
         }
 
         let target_weight = match criteria {
@@ -162,7 +162,21 @@ where
                 .partition_point(|&w| w <= target_weight),
         };
 
-        Ok(Some(self.items[index.min(self.items.len() - 1)].clone()))
+        Some(self.items[index.min(self.items.len() - 1)].clone())
+    }
+
+    pub(super) fn quantiles_at_valid_ranks(
+        &self,
+        ranks: &[f64],
+        criteria: SearchCriteria,
+    ) -> Vec<T> {
+        ranks
+            .iter()
+            .map(|&rank| {
+                self.quantile_at_valid_rank(rank, criteria)
+                    .expect("checked non-empty view")
+            })
+            .collect()
     }
 
     /// Returns the probability mass function (PMF) over the given split points.
@@ -179,13 +193,7 @@ where
         split_points: &[T],
         criteria: SearchCriteria,
     ) -> Result<Option<Vec<f64>>, Error> {
-        let Some(mut result) = self.cdf(split_points, criteria)? else {
-            return Ok(None);
-        };
-        for index in (1..result.len()).rev() {
-            result[index] -= result[index - 1];
-        }
-        Ok(Some(result))
+        Ok(self.cdf(split_points, criteria)?.map(pmf_from_cdf))
     }
 
     /// Returns the cumulative distribution function (CDF) over the given split points.
@@ -203,28 +211,51 @@ where
         split_points: &[T],
         criteria: SearchCriteria,
     ) -> Result<Option<Vec<f64>>, Error> {
-        self.validate_split_points(split_points)?;
+        validate_split_points(split_points)?;
         if self.is_empty() {
             return Ok(None);
         }
-
-        let mut result = Vec::with_capacity(split_points.len() + 1);
-        for split_point in split_points {
-            result.push(
-                self.rank(split_point, criteria)
-                    .expect("checked non-empty view"),
-            );
+        if split_points.is_empty() {
+            return Ok(Some(vec![1.0]));
         }
-        result.push(1.0);
-        Ok(Some(result))
+        Ok(Some(self.cdf_at_valid_split_points(split_points, criteria)))
     }
 
-    fn validate_split_points(&self, split_points: &[T]) -> Result<(), Error> {
-        if split_points.windows(2).any(|pair| pair[0] >= pair[1]) {
-            return Err(Error::invalid_argument(
-                "Split points must be unique and monotonically increasing",
-            ));
+    pub(super) fn cdf_at_valid_split_points(
+        &self,
+        split_points: &[T],
+        criteria: SearchCriteria,
+    ) -> Vec<f64> {
+        let mut ranks = Vec::with_capacity(split_points.len() + 1);
+        for item in split_points {
+            ranks.push(self.rank(item, criteria).expect("checked non-empty view"));
         }
-        Ok(())
+        ranks.push(1.0);
+        ranks
     }
+}
+
+pub(super) fn validate_rank(rank: f64) -> Result<(), Error> {
+    if !(0.0..=1.0).contains(&rank) {
+        return Err(Error::invalid_argument(format!(
+            "rank {rank} must be in [0, 1]"
+        )));
+    }
+    Ok(())
+}
+
+pub(super) fn validate_split_points<T: Ord>(split_points: &[T]) -> Result<(), Error> {
+    if split_points.windows(2).any(|pair| pair[0] >= pair[1]) {
+        return Err(Error::invalid_argument(
+            "Split points must be unique and monotonically increasing",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn pmf_from_cdf(mut buckets: Vec<f64>) -> Vec<f64> {
+    for index in (1..buckets.len()).rev() {
+        buckets[index] -= buckets[index - 1];
+    }
+    buckets
 }

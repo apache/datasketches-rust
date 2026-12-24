@@ -71,6 +71,8 @@ impl ThetaUnion {
     /// identical bytes when `ordered` is `true` (`to_sketch(true).serialize()`). When `ordered` is
     /// `false`, retained hashes may appear in a different order. Empty results and exact singletons
     /// always use their canonical encoding.
+    ///
+    /// The serialized data can be read by other DataSketches implementations.
     pub fn serialize(&self, ordered: bool) -> Vec<u8> {
         let state = self.state.to_compact_hash_state(ordered);
         serialization::serialize_compact_uncompressed(&state)
@@ -201,7 +203,7 @@ impl ThetaUnionBuilder {
     ///
     /// # Errors
     ///
-    /// Returns an error if `lg_k` is outside `[5, 26]`, `sampling_probability` is outside
+    /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside
     /// `(0.0, 1.0]`, or the computed seed hash is zero.
     ///
     /// # Examples

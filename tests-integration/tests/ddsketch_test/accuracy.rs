@@ -15,9 +15,9 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use datasketches::ddsketch::DatadogDeserializer;
 use datasketches::ddsketch::DdSketch;
 use datasketches::ddsketch::DdSketchBuilder;
-use datasketches::ddsketch::DdSketchDeserializer;
 use datasketches::ddsketch::MappingKind;
 use datasketches::ddsketch::StoreKind;
 
@@ -354,13 +354,13 @@ fn fractional_quantiles_match_java_rank_semantics_and_handle_subunit_and_drift()
     // returning the maximum positive bucket rather than stopping at the first positive bucket.
     let mut bare_wire = DdSketch::<f64>::new(0.01)
         .unwrap()
-        .serialize_compat()
+        .serialize_datadog_binary()
         .unwrap();
     // PositiveStore IndexDeltas (0x09): 1 bin at index 0 (`~1.0`), bare (no summary blocks).
     bare_wire.extend_from_slice(&[0x09, 0x01, 0x00]);
     let mut bare = DdSketch::<f64>::deserialize_with(
         &bare_wire,
-        DdSketchDeserializer::compat(StoreKind::default()),
+        DatadogDeserializer::binary(StoreKind::default()),
     )
     .unwrap();
     bare.update_with_weight(-10.0, 1e17);

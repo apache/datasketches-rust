@@ -42,8 +42,8 @@ impl PairTable {
             "lg_size must be in [2, 26], got {lg_size}"
         );
         assert!(
-            ((lg_size + 1)..=32).contains(&num_valid_bits),
-            "num_valid_bits must be in [lg_size + 1, 32], got {num_valid_bits} where lg_size = {lg_size}"
+            (lg_size..=32).contains(&num_valid_bits),
+            "num_valid_bits must be in [lg_size, 32], got {num_valid_bits} where lg_size = {lg_size}"
         );
         Self {
             lg_size,
@@ -54,13 +54,16 @@ impl PairTable {
     }
 
     /// A constructor specifically tailored to be a part of FM85 decompression scheme.
-    pub fn from_slots(lg_size: u8, num_items: u32, slots: Vec<u32>) -> Result<Self, Error> {
+    pub fn from_slots(lg_k: u8, num_items: u32, slots: Vec<u32>) -> Result<Self, Error> {
         if slots.len() < num_items as usize {
             return Err(Error::deserial("CPC pair table contains too few slots"));
         }
+        let num_valid_bits = 6 + lg_k;
         let mut lg_num_slots = 2;
-        while u64::from(UPSIZE_DENOMINATOR) * u64::from(num_items)
-            > u64::from(UPSIZE_NUMERATOR) * (1u64 << lg_num_slots)
+        // At one slot per possible pair, lookup is collision-free at any load.
+        while lg_num_slots < num_valid_bits
+            && u64::from(UPSIZE_DENOMINATOR) * u64::from(num_items)
+                > u64::from(UPSIZE_NUMERATOR) * (1u64 << lg_num_slots)
         {
             if lg_num_slots == 26 {
                 return Err(Error::deserial("CPC pair table is too large"));
@@ -68,7 +71,7 @@ impl PairTable {
             lg_num_slots += 1;
         }
 
-        let mut table = Self::new(lg_num_slots, 6 + lg_size);
+        let mut table = Self::new(lg_num_slots, num_valid_bits);
 
         // Note: there is a possible "snowplow effect" here because the caller is passing in a
         // sorted pairs array. However, we are starting out with the correct final table size, so
@@ -139,7 +142,9 @@ impl PairTable {
         );
         self.slots[index] = item;
         self.num_items += 1;
-        while (UPSIZE_DENOMINATOR * self.num_items) > (UPSIZE_NUMERATOR * (1 << self.lg_size)) {
+        if UPSIZE_DENOMINATOR * self.num_items > UPSIZE_NUMERATOR * (1 << self.lg_size)
+            && self.lg_size < self.num_valid_bits
+        {
             self.rebuild(self.lg_size + 1);
         }
         true
@@ -237,8 +242,8 @@ impl PairTable {
             "lg_size must be in [2, 26], got {lg_size}"
         );
         assert!(
-            ((lg_size + 1)..=32).contains(&self.num_valid_bits),
-            "num_valid_bits must be in [lg_size + 1, 32], got {} where lg_size = {lg_size}",
+            (lg_size..=32).contains(&self.num_valid_bits),
+            "num_valid_bits must be in [lg_size, 32], got {} where lg_size = {lg_size}",
             self.num_valid_bits
         );
 

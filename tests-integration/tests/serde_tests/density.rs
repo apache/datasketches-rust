@@ -140,7 +140,7 @@ fn round_trips_for_rust_constructed_sketches() {
     let custom_bytes = custom.serialize();
     let custom_restored = DensitySketch::<f64, _>::deserialize_with(
         &custom_bytes,
-        DensityDeserializer::with_kernel(kernel.clone()),
+        DensityDeserializer::new(kernel.clone()),
     )
     .unwrap();
     assert_eq!(custom_restored.kernel(), &kernel);

@@ -19,12 +19,12 @@ use std::hint::black_box;
 
 use benchmarks::Bencher;
 use benchmarks::Runner;
-use datasketches::aod::ArrayOfDoublesSketch;
-use datasketches::aod::ArrayOfDoublesSketchBuilder;
-use datasketches::aod::ArrayOfDoublesUnionBuilder;
+use datasketches::aod::ArrayOfNumbersSketch;
+use datasketches::aod::ArrayOfNumbersSketchBuilder;
+use datasketches::aod::ArrayOfNumbersUnionBuilder;
 
-fn build_sketch(start: u64, count: u64) -> ArrayOfDoublesSketch {
-    let mut sketch = ArrayOfDoublesSketchBuilder::default()
+fn build_sketch(start: u64, count: u64) -> ArrayOfNumbersSketch<f64> {
+    let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
         .lg_k(12)
         .num_values(3)
         .build()
@@ -40,7 +40,7 @@ fn union_mutable_overlap(bencher: Bencher) {
     let right = build_sketch(5_000, 10_000);
 
     bencher.bench_local(|| {
-        let mut union = ArrayOfDoublesUnionBuilder::default()
+        let mut union = ArrayOfNumbersUnionBuilder::<f64>::default()
             .lg_k(12)
             .num_values(3)
             .build()
@@ -56,7 +56,7 @@ fn union_compact_ordered_overlap(bencher: Bencher) {
     let right = build_sketch(5_000, 10_000).compact(true);
 
     bencher.bench_local(|| {
-        let mut union = ArrayOfDoublesUnionBuilder::default()
+        let mut union = ArrayOfNumbersUnionBuilder::<f64>::default()
             .lg_k(12)
             .num_values(3)
             .build()

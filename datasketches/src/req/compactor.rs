@@ -21,6 +21,7 @@
 
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
+use crate::codec::Value;
 use crate::codec::assert::insufficient_data;
 use crate::common::random::SplitMix64;
 use crate::error::Error;
@@ -29,7 +30,6 @@ use crate::req::MIN_K;
 use crate::req::RankAccuracy;
 use crate::req::nearest_even_section_size;
 use crate::req::serialization::validate_compactor_state;
-use crate::req::value::ReqValue;
 
 /// A compactor maintains items at a specific level of the REQ sketch.
 ///
@@ -48,6 +48,41 @@ pub struct Compactor<T> {
     /// Preserves fractional section sizes across successive divisions by sqrt(2).
     section_size_raw: f32,
     coin: bool,
+}
+
+impl<T> Compactor<T> {
+    /// Returns the number of items currently in this compactor.
+    pub fn num_items(&self) -> usize {
+        self.items.len()
+    }
+
+    /// Returns whether the items are currently sorted.
+    pub fn is_sorted(&self) -> bool {
+        self.is_sorted
+    }
+
+    /// Returns an iterator over the items in this compactor.
+    pub fn iter(&self) -> impl Iterator<Item = &T> {
+        self.items.iter()
+    }
+
+    /// Serialize this compactor (preamble + items) into the byte buffer.
+    pub fn serialize_into(&self, bytes: &mut BytesWriter)
+    where
+        T: Value,
+    {
+        let num_items =
+            u32::try_from(self.num_items()).expect("REQ compactor item count exceeds u32::MAX");
+        bytes.write_u64_le(self.state);
+        bytes.write_f32_le(self.section_size_raw);
+        bytes.write_u8(self.lg_weight);
+        bytes.write_u8(self.num_sections);
+        bytes.write_u16_le(0); // padding
+        bytes.write_u32_le(num_items);
+        for item in self.iter() {
+            item.encode(bytes);
+        }
+    }
 }
 
 impl<T> Compactor<T>
@@ -78,19 +113,9 @@ where
         }
     }
 
-    /// Returns the number of items currently in this compactor.
-    pub fn num_items(&self) -> usize {
-        self.items.len()
-    }
-
     /// Returns the nominal capacity of this compactor.
     pub fn nominal_capacity(&self) -> usize {
         2 * self.section_size * usize::from(self.num_sections)
-    }
-
-    /// Returns whether the items are currently sorted.
-    pub fn is_sorted(&self) -> bool {
-        self.is_sorted
     }
 
     /// Appends an item to this compactor.
@@ -227,11 +252,6 @@ where
         self.ensure_enough_sections();
     }
 
-    /// Returns an iterator over the items in this compactor.
-    pub fn iter(&self) -> impl Iterator<Item = &T> {
-        self.items.iter()
-    }
-
     /// Returns a slice of items for zero-allocation iteration.
     pub fn items_slice(&self) -> &[T] {
         &self.items
@@ -290,24 +310,6 @@ where
         }
     }
 
-    /// Serialize this compactor (preamble + items) into the byte buffer.
-    pub fn serialize_into(&self, bytes: &mut BytesWriter)
-    where
-        T: ReqValue,
-    {
-        let num_items =
-            u32::try_from(self.num_items()).expect("REQ compactor item count exceeds u32::MAX");
-        bytes.write_u64_le(self.state);
-        bytes.write_f32_le(self.section_size_raw);
-        bytes.write_u8(self.lg_weight);
-        bytes.write_u8(self.num_sections);
-        bytes.write_u16_le(0); // padding
-        bytes.write_u32_le(num_items);
-        for item in self.iter() {
-            item.serialize_value(bytes);
-        }
-    }
-
     /// Deserialize a compactor (preamble + items) from the byte cursor.
     pub fn deserialize(
         cursor: &mut BytesReader<'_>,
@@ -315,9 +317,10 @@ where
         expected_lg_weight: u8,
         rank_accuracy: RankAccuracy,
         sorted: bool,
+        max_items: u64,
     ) -> Result<Self, Error>
     where
-        T: ReqValue,
+        T: Value,
     {
         let state = cursor
             .read_u64_le()
@@ -350,15 +353,12 @@ where
             num_sections,
         )?;
 
-        // Don't trust `num_items` for the allocation: a malformed length could request
-        // a multi-gigabyte reservation before the per-item reads below fail. The buffer
-        // holds at most `remaining` more items (each item is ≥ 1 byte), so cap the
-        // pre-allocation there; `push` still grows the Vec as the validated data needs.
-        let capacity = num_items.min(cursor.len());
-        let mut items = Vec::with_capacity(capacity);
-        for _ in 0..num_items {
-            items.push(T::deserialize_value(cursor)?);
+        if num_items as u64 > max_items {
+            return Err(Error::deserial(
+                "REQ compactor exceeds the remaining item limit",
+            ));
         }
+        let items = cursor.read_values::<T>(num_items)?;
         let sorted = sorted && items.is_sorted();
 
         Ok(Compactor::from_serialized_state(

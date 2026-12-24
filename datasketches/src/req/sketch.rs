@@ -19,8 +19,12 @@
 
 use std::fmt;
 
+use super::sorted_view::pmf_from_cdf;
+use super::sorted_view::validate_rank;
+use super::sorted_view::validate_split_points;
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
+use crate::codec::Value;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
 use crate::common::NumStdDev;
@@ -45,7 +49,6 @@ use crate::req::serialization::SERIAL_VERSION;
 use crate::req::serialization::check_preamble_ints;
 use crate::req::serialization::check_serial_version;
 use crate::req::sorted_view::SortedView;
-use crate::req::value::ReqValue;
 
 /// A Relative Error Quantiles sketch for approximate quantile estimation.
 ///
@@ -283,7 +286,7 @@ where
         if rank == 1.0 {
             return Ok(Some(self.max_item.as_ref().unwrap().clone()));
         }
-        self.sorted_view().quantile(rank, criteria)
+        Ok(self.sorted_view().quantile_at_valid_rank(rank, criteria))
     }
 
     /// Returns approximate quantiles for the given normalized ranks.
@@ -303,22 +306,16 @@ where
         ranks: &[f64],
         criteria: SearchCriteria,
     ) -> Result<Option<Vec<T>>, Error> {
-        // Reject invalid ranks before paying for the view build.
-        for &r in ranks {
-            validate_rank(r)?;
-        }
+        ranks.iter().copied().try_for_each(validate_rank)?;
         if self.is_empty() {
             return Ok(None);
         }
-        let view = self.sorted_view();
-        let quantiles = ranks
-            .iter()
-            .map(|&r| {
-                view.quantile(r, criteria)
-                    .map(|quantile| quantile.expect("checked non-empty view"))
-            })
-            .collect::<Result<_, _>>()?;
-        Ok(Some(quantiles))
+        if ranks.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        Ok(Some(
+            self.sorted_view().quantiles_at_valid_ranks(ranks, criteria),
+        ))
     }
 
     /// Returns the Probability Mass Function over the given split points.
@@ -335,7 +332,7 @@ where
         split_points: &[T],
         criteria: SearchCriteria,
     ) -> Result<Option<Vec<f64>>, Error> {
-        self.sorted_view().pmf(split_points, criteria)
+        Ok(self.cdf(split_points, criteria)?.map(pmf_from_cdf))
     }
 
     /// Returns the Cumulative Distribution Function over the given split points.
@@ -352,7 +349,17 @@ where
         split_points: &[T],
         criteria: SearchCriteria,
     ) -> Result<Option<Vec<f64>>, Error> {
-        self.sorted_view().cdf(split_points, criteria)
+        validate_split_points(split_points)?;
+        if self.is_empty() {
+            return Ok(None);
+        }
+        if split_points.is_empty() {
+            return Ok(Some(vec![1.0]));
+        }
+        Ok(Some(
+            self.sorted_view()
+                .cdf_at_valid_split_points(split_points, criteria),
+        ))
     }
 
     /// Returns an owned, sorted snapshot of the sketch's current state.
@@ -385,14 +392,14 @@ where
     /// # Examples
     ///
     /// ```
-    /// use datasketches::req::ReqFloat;
+    /// use datasketches::common::NonNanFloat;
     /// use datasketches::req::ReqSketch;
     ///
     /// let mut first = ReqSketch::default();
-    /// first.update(ReqFloat::<f64>::new(1.0)?);
+    /// first.update(NonNanFloat::<f64>::new(1.0)?);
     ///
     /// let mut second = ReqSketch::default();
-    /// second.update(ReqFloat::<f64>::new(2.0)?);
+    /// second.update(NonNanFloat::<f64>::new(2.0)?);
     ///
     /// let mut combined = ReqSketch::default();
     /// combined.merge(&first).unwrap();
@@ -557,10 +564,12 @@ where
             rank <= exact_rank_thresh
         }
     }
+}
 
+impl<T> ReqSketch<T> {
     fn flags_byte(&self) -> u8 {
         let mut flags = 0u8;
-        if self.is_empty() {
+        if self.n == 0 {
             flags |= FLAG_IS_EMPTY;
         }
         if matches!(self.rank_accuracy, RankAccuracy::HighRank) {
@@ -578,80 +587,60 @@ where
     fn is_raw_items(&self) -> bool {
         self.n <= RAW_ITEMS_THRESHOLD && self.compactors.len() == 1
     }
+}
 
-    /// Returns the number of bytes required to serialize the sketch.
-    fn serialized_size_bytes(&self) -> usize
-    where
-        T: ReqValue,
-    {
-        // Fixed sketch preamble: 8 bytes (preamble_ints, serial_version, family,
-        // flags, k(2), num_levels, num_raw_items).
-        let mut size = 8;
-        if self.is_empty() {
-            return size;
-        }
-        if self.is_estimation_mode() {
-            size += 8; // n
-            size += self.min_item.as_ref().unwrap().serialized_size();
-            size += self.max_item.as_ref().unwrap().serialized_size();
-        }
-        if self.is_raw_items() {
-            for item in self.compactors[0].iter() {
-                size += item.serialized_size();
-            }
-        } else {
-            for c in &self.compactors {
-                // 20-byte compactor preamble + items
-                size += 20;
-                for item in c.iter() {
-                    size += item.serialized_size();
-                }
-            }
-        }
-        size
-    }
-
+impl<T: Value> ReqSketch<T> {
     /// Serializes this sketch into bytes in the REQ wire format.
     ///
     /// The serialized data can be read by other DataSketches implementations when both
-    /// sides use the same [`ReqValue`] item encoding.
-    pub fn serialize(&self) -> Vec<u8>
-    where
-        T: ReqValue,
-    {
-        let mut out = BytesWriter::with_capacity(self.serialized_size_bytes());
-        let preamble_ints = if self.is_estimation_mode() {
-            PREAMBLE_INTS_ESTIMATION
+    /// sides use the same [`Value`] item encoding and ordering.
+    ///
+    /// # Panics
+    ///
+    /// Panics if encoding an item exceeds a length limit of its [`Value`] implementation
+    /// (for example, a `String` longer than `u32::MAX` bytes).
+    pub fn serialize(&self) -> Vec<u8> {
+        let is_estimation_mode = self.compactors.len() > 1;
+        let (preamble_ints, num_values) = if is_estimation_mode {
+            (PREAMBLE_INTS_ESTIMATION, self.num_retained + 2)
         } else {
-            PREAMBLE_INTS_EXACT
+            (PREAMBLE_INTS_EXACT, self.num_retained)
         };
+        let num_levels = if self.n == 0 {
+            0
+        } else {
+            self.compactors.len()
+        };
+        // Each compactor has a 20-byte header, omitted entirely in raw mode.
+        let compactor_bytes = if self.is_raw_items() {
+            0
+        } else {
+            num_levels * 20
+        };
+        let fixed_bytes = usize::from(preamble_ints) * 4 + compactor_bytes;
+        let mut out = BytesWriter::with_capacity_for::<T>(fixed_bytes, num_values);
         out.write_u8(preamble_ints);
         out.write_u8(SERIAL_VERSION);
         out.write_u8(Family::REQ.id);
         out.write_u8(self.flags_byte());
         out.write_u16_le(self.k);
-        let num_levels = if self.is_empty() {
-            0
-        } else {
-            self.compactors.len() as u8
-        };
-        out.write_u8(num_levels);
+        out.write_u8(num_levels as u8);
         let num_raw_items = if self.is_raw_items() { self.n as u8 } else { 0 };
         out.write_u8(num_raw_items);
 
-        if self.is_empty() {
+        if self.n == 0 {
             return out.into_bytes();
         }
 
-        if self.is_estimation_mode() {
+        if is_estimation_mode {
             out.write_u64_le(self.n);
-            self.min_item.as_ref().unwrap().serialize_value(&mut out);
-            self.max_item.as_ref().unwrap().serialize_value(&mut out);
+            self.min_item.as_ref().unwrap().encode(&mut out);
+            self.max_item.as_ref().unwrap().encode(&mut out);
         }
 
         if self.is_raw_items() {
             for item in self.compactors[0].iter() {
-                item.serialize_value(&mut out);
+                item.encode(&mut out);
             }
         } else {
             for c in &self.compactors {
@@ -661,24 +650,29 @@ where
 
         out.into_bytes()
     }
+}
 
+impl<T> ReqSketch<T>
+where
+    T: Clone + Ord,
+{
     /// Deserializes a sketch from bytes in the REQ wire format.
     ///
     /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
     /// to decode a single frame from a concatenated or padded buffer.
     ///
     /// Also accepts data serialized by other DataSketches implementations when both
-    /// sides use the same [`ReqValue`] item encoding.
+    /// sides use the same [`Value`] item encoding and ordering.
     ///
     /// # Errors
     ///
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
     /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. The
     /// serialized REQ state must be internally consistent. Errors from
-    /// [`ReqValue::deserialize_value`] are propagated.
+    /// [`Value::decode`] are propagated.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error>
     where
-        T: ReqValue,
+        T: Value,
     {
         BytesReader::decode_complete(bytes, "REQ", Self::decode)
     }
@@ -690,17 +684,17 @@ where
     ///
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
     /// frame is truncated, malformed, or violates the sketch's invariants. Errors from
-    /// [`ReqValue::deserialize_value`] are propagated.
+    /// [`Value::decode`] are propagated.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error>
     where
-        T: ReqValue,
+        T: Value,
     {
         BytesReader::decode_frame(bytes, Self::decode)
     }
 
     fn decode(cursor: &mut BytesReader<'_>) -> Result<Self, Error>
     where
-        T: ReqValue,
+        T: Value,
     {
         let preamble_ints = cursor
             .read_u8()
@@ -784,12 +778,10 @@ where
 
         let mut min_item: Option<T> = None;
         let mut max_item: Option<T> = None;
-        let mut n: u64 = 1;
-
-        if num_levels > 1 {
-            n = cursor.read_u64_le().map_err(insufficient_data("n"))?;
-            min_item = Some(T::deserialize_value(cursor)?);
-            max_item = Some(T::deserialize_value(cursor)?);
+        let declared_weight = if num_levels > 1 {
+            let n = cursor.read_u64_le().map_err(insufficient_data("n"))?;
+            min_item = Some(T::decode(cursor)?);
+            max_item = Some(T::decode(cursor)?);
             let min = min_item.as_ref().unwrap();
             let max = max_item.as_ref().unwrap();
             if min > max {
@@ -797,32 +789,48 @@ where
                     "REQ sketch min item is greater than max item",
                 ));
             }
-        }
-
-        let mut compactors: Vec<Compactor<T>> = Vec::with_capacity(num_levels as usize);
-
-        if raw_items {
-            // Single compactor at level 0; items follow directly.
-            let mut items = Vec::with_capacity(num_raw_items as usize);
-            for _ in 0..num_raw_items {
-                items.push(T::deserialize_value(cursor)?);
-            }
-            let c =
-                Compactor::<T>::raw_items_compactor(k, rank_accuracy, items, is_level_zero_sorted);
-            compactors.push(c);
+            Some(n)
         } else {
-            for i in 0..num_levels {
-                let level_sorted = i > 0 || is_level_zero_sorted;
-                let c = Compactor::<T>::deserialize(cursor, k, i, rank_accuracy, level_sorted)?;
-                compactors.push(c);
-            }
+            None
+        };
+
+        // Before 0.7, merging a larger k could leave new levels above nominal capacity.
+        // Bound even zero-byte values by the maximum layout across all supported k instead.
+        let max_items = u64::from(num_levels) * 2 * u64::from(MAX_K) * u64::from(u8::MAX);
+        let mut compactors = Vec::with_capacity(usize::from(num_levels));
+        let mut retained_count = 0;
+        let mut nominal_capacity = 0;
+        let mut n = 0;
+        for level in 0..num_levels {
+            let compactor = if raw_items {
+                let items = cursor.read_values::<T>(usize::from(num_raw_items))?;
+                Compactor::raw_items_compactor(k, rank_accuracy, items, is_level_zero_sorted)
+            } else {
+                let remaining_weight = declared_weight.unwrap_or(u64::MAX) - n;
+                let limit = (max_items - retained_count as u64).min(remaining_weight >> level);
+                Compactor::deserialize(
+                    cursor,
+                    k,
+                    level,
+                    rank_accuracy,
+                    level > 0 || is_level_zero_sorted,
+                    limit,
+                )?
+            };
+            retained_count += compactor.num_items();
+            nominal_capacity += compactor.nominal_capacity();
+            n += (compactor.num_items() as u64) << level;
+            compactors.push(compactor);
+        }
+        if declared_weight.is_some_and(|weight| weight != n) {
+            return Err(Error::deserial(
+                "REQ retained weights disagree with stream weight",
+            ));
         }
 
         if num_levels == 1 {
-            // Recover n / min / max from level 0 (these aren't in the preamble for exact mode).
+            // Exact images do not store extrema.
             let level0 = &compactors[0];
-            n = u64::try_from(level0.num_items())
-                .map_err(|_| Error::deserial("REQ level 0 item count overflows u64"))?;
             let mut iter = level0.iter();
             if let Some(first) = iter.next() {
                 let mut mn = first.clone();
@@ -863,25 +871,6 @@ where
             ));
         }
 
-        let (retained_count, nominal_capacity, weighted_count) = compactors
-            .iter()
-            .try_fold(
-                (0usize, 0usize, 0u64),
-                |(retained, capacity, weighted), compactor| {
-                    let level_items = u64::try_from(compactor.num_items()).ok()?;
-                    Some((
-                        retained.checked_add(compactor.num_items())?,
-                        capacity.checked_add(compactor.nominal_capacity())?,
-                        weighted.checked_add(level_items.checked_mul(compactor.weight())?)?,
-                    ))
-                },
-            )
-            .ok_or_else(|| Error::deserial("REQ compactor totals overflow"))?;
-        if weighted_count != n {
-            return Err(Error::deserial(format!(
-                "REQ retained weighted count {weighted_count} does not match n {n}"
-            )));
-        }
         let mut sketch = Self::make(k, rank_accuracy);
         sketch.n = n;
         sketch.min_item = min_item;
@@ -949,13 +938,4 @@ where
     fn update_num_retained(&mut self) {
         self.num_retained = self.compactors.iter().map(|c| c.num_items()).sum();
     }
-}
-
-fn validate_rank(rank: f64) -> Result<(), Error> {
-    if !(0.0..=1.0).contains(&rank) {
-        return Err(Error::invalid_argument(format!(
-            "rank {rank} must be in [0, 1]"
-        )));
-    }
-    Ok(())
 }

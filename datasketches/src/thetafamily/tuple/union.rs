@@ -24,6 +24,7 @@
 
 use std::fmt;
 
+use crate::codec::Value;
 use crate::common::ResizeFactor;
 use crate::error::Error;
 use crate::hash::DEFAULT_UPDATE_SEED;
@@ -31,7 +32,6 @@ use crate::thetafamily::common::constants::DEFAULT_LG_K;
 use crate::thetafamily::entry::union::UnionState;
 use crate::tuple::hash_table::TupleEntry;
 use crate::tuple::policy::SummaryCombinePolicy;
-use crate::tuple::serialization::TupleSummaryValue;
 use crate::tuple::serialization::serialize_compact_uncompressed;
 use crate::tuple::sketch::CompactTupleSketch;
 use crate::tuple::sketch::TupleSketchView;
@@ -136,6 +136,14 @@ where
     /// place instead of being cloned into an intermediate sketch, so `P::Summary` does not need to
     /// implement [`Clone`].
     ///
+    /// The serialized data can be read by other DataSketches implementations when both sides
+    /// use the same [`Value`] summary encoding.
+    ///
+    /// # Panics
+    ///
+    /// Panics if encoding a summary exceeds a length limit of its [`Value`] implementation
+    /// (for example, a `String` longer than `u32::MAX` bytes).
+    ///
     /// # Examples
     ///
     /// ```
@@ -161,7 +169,7 @@ where
     /// ```
     pub fn serialize(&self, ordered: bool) -> Vec<u8>
     where
-        P::Summary: TupleSummaryValue,
+        P::Summary: Value,
     {
         serialize_compact_uncompressed(&self.state.to_borrowed_compact_sketch_state(ordered))
     }
@@ -251,7 +259,7 @@ where
     ///
     /// # Errors
     ///
-    /// Returns an error if `lg_k` is outside `[5, 26]`, `sampling_probability` is outside
+    /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside
     /// `(0.0, 1.0]`, or the computed seed hash is zero.
     pub fn build(self) -> Result<TupleUnion<P>, Error> {
         Ok(TupleUnion {

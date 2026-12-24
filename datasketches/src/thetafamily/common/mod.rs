@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Layout-agnostic primitives shared across Theta, Tuple, and ArrayOfDoubles sketches.
+//! Layout-agnostic primitives shared across Theta, Tuple, and ArrayOfNumbers sketches.
 
 #[allow(dead_code)] // proportion bounds are only used by Theta and Tuple Jaccard similarity
 pub mod binomial_bounds;

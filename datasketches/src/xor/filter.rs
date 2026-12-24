@@ -25,6 +25,7 @@ use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
+use crate::common::random::SplitMix64;
 use crate::error::Error;
 use crate::hash::XxHash64;
 
@@ -40,10 +41,6 @@ const MAX_CONSTRUCTION_ATTEMPTS: usize = 100;
 
 const MURMUR_C1: u64 = 0xff51_afd7_ed55_8ccd;
 const MURMUR_C2: u64 = 0xc4ce_b9fe_1a85_ec53;
-
-const SPLITMIX_GAMMA: u64 = 0x9e37_79b9_7f4a_7c15;
-const SPLITMIX_MUL1: u64 = 0xbf58_476d_1ce4_e5b9;
-const SPLITMIX_MUL2: u64 = 0x94d0_49bb_1331_11eb;
 
 /// Fingerprint representation used by an [`XorFilter`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -351,8 +348,8 @@ impl XorFilter {
         let mut stack_hash = vec![0_u64; num_items];
         let mut stack_index = vec![0_u32; num_items];
 
-        let mut rng_state = seed.wrapping_add(SPLITMIX_GAMMA);
-        let mut construction_seed = splitmix64(rng_state);
+        let mut rng = SplitMix64::from_seed(seed);
+        let mut construction_seed = rng.next_u64();
         let mut stack_size = map(
             hashes,
             construction_seed,
@@ -367,8 +364,7 @@ impl XorFilter {
             for _ in 1..MAX_CONSTRUCTION_ATTEMPTS {
                 xor_mask.fill(0);
                 count.fill(0);
-                rng_state = rng_state.wrapping_add(SPLITMIX_GAMMA);
-                construction_seed = splitmix64(rng_state);
+                construction_seed = rng.next_u64();
                 stack_size = map(
                     hashes,
                     construction_seed,
@@ -446,9 +442,9 @@ impl XorFilter {
         self.fingerprints.filter_type()
     }
 
-    /// Returns the estimated in-memory size of the filter in bytes.
+    /// Returns the number of heap bytes allocated for the filter's fingerprints.
     pub fn estimated_size(&self) -> usize {
-        size_of::<Self>() + self.fingerprints.byte_len()
+        self.fingerprints.byte_len()
     }
 
     /// Serializes this filter into bytes in the DataSketches binary format.
@@ -746,13 +742,6 @@ fn mix(key: u64, seed: u64) -> u64 {
     hash ^= hash >> 33;
     hash = hash.wrapping_mul(MURMUR_C2);
     hash ^ (hash >> 33)
-}
-
-fn splitmix64(state: u64) -> u64 {
-    let mut value = state;
-    value = (value ^ (value >> 30)).wrapping_mul(SPLITMIX_MUL1);
-    value = (value ^ (value >> 27)).wrapping_mul(SPLITMIX_MUL2);
-    value ^ (value >> 31)
 }
 
 #[cfg(test)]

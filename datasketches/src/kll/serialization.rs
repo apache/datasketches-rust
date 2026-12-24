@@ -39,12 +39,5 @@ pub const FLAG_LEVEL_ZERO_SORTED: u8 = 1 << 1;
 /// Flag indicating the sketch has a single item (KllPreambleUtil.SINGLE_ITEM_BIT_MASK).
 pub const FLAG_SINGLE_ITEM: u8 = 1 << 2;
 
-/// Serialized size for an empty sketch in bytes (KllPreambleUtil.DATA_START_ADR_SINGLE_ITEM).
-pub const EMPTY_SIZE_BYTES: usize = 8;
-/// Data offset for single-item sketches (KllPreambleUtil.DATA_START_ADR_SINGLE_ITEM).
-pub const DATA_START_SINGLE_ITEM: usize = 8;
-/// Data offset for sketches with more than one item (KllPreambleUtil.DATA_START_ADR).
-pub const DATA_START: usize = 20;
-
 /// Maximum level count supported by the KLL capacity calculation.
 pub const MAX_NUM_LEVELS: usize = 61;

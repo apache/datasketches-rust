@@ -18,10 +18,12 @@
 //! Data structures and functions that may be used across all the sketch families.
 
 mod jaccard_similarity;
+mod non_nan_float;
 mod num_std_dev;
 mod resize;
 mod search_criteria;
 pub use self::jaccard_similarity::JaccardSimilarity;
+pub use self::non_nan_float::NonNanFloat;
 pub use self::num_std_dev::NumStdDev;
 pub use self::resize::ResizeFactor;
 pub use self::search_criteria::SearchCriteria;
@@ -32,6 +34,7 @@ pub(crate) mod inv_pow2;
     feature = "density",
     feature = "kll",
     feature = "quantiles",
-    feature = "req"
+    feature = "req",
+    feature = "xor"
 ))]
 pub(crate) mod random;

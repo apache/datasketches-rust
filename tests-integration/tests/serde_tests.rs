@@ -15,10 +15,55 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use std::cmp::Ordering;
 use std::path::PathBuf;
 
+use datasketches::codec::BytesReader;
+use datasketches::codec::BytesWriter;
+use datasketches::codec::Value;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
+
+// Quantile fixtures order decimal strings numerically and may include leading spaces.
+// Keep the original bytes for byte-for-byte round trips.
+#[derive(Debug, Clone)]
+struct NumericString(String);
+
+impl NumericString {
+    fn number(&self) -> u64 {
+        self.0.trim_start().parse().unwrap()
+    }
+}
+
+impl Ord for NumericString {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.number().cmp(&other.number())
+    }
+}
+
+impl PartialEq for NumericString {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for NumericString {}
+
+impl PartialOrd for NumericString {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Value for NumericString {
+    fn encode(&self, writer: &mut BytesWriter) {
+        self.0.encode(writer);
+    }
+
+    fn decode(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        String::decode(reader).map(Self)
+    }
+}
 
 pub fn assert_deserialize_frames<T, U>(
     first: &[u8],
@@ -37,6 +82,18 @@ pub fn assert_deserialize_frames<T, U>(
         .expect("truncated frame decoded");
     assert_eq!(error.kind(), ErrorKind::InvalidData);
     (decoded_first, decoded_second)
+}
+
+pub fn decode_hex(input: &str) -> Vec<u8> {
+    assert_eq!(input.len() % 2, 0);
+    input
+        .as_bytes()
+        .chunks_exact(2)
+        .map(|digits| {
+            let digits = std::str::from_utf8(digits).unwrap();
+            u8::from_str_radix(digits, 16).unwrap()
+        })
+        .collect()
 }
 
 pub fn serialization_test_data(sub_dir: &str, name: &str) -> PathBuf {

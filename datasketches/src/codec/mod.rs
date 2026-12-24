@@ -25,6 +25,9 @@ pub use self::deserializer::SeededDeserializer;
 mod reader;
 pub use self::reader::BytesReader;
 
+mod value;
+pub use self::value::Value;
+
 mod writer;
 pub use self::writer::BytesWriter;
 
