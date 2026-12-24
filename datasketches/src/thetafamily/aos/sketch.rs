@@ -367,8 +367,16 @@ impl ArrayOfStringsSketch {
     }
 
     /// Returns an estimate of heap memory usage in bytes.
+    ///
+    /// Includes the tuple hash-table overhead, the inline size of every retained entry, and the
+    /// heap memory used by each retained summary's [`ArrayOfStringsSummary`] string storage.
     pub fn estimated_size(&self) -> usize {
         self.0.estimated_size()
+            + self
+                .0
+                .iter()
+                .map(|entry| entry.summary().heap_size())
+                .sum::<usize>()
     }
 
     /// Returns this sketch in compact, immutable form.
@@ -402,18 +410,6 @@ impl CompactArrayOfStringsSketch {
     /// Returns a read-only view accepted by ArrayOfStrings set operations.
     pub fn as_view(&self) -> ArrayOfStringsSketchView<'_> {
         self.into()
-    }
-
-    /// Returns the number of strings carried by each retained summary.
-    ///
-    /// Empty sketches report `0`. All retained summaries of a single sketch carry the same number
-    /// of strings.
-    #[inline]
-    pub fn num_values(&self) -> u8 {
-        self.0
-            .iter()
-            .next()
-            .map_or(0, |entry| u8::try_from(entry.summary().len()).unwrap_or(0))
     }
 
     /// Returns the cardinality estimate.
@@ -478,8 +474,16 @@ impl CompactArrayOfStringsSketch {
     }
 
     /// Returns an estimate of heap memory usage in bytes.
+    ///
+    /// Includes the compact entry-array overhead and the heap memory used by each retained
+    /// summary's [`ArrayOfStringsSummary`] string storage.
     pub fn estimated_size(&self) -> usize {
         self.0.estimated_size()
+            + self
+                .0
+                .iter()
+                .map(|entry| entry.summary().heap_size())
+                .sum::<usize>()
     }
 
     /// Serializes this sketch into bytes in the compact ArrayOfStrings binary format.
@@ -735,8 +739,16 @@ impl ArrayOfStringsUnion {
     }
 
     /// Returns an estimate of heap memory usage in bytes.
+    ///
+    /// Includes the union hash-table overhead and the heap memory used by each retained
+    /// summary's [`ArrayOfStringsSummary`] string storage.
     pub fn estimated_size(&self) -> usize {
         self.0.estimated_size()
+            + self
+                .0
+                .iter_entries()
+                .map(|entry| entry.summary().heap_size())
+                .sum::<usize>()
     }
 }
 
@@ -883,8 +895,16 @@ impl ArrayOfStringsIntersection {
     }
 
     /// Returns an estimate of heap memory usage in bytes.
+    ///
+    /// Includes the intersection hash-table overhead and the heap memory used by each retained
+    /// summary's [`ArrayOfStringsSummary`] string storage.
     pub fn estimated_size(&self) -> usize {
         self.0.estimated_size()
+            + self
+                .0
+                .iter_entries()
+                .map(|entry| entry.summary().heap_size())
+                .sum::<usize>()
     }
 
     /// Returns the current intersection as a compact sketch.

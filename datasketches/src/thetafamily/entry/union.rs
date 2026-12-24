@@ -205,6 +205,12 @@ where
         size_of::<P>() + self.table.estimated_size()
     }
 
+    /// Iterates over the retained entries by reference.
+    #[allow(dead_code)] // exercised by AOS `estimated_size`; available for other tuple sketches.
+    pub(crate) fn iter_entries(&self) -> impl Iterator<Item = &E> {
+        self.table.iter_entries()
+    }
+
     /// Formats a concise diagnostic summary for Theta-family union operators.
     pub fn fmt_debug(&self, f: &mut fmt::Formatter<'_>, name: &str) -> fmt::Result {
         let is_empty = self.result_theta.is_none();

@@ -59,10 +59,15 @@ impl fmt::Debug for ArrayOfStringsSummary {
 
 impl ArrayOfStringsSummary {
     /// Creates a summary from the given strings.
-    pub fn new(values: impl Into<Box<[String]>>) -> Self {
-        Self {
-            values: values.into(),
-        }
+    ///
+    /// # Errors
+    ///
+    /// Returns `InvalidArgument` without allocating a summary if `values.len()` exceeds
+    /// [`MAX_NUM_STRINGS`](crate::aos::MAX_NUM_STRINGS).
+    pub fn new(values: impl Into<Box<[String]>>) -> Result<Self, Error> {
+        let values = values.into();
+        check_num_strings(values.len())?;
+        Ok(Self { values })
     }
 
     /// Returns the retained strings.
@@ -79,10 +84,29 @@ impl ArrayOfStringsSummary {
     pub fn is_empty(&self) -> bool {
         self.values.is_empty()
     }
+
+    /// Returns an estimate of the heap memory used by this summary's string storage, in bytes.
+    ///
+    /// This counts the boxed slice backing array (`num_strings * size_of::<String>()`) plus the
+    /// byte capacity of each retained string. It excludes the fixed inline size of the
+    /// [`ArrayOfStringsSummary`] itself, which callers account for via the enclosing sketch's
+    /// per-entry overhead.
+    pub fn heap_size(&self) -> usize {
+        self.values.len() * std::mem::size_of::<String>()
+            + self.values.iter().map(|s| s.capacity()).sum::<usize>()
+    }
 }
 
 impl From<Vec<String>> for ArrayOfStringsSummary {
+    /// Creates a summary from `values`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `values.len()` exceeds
+    /// [`MAX_NUM_STRINGS`](crate::aos::MAX_NUM_STRINGS). Use [`ArrayOfStringsSummary::new`] for a
+    /// fallible constructor.
     fn from(values: Vec<String>) -> Self {
+        check_num_strings(values.len()).expect("summary length within MAX_NUM_STRINGS");
         Self {
             values: values.into_boxed_slice(),
         }
@@ -212,6 +236,15 @@ impl SummaryPolicy for ArrayOfStringsPolicy {
 }
 
 impl SummaryUpdatePolicy<Vec<String>> for ArrayOfStringsPolicy {
+    /// Replaces the retained summary with `value`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `value.len()` exceeds
+    /// [`MAX_NUM_STRINGS`](crate::aos::MAX_NUM_STRINGS). The check runs inside
+    /// [`ArrayOfStringsSummary::from`] before `summary` is modified, so an overflow leaves the
+    /// retained summary unchanged. The [`ArrayOfStringsSketch`](crate::aos::ArrayOfStringsSketch)
+    /// wrapper validates the length and returns `InvalidArgument` instead of reaching this path.
     fn update(&self, summary: &mut Self::Summary, value: Vec<String>) {
         *summary = ArrayOfStringsSummary::from(value);
     }

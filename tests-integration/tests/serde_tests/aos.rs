@@ -266,6 +266,71 @@ fn cross_language_summaries_match_by_hash() {
     assert_eq!(go, java);
 }
 
+/// Builds the 27 snapshot stems shared by the Rust, Java, and Go generators: eight stream sizes
+/// for each of the `aos_1`, `aos_3`, and `aos_multikey` families plus the three special cases.
+fn snapshot_stems() -> Vec<String> {
+    let mut stems = Vec::new();
+    for family in ["aos_1", "aos_3", "aos_multikey"] {
+        for n in N_STD {
+            stems.push(format!("{family}_n{n}"));
+        }
+    }
+    stems.extend([
+        "aos_1_non_empty_no_entries".to_string(),
+        "aos_unicode".to_string(),
+        "aos_empty_strings".to_string(),
+    ]);
+    assert_eq!(stems.len(), 27);
+    stems
+}
+
+fn decoded(path: &Path) -> CompactArrayOfStringsSketch {
+    let bytes = fs::read(path).unwrap();
+    CompactArrayOfStringsSketch::deserialize(&bytes)
+        .unwrap_or_else(|err| panic!("deserialization failed for {}: {err}", path.display()))
+}
+
+#[test]
+fn cross_language_rust_java_go_match_across_all_snapshots() {
+    for stem in snapshot_stems() {
+        let rust = decoded(&serialization_test_data(
+            "rust_generated_files",
+            &format!("{stem}_rust.sk"),
+        ));
+        let java = decoded(&serialization_test_data(
+            "java_generated_files",
+            &format!("{stem}_java.sk"),
+        ));
+        let go = decoded(&serialization_test_data(
+            "go_generated_files",
+            &format!("{stem}_go.sk"),
+        ));
+
+        let rust_entries: BTreeMap<u64, Vec<String>> = rust
+            .iter()
+            .map(|entry| (entry.hash(), entry.summary().values().to_vec()))
+            .collect();
+        let java_entries: BTreeMap<u64, Vec<String>> = java
+            .iter()
+            .map(|entry| (entry.hash(), entry.summary().values().to_vec()))
+            .collect();
+        let go_entries: BTreeMap<u64, Vec<String>> = go
+            .iter()
+            .map(|entry| (entry.hash(), entry.summary().values().to_vec()))
+            .collect();
+
+        assert_eq!(rust_entries, java_entries, "rust vs java: {stem}");
+        assert_eq!(rust_entries, go_entries, "rust vs go: {stem}");
+        assert_eq!(
+            java.is_empty(),
+            rust.is_empty(),
+            "is_empty mismatch: {stem}"
+        );
+        assert_eq!(java.theta64(), rust.theta64(), "theta mismatch: {stem}");
+        assert_eq!(go.theta64(), rust.theta64(), "theta mismatch (go): {stem}");
+    }
+}
+
 #[test]
 fn cpp_reference_fixtures_decode_and_match_java() {
     for name in [
@@ -281,6 +346,33 @@ fn cpp_reference_fixtures_decode_and_match_java() {
         let cpp = entries(&path);
         let java = entries(&serialization_test_data("java_generated_files", &java_name));
         assert_eq!(cpp, java, "{name}");
+    }
+}
+
+#[test]
+fn cpp_reference_fixtures_match_rust() {
+    for name in [
+        "aos_1_n0_cpp.sk",
+        "aos_1_n10_cpp.sk",
+        "aos_3_n10_cpp.sk",
+        "aos_multikey_n10_cpp.sk",
+        "aos_unicode_cpp.sk",
+        "aos_empty_strings_cpp.sk",
+    ] {
+        let cpp_path = serialization_test_data("reference_files", &format!("aos/{name}"));
+        let rust_name = name.replace("_cpp", "_rust");
+        let cpp = entries(&cpp_path);
+        let rust = entries(&serialization_test_data("rust_generated_files", &rust_name));
+        assert_eq!(cpp, rust, "{name}");
+
+        // The canonical empty image is byte-identical across C++ and Rust.
+        if name == "aos_1_n0_cpp.sk" {
+            assert_eq!(
+                fs::read(&cpp_path).unwrap(),
+                fs::read(serialization_test_data("rust_generated_files", &rust_name)).unwrap(),
+                "{name}"
+            );
+        }
     }
 }
 
@@ -370,6 +462,43 @@ fn empty_deserialization_uses_the_supplied_seed() {
     let error = CompactArrayOfStringsSketch::deserialize_with(
         &expected,
         SeededDeserializer::new(ZERO_HASH_SEED),
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
+}
+
+/// Non-canonical empty images that set IS_EMPTY with a multi-word preamble are rejected. The
+/// canonical empty compact Tuple image is the single-word preamble (`pre_longs = 1`).
+#[test]
+fn non_canonical_empty_images_are_rejected() {
+    // pre_longs = 2, ser_ver = 3, family = 9 (TUPLE), sketch_type = 1, unused = 0,
+    // flags = IS_EMPTY | COMPACT | READ_ONLY = 0x0e, seed_hash = 0, count = 0, unused = 0.
+    let pre_longs_2_empty: [u8; 16] = [2, 3, 9, 1, 0, 0x0e, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    assert_invalid_data(&pre_longs_2_empty);
+
+    // pre_longs = 3, IS_EMPTY, count = 0, theta = MAX_THETA is also non-canonical for Tuple empty.
+    let mut pre_longs_3_empty = vec![3, 3, 9, 1, 0, 0x0e, 0, 0];
+    pre_longs_3_empty.extend_from_slice(&0u32.to_le_bytes());
+    pre_longs_3_empty.extend_from_slice(&0u32.to_le_bytes());
+    pre_longs_3_empty.extend_from_slice(&MAX_THETA.to_le_bytes());
+    assert_invalid_data(&pre_longs_3_empty);
+
+    // The canonical empty (pre_longs = 1) still decodes.
+    let canonical: [u8; 8] = [1, 3, 9, 1, 0, 0x0e, 0, 0];
+    let restored = CompactArrayOfStringsSketch::deserialize(&canonical).unwrap();
+    assert!(restored.is_empty());
+}
+
+/// The frame deserializer rejects the same non-canonical empty image and never consumes it.
+#[test]
+fn non_canonical_empty_images_are_rejected_by_frame_decoder() {
+    let pre_longs_2_empty: [u8; 16] = [2, 3, 9, 1, 0, 0x0e, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let error = CompactArrayOfStringsSketch::deserialize_frame(&pre_longs_2_empty).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
+
+    let error = CompactArrayOfStringsSketch::deserialize_frame_with(
+        &pre_longs_2_empty,
+        SeededDeserializer::new(123),
     )
     .unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidData);

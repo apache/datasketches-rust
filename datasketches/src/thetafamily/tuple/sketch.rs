@@ -783,6 +783,16 @@ impl<S> CompactTupleSketch<S> {
         let empty = (flags & FLAGS_IS_EMPTY) != 0;
         let ordered = (flags & FLAGS_IS_ORDERED) != 0;
 
+        // The canonical empty compact Tuple image is the single-word preamble (pre_longs = 1).
+        // Images that set IS_EMPTY with a two- or three-word preamble (for example a 16-byte
+        // pre_longs = 2, count = 0 image) are non-canonical and rejected to match the canonical
+        // empty rule shared with DataSketches Java and C++.
+        if empty && pre_longs != 1 {
+            return Err(Error::deserial(format!(
+                "empty Tuple sketch must use the canonical single-word preamble (pre_longs = 1), got pre_longs = {pre_longs}"
+            )));
+        }
+
         if !empty {
             check_seed_hash(
                 expected_seed_hash,
