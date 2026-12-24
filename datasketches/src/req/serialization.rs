@@ -28,12 +28,6 @@ pub const SERIAL_VERSION: u8 = 1;
 pub const PREAMBLE_INTS_EXACT: u8 = 2;
 pub const PREAMBLE_INTS_ESTIMATION: u8 = 4;
 pub const RAW_ITEMS_THRESHOLD: u64 = 4;
-// Growing past 96 sections would require a state of at least 2^95.
-const MAX_SECTIONS_PER_COMPACTOR: u8 = 96;
-
-pub fn max_compactor_nominal_capacity(k: u16) -> usize {
-    2 * usize::from(k) * usize::from(MAX_SECTIONS_PER_COMPACTOR)
-}
 
 // Match the datasketches-cpp enum order: RESERVED1, RESERVED2, IS_EMPTY, IS_HIGH_RANK, RAW_ITEMS,
 // IS_LEVEL_ZERO_SORTED.

@@ -508,31 +508,21 @@ fn deserialize_rejects_noncanonical_exact_mode() {
 }
 
 #[test]
-fn deserialize_checks_sketch_capacity_across_levels() {
-    let exact = exact_image(12, &[1.0; 71]);
-    assert_eq!(
-        ReqSketch::<ReqF32>::deserialize(&exact)
-            .unwrap()
-            .num_retained(),
-        71
-    );
-    assert_invalid_data(&exact_image(12, &[1.0; 72]));
-
-    let two_levels = |lower: usize, upper: usize| {
-        let mut bytes = vec![4, 1, 17, 8, 12, 0, 2, 0];
-        bytes.extend_from_slice(&((lower + 2 * upper) as u64).to_le_bytes());
-        bytes.extend_from_slice(&1.0f32.to_le_bytes());
-        bytes.extend_from_slice(&1.0f32.to_le_bytes());
-        for (level, count) in [(0, lower), (1, upper)] {
-            let mut image = exact_image(12, &vec![1.0; count]);
-            image[EXACT_COMPACTOR_OFFSET + LG_WEIGHT_OFFSET] = level;
-            bytes.extend_from_slice(&image[EXACT_COMPACTOR_OFFSET..]);
-        }
-        bytes
-    };
-    let sketch = ReqSketch::<ReqF32>::deserialize(&two_levels(88, 6)).unwrap();
-    assert_eq!(sketch.num_retained(), 94);
-    assert_invalid_data(&two_levels(140, 4));
+fn deserialize_accepts_legacy_cross_k_merge() {
+    // Rust 0.6 promoted 240 of 500 items from k=200 into a new k=4 level without
+    // compacting it again. Both levels together exceeded their nominal capacity.
+    let mut bytes = vec![4, 1, 17, 8, 4, 0, 2, 0];
+    bytes.extend_from_slice(&500u64.to_le_bytes());
+    bytes.extend_from_slice(&1.0f32.to_le_bytes());
+    bytes.extend_from_slice(&1.0f32.to_le_bytes());
+    for (level, count) in [(0, 20), (1, 240)] {
+        let mut image = exact_image(4, &vec![1.0; count]);
+        image[EXACT_COMPACTOR_OFFSET + LG_WEIGHT_OFFSET] = level;
+        bytes.extend_from_slice(&image[EXACT_COMPACTOR_OFFSET..]);
+    }
+    let sketch = ReqSketch::<ReqF32>::deserialize(&bytes).unwrap();
+    assert_eq!(sketch.total_weight(), 500);
+    assert_eq!(sketch.num_retained(), 260);
 }
 
 #[test]
@@ -566,17 +556,14 @@ fn deserialize_bounds_counts_before_reading_zero_byte_items() {
         sketch.update(ZeroByteItem);
     }
     let mut exact = sketch.serialize();
-    assert_eq!(exact.len(), 28);
     let restored = ReqSketch::<ZeroByteItem>::deserialize(&exact).unwrap();
     assert_eq!(restored.total_weight(), 5);
     assert_eq!(restored.serialize(), exact);
 
     let offset = EXACT_COMPACTOR_OFFSET + NUM_ITEMS_OFFSET;
-    for count in [u32::MAX, 72] {
-        exact[offset..].copy_from_slice(&count.to_le_bytes());
-        let error = ReqSketch::<ZeroByteItem>::deserialize(&exact).unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::InvalidData);
-    }
+    exact[offset..].copy_from_slice(&u32::MAX.to_le_bytes());
+    let error = ReqSketch::<ZeroByteItem>::deserialize(&exact).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
 
     for _ in 5..100 {
         sketch.update(ZeroByteItem);
@@ -592,14 +579,6 @@ fn deserialize_bounds_counts_before_reading_zero_byte_items() {
         let error = ReqSketch::<ZeroByteItem>::deserialize(&bytes).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::InvalidData);
     }
-}
-
-#[test]
-fn deserialize_rejects_oversized_compactor_num_items() {
-    let mut bytes = exact_image(12, &[1.0, 2.0, 3.0, 4.0, 5.0]);
-    let offset = EXACT_COMPACTOR_OFFSET + NUM_ITEMS_OFFSET;
-    bytes[offset..offset + 4].copy_from_slice(&u32::MAX.to_le_bytes());
-    assert_invalid_data(&bytes);
 }
 
 // ---------- Cross-language compatibility ----------

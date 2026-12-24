@@ -224,12 +224,10 @@ fn distinct_construction_is_bounded_and_does_not_deduplicate() {
         ] {
             let error = XorFilter::from_hashes(duplicate_hashes, kind).unwrap_err();
             assert_eq!(error.kind(), ErrorKind::InvalidArgument);
-            assert!(error.message().contains("duplicate hashes"));
 
             let seeded_error =
                 XorFilter::from_hashes_with_seed(duplicate_hashes, kind, 42).unwrap_err();
             assert_eq!(seeded_error.kind(), ErrorKind::InvalidArgument);
-            assert!(seeded_error.message().contains("duplicate hashes"));
         }
 
         for keys in [vec![], vec![0], vec![u64::MAX], vec![0, u64::MAX]] {

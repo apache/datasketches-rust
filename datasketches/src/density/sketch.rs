@@ -678,9 +678,10 @@ mod tests {
             }];
             let mut sketch = DensitySketch::from_parts(4, 1, ZeroKernel, 4, 4, levels);
             sketch.compact();
-            let kept = sketch.levels[1].coords.len();
+            let kept = sketch.num_retained();
             assert!((1..=3).contains(&kept), "unexpected kept={kept}");
-            assert_eq!(sketch.num_retained(), kept);
+            assert_eq!(sketch.iter().count(), kept);
+            assert!(sketch.iter().all(|(_, weight)| weight == 2));
             total_kept += kept;
         }
         let mean_kept = total_kept as f64 / TRIALS as f64;

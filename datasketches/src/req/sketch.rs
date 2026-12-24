@@ -19,6 +19,9 @@
 
 use std::fmt;
 
+use super::sorted_view::pmf_from_cdf;
+use super::sorted_view::validate_rank;
+use super::sorted_view::validate_split_points;
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
 use crate::codec::Value;
@@ -283,7 +286,7 @@ where
         if rank == 1.0 {
             return Ok(Some(self.max_item.as_ref().unwrap().clone()));
         }
-        self.sorted_view().quantile(rank, criteria)
+        Ok(self.sorted_view().quantile_at_valid_rank(rank, criteria))
     }
 
     /// Returns approximate quantiles for the given normalized ranks.
@@ -303,22 +306,16 @@ where
         ranks: &[f64],
         criteria: SearchCriteria,
     ) -> Result<Option<Vec<T>>, Error> {
-        // Reject invalid ranks before paying for the view build.
-        for &r in ranks {
-            validate_rank(r)?;
-        }
+        ranks.iter().copied().try_for_each(validate_rank)?;
         if self.is_empty() {
             return Ok(None);
         }
-        let view = self.sorted_view();
-        let quantiles = ranks
-            .iter()
-            .map(|&r| {
-                view.quantile(r, criteria)
-                    .map(|quantile| quantile.expect("checked non-empty view"))
-            })
-            .collect::<Result<_, _>>()?;
-        Ok(Some(quantiles))
+        if ranks.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        Ok(Some(
+            self.sorted_view().quantiles_at_valid_ranks(ranks, criteria),
+        ))
     }
 
     /// Returns the Probability Mass Function over the given split points.
@@ -335,7 +332,7 @@ where
         split_points: &[T],
         criteria: SearchCriteria,
     ) -> Result<Option<Vec<f64>>, Error> {
-        self.sorted_view().pmf(split_points, criteria)
+        Ok(self.cdf(split_points, criteria)?.map(pmf_from_cdf))
     }
 
     /// Returns the Cumulative Distribution Function over the given split points.
@@ -352,7 +349,17 @@ where
         split_points: &[T],
         criteria: SearchCriteria,
     ) -> Result<Option<Vec<f64>>, Error> {
-        self.sorted_view().cdf(split_points, criteria)
+        validate_split_points(split_points)?;
+        if self.is_empty() {
+            return Ok(None);
+        }
+        if split_points.is_empty() {
+            return Ok(Some(vec![1.0]));
+        }
+        Ok(Some(
+            self.sorted_view()
+                .cdf_at_valid_split_points(split_points, criteria),
+        ))
     }
 
     /// Returns an owned, sorted snapshot of the sketch's current state.
@@ -771,10 +778,8 @@ where
 
         let mut min_item: Option<T> = None;
         let mut max_item: Option<T> = None;
-        let mut n: u64 = 1;
-
-        if num_levels > 1 {
-            n = cursor.read_u64_le().map_err(insufficient_data("n"))?;
+        let declared_weight = if num_levels > 1 {
+            let n = cursor.read_u64_le().map_err(insufficient_data("n"))?;
             min_item = Some(T::decode(cursor)?);
             max_item = Some(T::decode(cursor)?);
             let min = min_item.as_ref().unwrap();
@@ -784,55 +789,48 @@ where
                     "REQ sketch min item is greater than max item",
                 ));
             }
-        }
-
-        let mut compactors: Vec<Compactor<T>> = Vec::with_capacity(num_levels as usize);
-
-        if raw_items {
-            // Single compactor at level 0; items follow directly.
-            let items = cursor.read_values::<T>(num_raw_items as usize)?;
-            let c =
-                Compactor::<T>::raw_items_compactor(k, rank_accuracy, items, is_level_zero_sorted);
-            compactors.push(c);
+            Some(n)
         } else {
-            let mut retained_so_far = 0usize;
-            let mut nom_cap_so_far = 0usize;
-            let mut remaining_n = (num_levels > 1).then_some(n);
-            let overflow = || Error::deserial("REQ compactor totals overflow");
-            for i in 0..num_levels {
-                let level_sorted = i > 0 || is_level_zero_sorted;
-                let c = Compactor::<T>::deserialize(
+            None
+        };
+
+        // Before 0.7, merging a larger k could leave new levels above nominal capacity.
+        // Bound even zero-byte values by the maximum layout across all supported k instead.
+        let max_items = u64::from(num_levels) * 2 * u64::from(MAX_K) * u64::from(u8::MAX);
+        let mut compactors = Vec::with_capacity(usize::from(num_levels));
+        let mut retained_count = 0;
+        let mut nominal_capacity = 0;
+        let mut n = 0;
+        for level in 0..num_levels {
+            let compactor = if raw_items {
+                let items = cursor.read_values::<T>(usize::from(num_raw_items))?;
+                Compactor::raw_items_compactor(k, rank_accuracy, items, is_level_zero_sorted)
+            } else {
+                let remaining_weight = declared_weight.unwrap_or(u64::MAX) - n;
+                let limit = (max_items - retained_count as u64).min(remaining_weight >> level);
+                Compactor::deserialize(
                     cursor,
                     k,
-                    i,
+                    level,
                     rank_accuracy,
-                    level_sorted,
-                    num_levels - 1 - i,
-                    nom_cap_so_far,
-                    retained_so_far,
-                    remaining_n,
-                )?;
-                retained_so_far = retained_so_far
-                    .checked_add(c.num_items())
-                    .ok_or_else(overflow)?;
-                nom_cap_so_far = nom_cap_so_far
-                    .checked_add(c.nominal_capacity())
-                    .ok_or_else(overflow)?;
-                if let Some(rem) = &mut remaining_n {
-                    let weight = (c.num_items() as u64)
-                        .checked_mul(c.weight())
-                        .ok_or_else(overflow)?;
-                    *rem = rem.checked_sub(weight).ok_or_else(overflow)?;
-                }
-                compactors.push(c);
-            }
+                    level > 0 || is_level_zero_sorted,
+                    limit,
+                )?
+            };
+            retained_count += compactor.num_items();
+            nominal_capacity += compactor.nominal_capacity();
+            n += (compactor.num_items() as u64) << level;
+            compactors.push(compactor);
+        }
+        if declared_weight.is_some_and(|weight| weight != n) {
+            return Err(Error::deserial(
+                "REQ retained weights disagree with stream weight",
+            ));
         }
 
         if num_levels == 1 {
-            // Recover n / min / max from level 0 (these aren't in the preamble for exact mode).
+            // Exact images do not store extrema.
             let level0 = &compactors[0];
-            n = u64::try_from(level0.num_items())
-                .map_err(|_| Error::deserial("REQ level 0 item count overflows u64"))?;
             let mut iter = level0.iter();
             if let Some(first) = iter.next() {
                 let mut mn = first.clone();
@@ -873,30 +871,6 @@ where
             ));
         }
 
-        let (retained_count, nominal_capacity, weighted_count) = compactors
-            .iter()
-            .try_fold(
-                (0usize, 0usize, 0u64),
-                |(retained, capacity, weighted), compactor| {
-                    let level_items = u64::try_from(compactor.num_items()).ok()?;
-                    Some((
-                        retained.checked_add(compactor.num_items())?,
-                        capacity.checked_add(compactor.nominal_capacity())?,
-                        weighted.checked_add(level_items.checked_mul(compactor.weight())?)?,
-                    ))
-                },
-            )
-            .ok_or_else(|| Error::deserial("REQ compactor totals overflow"))?;
-        if weighted_count != n {
-            return Err(Error::deserial(format!(
-                "REQ retained weighted count {weighted_count} does not match n {n}"
-            )));
-        }
-        if retained_count >= nominal_capacity {
-            return Err(Error::deserial(
-                "REQ retained count reaches or exceeds sketch capacity",
-            ));
-        }
         let mut sketch = Self::make(k, rank_accuracy);
         sketch.n = n;
         sketch.min_item = min_item;
@@ -964,13 +938,4 @@ where
     fn update_num_retained(&mut self) {
         self.num_retained = self.compactors.iter().map(|c| c.num_items()).sum();
     }
-}
-
-fn validate_rank(rank: f64) -> Result<(), Error> {
-    if !(0.0..=1.0).contains(&rank) {
-        return Err(Error::invalid_argument(format!(
-            "rank {rank} must be in [0, 1]"
-        )));
-    }
-    Ok(())
 }

@@ -254,6 +254,25 @@ fn malformed_input_is_rejected() {
 }
 
 #[test]
+fn ordered_hashes_must_be_strictly_increasing() {
+    let mut sketch = TupleSketchBuilder::new(DefaultUpdatePolicy::<u64>::default())
+        .build()
+        .unwrap();
+    sketch.update(1, 10);
+    sketch.update(2, 20);
+
+    let mut bytes = sketch.compact(true).serialize();
+    // Each entry after the two-word preamble contains a hash and a u64 summary.
+    bytes[16..].rotate_left(16);
+    let err = CompactTupleSketch::<u64>::deserialize(&bytes).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
+
+    bytes.copy_within(16..24, 32);
+    let err = CompactTupleSketch::<u64>::deserialize(&bytes).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
+}
+
+#[test]
 fn declared_entry_payload_is_checked_before_allocating() {
     let mut sketch = TupleSketchBuilder::new(DefaultUpdatePolicy::<u64>::default())
         .build()

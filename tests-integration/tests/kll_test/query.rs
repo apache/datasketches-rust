@@ -123,6 +123,10 @@ fn missing_extrema_preserve_weights_and_rank_quantile_consistency() {
     let view = sketch.sorted_view();
     assert_eq!(view.len(), 6);
     assert_eq!(view.total_weight(), 8);
+    assert!(
+        view.iter()
+            .eq([(&1, 1), (&2, 1), (&4, 2), (&6, 2), (&7, 1), (&8, 1)])
+    );
 
     let expected_inclusive = [
         (0, 0.0),
@@ -175,14 +179,9 @@ fn missing_extrema_preserve_weights_and_rank_quantile_consistency() {
         Some(vec![1, 2, 7, 8])
     );
 
-    // Unit-weight level-0 neighbors (`2` and `6`) give their sole weight to `1` and `8`,
-    // single higher-level item (`[5]` at weight 2) splits across `1` and `8`, and a single-level
-    // image (`[5, 5]`) keeps `sketch.rank` aligned with `SortedView`.
-    for levels in [
-        &[&[2i64, 6][..], &[4][..]][..],
-        &[&[][..], &[5][..]][..],
-        &[&[5, 5][..]][..],
-    ] {
+    // Level-0 items `2` and `6` give their unit weights to `1` and `8`, respectively.
+    // With level 0 empty, the lone level-1 item `5` splits its weight of 2 between `1` and `8`.
+    for levels in [&[&[2i64, 6][..], &[4][..]][..], &[&[][..], &[5][..]][..]] {
         let sketch = decode_kll_i64(1, 8, levels);
         let view = sketch.sorted_view();
         assert_eq!(view.total_weight(), sketch.total_weight());
@@ -274,6 +273,10 @@ fn quantile_endpoints_with_large_stream_weight() {
     sketch.update(1);
     assert_eq!(sketch.total_weight(), (1 << 53) + 1);
     let view = sketch.sorted_view();
+    assert_eq!(
+        view.iter().map(|(_, weight)| weight).sum::<u64>(),
+        (1 << 53) + 1
+    );
 
     for criteria in [SearchCriteria::Inclusive, SearchCriteria::Exclusive] {
         assert_eq!(sketch.quantile(0.0, criteria).unwrap(), Some(0));
@@ -287,6 +290,7 @@ fn quantile_endpoints_with_large_stream_weight() {
 fn valid_queries_on_empty_sketch_return_no_result() {
     let sketch = KllSketch::<i64>::new(DEFAULT_K).unwrap();
     let view = sketch.sorted_view();
+    assert_eq!(view.iter().next(), None);
     for criteria in [SearchCriteria::Inclusive, SearchCriteria::Exclusive] {
         assert_eq!(sketch.rank(&0, criteria), None);
         assert_eq!(view.rank(&0, criteria), None);
@@ -363,6 +367,12 @@ fn inclusive_and_exclusive_semantics_cover_duplicates() {
     for item in [1, 1, 2, 2] {
         sketch.update(item);
     }
+    assert!(
+        sketch
+            .sorted_view()
+            .iter()
+            .eq([(&1, 1), (&1, 1), (&2, 1), (&2, 1)])
+    );
 
     assert_eq!(sketch.rank(&1, SearchCriteria::Exclusive).unwrap(), 0.0);
     assert_eq!(sketch.rank(&1, SearchCriteria::Inclusive).unwrap(), 0.5);

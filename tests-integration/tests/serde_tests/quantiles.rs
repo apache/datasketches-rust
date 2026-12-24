@@ -22,7 +22,7 @@ use datasketches::codec::Value;
 use datasketches::common::NonNanFloat;
 use datasketches::common::SearchCriteria;
 use datasketches::error::ErrorKind;
-use datasketches::quantiles::DoublesDeserializer;
+use datasketches::quantiles::QuantilesDeserializer;
 use datasketches::quantiles::QuantilesSketch;
 
 use crate::NumericString;
@@ -209,9 +209,11 @@ fn default_deserialize_rejects_noncompact_images() {
     // The same eight bytes encode the length-prefixed string "ABCD".
     let value = f64::from_le_bytes([4, 0, 0, 0, b'A', b'B', b'C', b'D']);
     let nonempty = java_doubles_image(0, 2, 1, &[value, value, value, 0.0, 0.0, 0.0]);
-    let sketch = QuantilesSketch::deserialize_with(&empty, DoublesDeserializer::new()).unwrap();
+    let sketch =
+        QuantilesSketch::deserialize_with(&empty, QuantilesDeserializer::doubles()).unwrap();
     assert!(sketch.is_empty());
-    let sketch = QuantilesSketch::deserialize_with(&nonempty, DoublesDeserializer::new()).unwrap();
+    let sketch =
+        QuantilesSketch::deserialize_with(&nonempty, QuantilesDeserializer::doubles()).unwrap();
     assert_eq!(retained_doubles(&sketch), [(value, 1)]);
 
     let images = [&empty[..], &nonempty[..]];
@@ -239,7 +241,8 @@ fn reads_java_doubles_across_an_empty_level() {
     let sketch = QuantilesSketch::<NonNanFloat<f64>>::deserialize(&compact).unwrap();
     assert_eq!(retained_doubles(&sketch), [(1.0, 4), (3.0, 4)]);
     for bytes in [&compact, &noncompact] {
-        let sketch = QuantilesSketch::deserialize_with(bytes, DoublesDeserializer::new()).unwrap();
+        let sketch =
+            QuantilesSketch::deserialize_with(bytes, QuantilesDeserializer::doubles()).unwrap();
         assert_eq!(sketch.total_weight(), 8);
         assert_eq!(retained_doubles(&sketch), [(1.0, 4), (3.0, 4)]);
     }
@@ -247,8 +250,8 @@ fn reads_java_doubles_across_an_empty_level() {
     // The unused level starts at byte 64 and occupies two double slots.
     let mut missing_level = noncompact;
     missing_level.drain(64..80);
-    let error =
-        QuantilesSketch::deserialize_with(&missing_level, DoublesDeserializer::new()).unwrap_err();
+    let error = QuantilesSketch::deserialize_with(&missing_level, QuantilesDeserializer::doubles())
+        .unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidData);
 }
 
@@ -266,7 +269,8 @@ fn reads_java_doubles_with_a_partially_filled_base_after_compaction() {
             1.0, 1.0, 3.0, 3.0, // weight 4
         ],
     );
-    let sketch = QuantilesSketch::deserialize_with(&bytes, DoublesDeserializer::new()).unwrap();
+    let sketch =
+        QuantilesSketch::deserialize_with(&bytes, QuantilesDeserializer::doubles()).unwrap();
     assert_eq!(sketch.total_weight(), 17);
     assert_eq!(
         retained_doubles(&sketch),
@@ -291,14 +295,16 @@ fn reads_java_doubles_with_a_padded_exact_base() {
         f64::NAN, // unused slots
     ];
     let bytes = java_doubles_image(0, 8, 5, &payload);
-    let sketch = QuantilesSketch::deserialize_with(&bytes, DoublesDeserializer::new()).unwrap();
+    let sketch =
+        QuantilesSketch::deserialize_with(&bytes, QuantilesDeserializer::doubles()).unwrap();
     let mut items: Vec<_> = sketch.iter().map(|(item, _)| item.into_inner()).collect();
     items.sort_unstable_by(f64::total_cmp);
     assert_eq!(items, [-7.0, 2.0, 4.0, 9.0, 13.0]);
 
     payload[6] = f64::NAN; // Last retained item, before the three unused slots.
     let bytes = java_doubles_image(0, 8, 5, &payload);
-    let error = QuantilesSketch::deserialize_with(&bytes, DoublesDeserializer::new()).unwrap_err();
+    let error =
+        QuantilesSketch::deserialize_with(&bytes, QuantilesDeserializer::doubles()).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidData);
 }
 
@@ -307,7 +313,8 @@ fn rejects_noncompact_doubles_with_weight_above_i64_max() {
     let total_weight = i64::MAX as u64 + 1;
     // At k = 2, this weight needs two extrema, four base slots, and 62 levels of two slots.
     let bytes = java_doubles_image(0, 2, total_weight, &[0.0; 130]);
-    let error = QuantilesSketch::deserialize_with(&bytes, DoublesDeserializer::new()).unwrap_err();
+    let error =
+        QuantilesSketch::deserialize_with(&bytes, QuantilesDeserializer::doubles()).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidData);
 }
 
@@ -319,13 +326,13 @@ fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
         &empty,
         &populated,
         QuantilesSketch::<NonNanFloat<f64>>::deserialize_frame,
-        |bytes| QuantilesSketch::deserialize_frame_with(bytes, DoublesDeserializer::new()),
+        |bytes| QuantilesSketch::deserialize_frame_with(bytes, QuantilesDeserializer::doubles()),
     );
     assert!(decoded_first.is_empty());
     assert_eq!(decoded_second.total_weight(), 1);
 
     let frames = [populated.as_slice(), &empty].concat();
-    let doubles = DoublesDeserializer::new();
+    let doubles = QuantilesDeserializer::doubles();
     let error = QuantilesSketch::deserialize_with(&frames, doubles.clone()).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidData);
     let (first, rest) = QuantilesSketch::deserialize_frame_with(&frames, doubles).unwrap();
