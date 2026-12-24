@@ -21,11 +21,13 @@ use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
 use crate::codec::assert::insufficient_data;
 use crate::common::NumStdDev;
+use crate::common::inv_pow2::inv_pow2;
 use crate::error::Error;
 use crate::hll::Coupon;
 use crate::hll::HllType;
 use crate::hll::array4::AUX_TOKEN;
 use crate::hll::array6::num_bytes_for_k;
+use crate::hll::array6::pack_registers;
 use crate::hll::estimator::EstimateState;
 use crate::hll::estimator::Estimator;
 use crate::hll::serialization::COUPON_SIZE_BYTES;
@@ -243,20 +245,33 @@ impl Array8 {
     }
 
     fn rebuild_estimation(&self) -> Estimation {
-        let num_zeros = self.bytes.iter().filter(|&&v| v == 0).count() as u32;
+        const LANES: usize = 8;
 
+        // Every term is a power of two and `k <= 2^21`, so both sums are exact in `f64` and do not
+        // depend on the order of addition.
+        let mut num_zeros = 0u32;
+        let mut lanes = [0.0f64; LANES];
         let mut kxq0_sum = 0.0;
         let mut kxq1_sum = 0.0;
-
-        for &val in self.bytes.iter() {
-            if val == 0 {
-                kxq0_sum += 1.0;
-            } else if val < 32 {
-                kxq0_sum += 1.0 / (1u64 << val) as f64;
+        for block in self.bytes.chunks(128) {
+            num_zeros += u32::from(block.iter().map(|&value| u8::from(value == 0)).sum::<u8>());
+            if block.iter().fold(0, |acc, &value| acc | value) < 32 {
+                for values in block.chunks_exact(LANES) {
+                    for (lane, &value) in lanes.iter_mut().zip(values) {
+                        *lane += inv_pow2(value);
+                    }
+                }
             } else {
-                kxq1_sum += 1.0 / (1u64 << val) as f64;
+                for &value in block {
+                    if value < 32 {
+                        kxq0_sum += inv_pow2(value);
+                    } else {
+                        kxq1_sum += inv_pow2(value);
+                    }
+                }
             }
         }
+        kxq0_sum += lanes.iter().sum::<f64>();
 
         let mut estimator = Estimator::new(self.lg_config_k);
         estimator.restore_kxq(kxq0_sum, kxq1_sum);
@@ -269,6 +284,7 @@ impl Array8 {
 
     pub fn deserialize_registers(
         cursor: &mut BytesReader<'_>,
+        cur_min: u8,
         lg_config_k: u8,
         ooo: bool,
     ) -> Result<Self, Error> {
@@ -280,17 +296,14 @@ impl Array8 {
         let kxq0 = cursor.read_f64_le().map_err(insufficient_data("kxq0"))?;
         let kxq1 = cursor.read_f64_le().map_err(insufficient_data("kxq1"))?;
 
-        // Read num_at_cur_min (for Array8, this is num_zeros since cur_min=0)
-        let num_zeros = cursor
+        let num_at_cur_min = cursor
             .read_u32_le()
-            .map_err(insufficient_data("num_zeros"))?;
+            .map_err(insufficient_data("num_at_cur_min"))?;
         let aux_count = cursor
             .read_u32_le()
             .map_err(insufficient_data("aux_count"))?;
-        if num_zeros as usize > k || aux_count != 0 {
-            return Err(Error::deserial(
-                "HLL8 zero count must not exceed k and auxiliary count must be zero",
-            ));
+        if cur_min > 63 || num_at_cur_min as usize > k || aux_count != 0 {
+            return Err(Error::deserial("invalid HLL8 minimum or register counts"));
         }
         let registers = cursor
             .read_slice(k)
@@ -302,17 +315,16 @@ impl Array8 {
             return Err(Error::deserial("HLL8 register value exceeds 63"));
         }
 
-        let bytes = registers.into();
+        // Older Java and C++ unions stored the actual minimum. Registers only increase,
+        // so a positive minimum rules out zeros even if its count is stale.
+        let num_zeros = if cur_min == 0 { num_at_cur_min } else { 0 };
         let estimator = Estimator::from_serialized(hip_accum, kxq0, kxq1, ooo);
-
-        Ok(Self {
+        Ok(Self::from_parts(
             lg_config_k,
-            bytes,
-            estimation: OnceLock::from(Estimation {
-                num_zeros,
-                estimator,
-            }),
-        })
+            registers.into(),
+            num_zeros,
+            estimator,
+        ))
     }
 
     pub fn serialize(&self, lg_config_k: u8) -> Vec<u8> {
@@ -361,17 +373,11 @@ impl Array8 {
             &estimation.estimator,
         );
 
-        for chunk in self.bytes.chunks_exact(4) {
-            let v0 = chunk[0].min(63);
-            let v1 = chunk[1].min(63);
-            let v2 = chunk[2].min(63);
-            let v3 = chunk[3].min(63);
-            bytes.write_slice(&[v0 | (v1 << 6), (v1 >> 2) | (v2 << 4), (v2 >> 4) | (v3 << 2)]);
-        }
-        // Array6 reads and writes 16-bit windows and expects one trailing padding byte.
-        bytes.write_u8(0);
+        let mut bytes = bytes.into_bytes();
+        bytes.resize(total_size, 0);
+        pack_registers(&self.bytes, &mut bytes[HLL_PREAMBLE_SIZE..]);
 
-        bytes.into_bytes()
+        bytes
     }
 
     fn serialize_as_hll4(&self, lg_config_k: u8) -> Vec<u8> {
@@ -400,21 +406,27 @@ impl Array8 {
             &estimation.estimator,
         );
 
-        for pair in self.bytes.chunks_exact(2) {
+        let mut bytes = bytes.into_bytes();
+        bytes.resize(HLL_PREAMBLE_SIZE + num_bytes, 0);
+        for (pair, out) in self
+            .bytes
+            .chunks_exact(2)
+            .zip(&mut bytes[HLL_PREAMBLE_SIZE..])
+        {
             let lo = (pair[0] - cur_min).min(AUX_TOKEN);
             let hi = (pair[1] - cur_min).min(AUX_TOKEN);
-            bytes.write_u8(lo | (hi << 4));
+            *out = lo | (hi << 4);
         }
 
         if aux_count > 0 {
             for (slot, &val) in self.bytes.iter().enumerate() {
                 if val - cur_min >= AUX_TOKEN {
-                    bytes.write_u32_le(Coupon::pack(slot as u32, val).raw());
+                    bytes.extend_from_slice(&Coupon::pack(slot as u32, val).raw().to_le_bytes());
                 }
             }
         }
 
-        bytes.into_bytes()
+        bytes
     }
 
     /// Returns an estimate of memory usage in bytes.

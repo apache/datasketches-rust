@@ -317,6 +317,7 @@ where
         expected_lg_weight: u8,
         rank_accuracy: RankAccuracy,
         sorted: bool,
+        max_items: u64,
     ) -> Result<Self, Error>
     where
         T: Value,
@@ -352,6 +353,11 @@ where
             num_sections,
         )?;
 
+        if num_items as u64 > max_items {
+            return Err(Error::deserial(
+                "REQ compactor exceeds the remaining item limit",
+            ));
+        }
         let items = cursor.read_values::<T>(num_items)?;
         let sorted = sorted && items.is_sorted();
 

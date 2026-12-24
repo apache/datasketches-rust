@@ -27,6 +27,7 @@ use crate::cpc::MIN_LG_K;
 use crate::cpc::compression::encode_window;
 use crate::cpc::compression::estimated_encoded_pair_bytes;
 use crate::cpc::compression::estimated_encoded_window_bytes;
+use crate::cpc::determine_correct_offset;
 use crate::cpc::determine_flavor;
 use crate::error::Error;
 
@@ -61,6 +62,7 @@ pub struct CompressedPreamble {
     /// determines the merge flag.
     pub has_hip: bool,
     pub flavor: Flavor,
+    pub window_offset: u8,
     pub num_coupons: u32,
     pub table_num_entries: u32,
     pub table_data_words: usize,
@@ -118,6 +120,13 @@ impl CompressedPreamble {
             )));
         }
 
+        let window_offset = determine_correct_offset(lg_k, num_coupons);
+        if window_offset > 56 {
+            return Err(Error::deserial(format!(
+                "CPC sliding window offset is invalid: {window_offset}"
+            )));
+        }
+
         // A valid sketch stores a sliding window exactly for the pinned and sliding flavors, and
         // stores its coupons in the surprising-value table for the sparse and hybrid flavors. The
         // flavor is fully determined by `lg_k` and `num_coupons`, so the flags must agree with it.
@@ -158,6 +167,17 @@ impl CompressedPreamble {
                 }
                 (true, true) => {
                     let entries = read_u32(cursor, "table_num_entries")?;
+                    // Sliding tables also record missing coupons before the eight-column window.
+                    let max_entries = if flavor == Flavor::Sliding {
+                        56u32 << lg_k
+                    } else {
+                        num_coupons
+                    };
+                    if entries > max_entries {
+                        return Err(Error::deserial(format!(
+                            "table_num_entries ({entries}) exceeds the maximum ({max_entries})"
+                        )));
+                    }
                     let hip = read_hip(cursor, has_hip)?;
                     let table_words = read_u32(cursor, "table_data_words")?;
                     let window_words = read_u32(cursor, "window_data_words")?;
@@ -170,6 +190,7 @@ impl CompressedPreamble {
             seed_hash,
             has_hip,
             flavor,
+            window_offset,
             num_coupons,
             table_num_entries,
             table_data_words: table_data_words as usize,

@@ -16,7 +16,8 @@ All significant changes to this project will be documented in this file.
 ### New features
 
 * Add `ks_delta`, `ks_threshold`, and `ks_test` to KLL and Classic Quantiles for comparing sketched distributions.
-
+* Add `kll::SortedView::iter` to read items in sorted order with their individual integer weights.
+* Add `UddSketch::serialize_compressed` to reduce the size of sketches with many nearby weighted buckets. Upgrade readers to support version 2 before enabling compression. `UddSketch::serialize` continues to write version 1.
 * Add `UddSketch::merge_all` to combine an iterator of owned partial sketches.
 * Add Classic Quantiles (`QuantilesSketch`, `quantiles` feature) for ordered items, with exact extrema, merging across precisions, compact interchange with DataSketches Java and C++, and `QuantilesDeserializer::doubles()` for reading both compact and noncompact `f64` images.
 * Add `with_random_seed` on `KllSketch`, `ReqSketch`, `QuantilesSketch`, and `DensitySketch` to configure each sketch's internal compaction RNG seed for reproducible builds and merges.
@@ -35,15 +36,21 @@ All significant changes to this project will be documented in this file.
 * Speed up native `DdSketch::<u64>::deserialize` on populated sketches.
 * Speed up large weighted updates to populated KLL sketches and reduce temporary allocations.
 * Speed up `HllUnion::to_sketch` when converting dense unions to `HllType::Hll4` or `HllType::Hll6`.
+* Speed up the first `HllUnion` query after merging dense sketches, and `HllUnion::serialize` for dense unions with `HllType::Hll4` or `HllType::Hll6`.
+* Speed up `CountMinSketch::update` and `CountMinSketch::estimate` for integer items.
 
 ### Bug fixes
 
+* `HllSketch` now reads HLL8 union results from older Java and C++ versions without mistaking nonempty sketches for empty ones or skipping them during merges.
 * `KllSketch::deserialize` and `KllSketch::deserialize_frame` now return `InvalidData` when a single-level exact-mode image omits its serialized `min_item` or `max_item` from the retained items.
 * `CpcWrapper::new` now validates CPC compressed preamble coupon counts and flavor flags consistently with `CpcSketch::deserialize`, rejecting corrupt images with contradictory empty/table/window flags or out-of-range coupon counts.
+* `CpcSketch` now supports dense sets of surprising values at small `lg_k` during updates and deserialization. `CpcSketch` and `CpcWrapper` reject sliding windows that extend past the last column.
 * `CompactThetaSketch` and `CompactTupleSketch` now reject ordered images with duplicate or descending hashes. Compressed Theta images are always decoded as ordered, even when the ordered flag is clear.
 * Theta and Tuple intersections and set differences now reject non-empty inputs with a mismatched seed hash even when the result is already known to be empty. Failed intersection updates preserve the previous result.
+* `FrequentItemsSketch` now allocates storage based on the number of retained items when deserializing, while preserving the reported map size. It rejects duplicate keys and inconsistent weights for sketches with zero error.
 * `TDigest` and `TDigestMut` deserializers now validate payload length before allocating centroid storage for reference compatibility images.
 * `KllSketch` and `FrequentItemsSketch` now panic if a `String` exceeds `u32::MAX` bytes, preventing a truncated length prefix.
+* `ReqSketch::deserialize` and `ReqSketch::deserialize_frame` now limit the number of items decoded from compactor counts, including for custom values encoded with zero bytes.
 * `KllSketch::merge` now traverses unsorted level 0 in reverse insertion order to match serialization and peer implementations.
 * `CpcSketch::deserialize` now initializes `kxp` to `2^lg_k` when HIP fields are absent, fixing `+inf` cardinality estimates after updating a deserialized empty sketch.
 * `ThetaSketchBuilder`, `ThetaUnionBuilder`, `TupleSketchBuilder`, `TupleUnionBuilder`, `ArrayOfDoublesSketchBuilder`, and `ArrayOfDoublesUnionBuilder` now accept `lg_k = 4` (16 nominal entries), the minimum used by DataSketches Java, C++, and Go. `lg_k` below 4 is still rejected. Sketches with `lg_k` of 5 or more are unchanged.
