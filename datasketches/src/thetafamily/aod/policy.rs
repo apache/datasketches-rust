@@ -15,55 +15,28 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use crate::codec::BytesWriter;
+use std::fmt;
+use std::ops::AddAssign;
+
+use crate::codec::Value;
 use crate::error::Error;
 
-/// A fixed-width numeric value supported by the ArrayOfNumbers compact wire format.
+/// An element type for ArrayOfNumbers summaries.
 ///
-/// This trait is sealed and currently implemented only for `f32` and `f64`.
-pub trait ArrayOfNumbersValue: private::ArrayOfNumbersValue {}
+/// This sealed trait is implemented for `f32` and `f64`.
+pub trait ArrayOfNumbersValue: Sealed {}
 
-mod private {
-    use std::fmt;
-
-    use crate::codec::BytesWriter;
-
-    pub trait ArrayOfNumbersValue: Copy + Send + Sync + fmt::Debug + PartialEq + 'static {
-        const ZERO: Self;
-
-        fn add_assign_value(&mut self, value: Self);
-        fn write_le(self, bytes: &mut BytesWriter);
-        fn from_le_slice(bytes: &[u8]) -> Self;
-    }
+// The compact format requires each value to encode to exactly size_of::<Self>() bytes.
+pub trait Sealed:
+    Copy + Default + AddAssign + Value + Send + Sync + fmt::Debug + PartialEq + 'static
+{
 }
 
-macro_rules! impl_array_of_numbers_value {
-    ($ty:ty, $write_fn:ident) => {
-        impl private::ArrayOfNumbersValue for $ty {
-            const ZERO: Self = 0.0;
+impl Sealed for f32 {}
+impl Sealed for f64 {}
 
-            #[inline]
-            fn add_assign_value(&mut self, value: Self) {
-                *self += value;
-            }
-
-            #[inline]
-            fn write_le(self, bytes: &mut BytesWriter) {
-                bytes.$write_fn(self);
-            }
-
-            #[inline]
-            fn from_le_slice(bytes: &[u8]) -> Self {
-                <$ty>::from_le_bytes(bytes.try_into().unwrap())
-            }
-        }
-
-        impl ArrayOfNumbersValue for $ty {}
-    };
-}
-
-impl_array_of_numbers_value!(f32, write_f32_le);
-impl_array_of_numbers_value!(f64, write_f64_le);
+impl ArrayOfNumbersValue for f32 {}
+impl ArrayOfNumbersValue for f64 {}
 
 /// Combines value arrays of type `T` for keys shared by two ArrayOfNumbers sketches during
 /// intersection.

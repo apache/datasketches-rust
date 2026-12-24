@@ -23,13 +23,12 @@ mod union;
 use datasketches::aod::ArrayOfNumbersCombiner;
 use datasketches::aod::ArrayOfNumbersSketch;
 use datasketches::aod::ArrayOfNumbersSketchBuilder;
+use datasketches::aod::ArrayOfNumbersValue;
 
 #[derive(Debug, Clone, Copy)]
 struct SumCombiner;
 
-impl<T: datasketches::aod::ArrayOfNumbersValue + std::ops::AddAssign> ArrayOfNumbersCombiner<T>
-    for SumCombiner
-{
+impl<T: ArrayOfNumbersValue> ArrayOfNumbersCombiner<T> for SumCombiner {
     fn combine(&self, existing: &mut [T], incoming: &[T]) {
         for (existing, incoming) in existing.iter_mut().zip(incoming) {
             *existing += *incoming;

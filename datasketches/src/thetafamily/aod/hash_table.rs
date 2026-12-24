@@ -43,7 +43,7 @@ impl<T: ArrayOfNumbersValue> AodSlots<T> {
         Self {
             num_values,
             keys: vec![0; size],
-            values: vec![T::ZERO; size * usize::from(num_values)],
+            values: vec![T::default(); size * usize::from(num_values)],
         }
     }
 
@@ -78,7 +78,7 @@ impl<T: ArrayOfNumbersValue> TableSlots for AodSlots<T> {
         self.keys.clear();
         self.keys.resize(size, 0);
         self.values.clear();
-        self.values.resize(size * self.stride(), T::ZERO);
+        self.values.resize(size * self.stride(), T::default());
     }
 
     #[inline]
@@ -162,7 +162,7 @@ impl<T: ArrayOfNumbersValue> AodHashTable<T> {
         let dst = &mut slots.values[idx * stride..(idx + 1) * stride];
         if occupied {
             for (value, delta) in dst.iter_mut().zip(incoming) {
-                value.add_assign_value(*delta);
+                *value += *delta;
             }
             return;
         }
