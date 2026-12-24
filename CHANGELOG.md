@@ -15,6 +15,7 @@ All significant changes to this project will be documented in this file.
 
 ### New features
 
+* Add `aos` (`ArrayOfStringsSketch`, `ArrayOfStringsUnion`, `ArrayOfStringsIntersection`, `ArrayOfStringsANotB`, `ArrayOfStringsSummary`, and `CompactArrayOfStringsSketch`) for Theta distinct-count estimation with a variable-size array of UTF-8 string summaries attached to each retained key, sharing the compact Tuple binary format with DataSketches Java, C++, and Go, including cross-language multi-string key hashing.
 * Add `kll::SortedView::iter` to read items in sorted order with their individual integer weights.
 * Add `UddSketch::serialize_compressed` to reduce the size of sketches with many nearby weighted buckets. Upgrade readers to support version 2 before enabling compression. `UddSketch::serialize` continues to write version 1.
 * Add `UddSketch::merge_all` to combine an iterator of owned partial sketches.
