@@ -269,6 +269,7 @@ impl Array8 {
 
     pub fn deserialize_registers(
         cursor: &mut BytesReader<'_>,
+        cur_min: u8,
         lg_config_k: u8,
         ooo: bool,
     ) -> Result<Self, Error> {
@@ -280,17 +281,14 @@ impl Array8 {
         let kxq0 = cursor.read_f64_le().map_err(insufficient_data("kxq0"))?;
         let kxq1 = cursor.read_f64_le().map_err(insufficient_data("kxq1"))?;
 
-        // Read num_at_cur_min (for Array8, this is num_zeros since cur_min=0)
-        let num_zeros = cursor
+        let num_at_cur_min = cursor
             .read_u32_le()
-            .map_err(insufficient_data("num_zeros"))?;
+            .map_err(insufficient_data("num_at_cur_min"))?;
         let aux_count = cursor
             .read_u32_le()
             .map_err(insufficient_data("aux_count"))?;
-        if num_zeros as usize > k || aux_count != 0 {
-            return Err(Error::deserial(
-                "HLL8 zero count must not exceed k and auxiliary count must be zero",
-            ));
+        if cur_min > 63 || num_at_cur_min as usize > k || aux_count != 0 {
+            return Err(Error::deserial("invalid HLL8 minimum or register counts"));
         }
         let registers = cursor
             .read_slice(k)
@@ -302,17 +300,16 @@ impl Array8 {
             return Err(Error::deserial("HLL8 register value exceeds 63"));
         }
 
-        let bytes = registers.into();
+        // Older Java and C++ unions stored the actual minimum. Registers only increase,
+        // so a positive minimum rules out zeros even if its count is stale.
+        let num_zeros = if cur_min == 0 { num_at_cur_min } else { 0 };
         let estimator = Estimator::from_serialized(hip_accum, kxq0, kxq1, ooo);
-
-        Ok(Self {
+        Ok(Self::from_parts(
             lg_config_k,
-            bytes,
-            estimation: OnceLock::from(Estimation {
-                num_zeros,
-                estimator,
-            }),
-        })
+            registers.into(),
+            num_zeros,
+            estimator,
+        ))
     }
 
     pub fn serialize(&self, lg_config_k: u8) -> Vec<u8> {
