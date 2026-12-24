@@ -16,6 +16,7 @@
 // under the License.
 
 use datasketches::aod::ArrayOfDoublesSketchBuilder;
+use datasketches::aod::ArrayOfNumbersSketchBuilder;
 use datasketches::aod::CompactArrayOfDoublesSketch;
 use datasketches::common::NumStdDev;
 use datasketches::error::ErrorKind;
@@ -86,6 +87,17 @@ fn updates_accumulate_values_and_validate_length_atomically() {
         .map(|entry| (entry.hash(), entry.values().to_vec()))
         .collect();
     assert_eq!(after, before);
+
+    let mut f32_sketch = ArrayOfNumbersSketchBuilder::<f32>::default()
+        .num_values(2)
+        .build()
+        .unwrap();
+    f32_sketch.update("shared", [1.0, 2.0]).unwrap();
+    f32_sketch.update("shared", [3.0, 4.0]).unwrap();
+    f32_sketch.update("other", [5.0, 6.0]).unwrap();
+    assert_eq!(f32_sketch.num_retained(), 2);
+    assert_eq!(f32_sketch.estimate(), 2.0);
+    assert!(f32_sketch.iter().any(|entry| entry.values() == [4.0, 6.0]));
 }
 
 #[test]

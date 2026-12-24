@@ -18,6 +18,9 @@
 use datasketches::aod::ArrayOfDoublesCombiner;
 use datasketches::aod::ArrayOfDoublesIntersection;
 use datasketches::aod::ArrayOfDoublesSketchBuilder;
+use datasketches::aod::ArrayOfNumbersCombiner;
+use datasketches::aod::ArrayOfNumbersIntersection;
+use datasketches::aod::ArrayOfNumbersSketchBuilder;
 use datasketches::error::ErrorKind;
 use tests_integration::ZERO_HASH_SEED;
 
@@ -31,6 +34,17 @@ impl ArrayOfDoublesCombiner for MaxCombiner {
     fn combine(&self, existing: &mut [f64], incoming: &[f64]) {
         for (existing, incoming) in existing.iter_mut().zip(incoming) {
             *existing = existing.max(*incoming);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct SumF32;
+
+impl ArrayOfNumbersCombiner<f32> for SumF32 {
+    fn combine(&self, existing: &mut [f32], incoming: &[f32]) {
+        for (existing, incoming) in existing.iter_mut().zip(incoming) {
+            *existing += incoming;
         }
     }
 }
@@ -102,6 +116,25 @@ fn sum_combiner_accumulates_shared_values() {
             .values(),
         &[7.0]
     );
+
+    let mut a = ArrayOfNumbersSketchBuilder::<f32>::default()
+        .num_values(2)
+        .build()
+        .unwrap();
+    a.update("shared", [1.0, 2.0]).unwrap();
+    a.update("only_a", [3.0, 4.0]).unwrap();
+    let mut b = ArrayOfNumbersSketchBuilder::<f32>::default()
+        .num_values(2)
+        .build()
+        .unwrap();
+    b.update("shared", [10.0, 20.0]).unwrap();
+    b.update("only_b", [30.0, 40.0]).unwrap();
+    let mut intersection = ArrayOfNumbersIntersection::new(2, SumF32).unwrap();
+    intersection.update(&a).unwrap();
+    intersection.update(&b).unwrap();
+    let result = intersection.to_sketch(true).unwrap();
+    assert_eq!(result.num_retained(), 1);
+    assert_eq!(result.iter().next().unwrap().values(), &[11.0, 22.0]);
 }
 
 #[test]

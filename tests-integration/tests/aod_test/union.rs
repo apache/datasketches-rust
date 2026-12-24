@@ -17,6 +17,8 @@
 
 use datasketches::aod::ArrayOfDoublesSketchBuilder;
 use datasketches::aod::ArrayOfDoublesUnionBuilder;
+use datasketches::aod::ArrayOfNumbersSketchBuilder;
+use datasketches::aod::ArrayOfNumbersUnionBuilder;
 use datasketches::error::ErrorKind;
 use tests_integration::MAX_THETA;
 use tests_integration::ZERO_HASH_SEED;
@@ -83,6 +85,28 @@ fn union_adds_overlapping_values_element_by_element() {
     let mut values: Vec<_> = result.iter().map(|entry| entry.values().to_vec()).collect();
     values.sort_by(|a, b| a[0].total_cmp(&b[0]));
     assert_eq!(values, [vec![3.0, 4.0], vec![11.0, 22.0], vec![30.0, 40.0]]);
+
+    let mut a = ArrayOfNumbersSketchBuilder::<f32>::default()
+        .num_values(2)
+        .build()
+        .unwrap();
+    a.update("shared", [1.0, 2.0]).unwrap();
+    a.update("only_a", [3.0, 4.0]).unwrap();
+    let mut b = ArrayOfNumbersSketchBuilder::<f32>::default()
+        .num_values(2)
+        .build()
+        .unwrap();
+    b.update("shared", [10.0, 20.0]).unwrap();
+    b.update("only_b", [30.0, 40.0]).unwrap();
+    let mut union = ArrayOfNumbersUnionBuilder::<f32>::default()
+        .num_values(2)
+        .build()
+        .unwrap();
+    union.update(&a).unwrap();
+    union.update(&b.compact(true)).unwrap();
+    let result = union.to_sketch(true);
+    assert_eq!(result.num_retained(), 3);
+    assert!(result.iter().any(|entry| entry.values() == [11.0, 22.0]));
 }
 
 #[test]
