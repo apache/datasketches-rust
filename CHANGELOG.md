@@ -39,6 +39,7 @@ All significant changes to this project will be documented in this file.
 
 ### Bug fixes
 
+* `HllSketch` now reads HLL8 union results from older Java and C++ versions without mistaking nonempty sketches for empty ones or skipping them during merges.
 * `KllSketch::deserialize` and `KllSketch::deserialize_frame` now return `InvalidData` when a single-level exact-mode image omits its serialized `min_item` or `max_item` from the retained items.
 * `CpcWrapper::new` now validates CPC compressed preamble coupon counts and flavor flags consistently with `CpcSketch::deserialize`, rejecting corrupt images with contradictory empty/table/window flags or out-of-range coupon counts.
 * `CpcSketch` now supports dense sets of surprising values at small `lg_k` during updates and deserialization. `CpcSketch` and `CpcWrapper` reject sliding windows that extend past the last column.

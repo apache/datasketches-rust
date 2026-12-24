@@ -422,6 +422,20 @@ fn hll_mode_round_trip_preserves_registers_and_rejects_truncation() {
 }
 
 #[test]
+fn hll8_restores_legacy_union_with_a_positive_minimum() {
+    // Java 9.0.0, lg_k = 4. Union the long values 611..619 (exclusive) and
+    // [0, 3, 8, 11, 14, 25, 36, 42], then update the HLL_8 result with 2L.
+    // The header still counts 16 registers at 1 after one of them rose to 3.
+    let image = [
+        10, 1, 7, 4, 0, 16, 1, 10, 0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 0, 0, 128, 30, 64, 0, 0, 0, 0,
+        0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    ];
+    let sketch = HllSketch::deserialize(&image).unwrap();
+    assert!(!sketch.is_empty());
+    assert_eq!(sketch.lower_bound(NumStdDev::Three), 16.0);
+}
+
+#[test]
 fn hll8_rejects_register_values_above_63() {
     let mut sketch = HllSketch::new(9, HllType::Hll8).unwrap();
     for value in 0..100 {
