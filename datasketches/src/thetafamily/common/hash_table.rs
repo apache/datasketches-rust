@@ -77,9 +77,11 @@ impl<S: TableSlots> RawHashTable<S> {
                 "lg_k must be in [{MIN_LG_K}, {MAX_LG_K}], got {lg_nom_size}"
             )));
         }
-        if !(sampling_probability > 0.0 && sampling_probability <= 1.0) {
+        // A smaller probability truncates to zero in the 63-bit hash domain.
+        const MIN_PROBABILITY: f32 = 1.0 / MAX_THETA as f32;
+        if !(MIN_PROBABILITY..=1.0).contains(&sampling_probability) {
             return Err(Error::invalid_argument(format!(
-                "sampling_probability must be in (0.0, 1.0], got {sampling_probability}"
+                "sampling_probability must be in [2^-63, 1.0], got {sampling_probability}"
             )));
         }
         let seed_hash = compute_seed_hash(seed, ErrorKind::InvalidArgument)?;
@@ -370,7 +372,7 @@ pub fn starting_sub_multiple(lg_target: u8, lg_min: u8, lg_resize_factor: u8) ->
 }
 
 /// Computes the initial operational theta from a sampling probability.
-pub fn starting_retention_theta(sampling_probability: f32) -> u64 {
+fn starting_retention_theta(sampling_probability: f32) -> u64 {
     if sampling_probability < 1.0 {
         (MAX_THETA as f64 * sampling_probability as f64) as u64
     } else {

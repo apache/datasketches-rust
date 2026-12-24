@@ -41,6 +41,7 @@ All significant changes to this project will be documented in this file.
 
 ### Bug fixes
 
+* Theta, Tuple, and ArrayOfNumbers sketch and union builders now reject sampling probabilities below `2^-63` with `InvalidArgument`. Such probabilities produced a zero threshold, causing `NaN` estimates, panics in bound queries, and unreadable serialized sketches.
 * `HllSketch` now reads HLL8 union results from older Java and C++ versions without mistaking nonempty sketches for empty ones or skipping them during merges.
 * `KllSketch::deserialize` and `KllSketch::deserialize_frame` now return `InvalidData` when a single-level exact-mode image omits its serialized `min_item` or `max_item` from the retained items.
 * `CpcWrapper::new` now validates CPC compressed preamble coupon counts and flavor flags consistently with `CpcSketch::deserialize`, rejecting corrupt images with contradictory empty/table/window flags or out-of-range coupon counts.

@@ -779,7 +779,7 @@ impl ArrayOfNumbersSketchBuilder {
         self
     }
 
-    /// Sets the initial uniform sampling probability in `(0.0, 1.0]`.
+    /// Sets the initial uniform sampling probability in `[2^-63, 1.0]`.
     pub fn sampling_probability(mut self, probability: f32) -> Self {
         self.sampling_probability = probability;
         self
@@ -802,7 +802,7 @@ impl ArrayOfNumbersSketchBuilder {
     /// # Errors
     ///
     /// Returns `InvalidArgument` if `num_values` is zero, `lg_k` is outside `4..=26`,
-    /// `sampling_probability` is outside `(0.0, 1.0]`, or the computed seed hash is zero.
+    /// `sampling_probability` is outside `[2^-63, 1.0]`, or the computed seed hash is zero.
     pub fn build<T: ArrayOfNumbersValue>(self) -> Result<ArrayOfNumbersSketch<T>, Error> {
         let table = AodHashTable::new_aod(
             self.lg_k,
