@@ -15,9 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
-use crate::codec::assert::insufficient_data;
 use crate::error::Error;
 
 /// A fixed-width numeric value supported by the ArrayOfNumbers compact wire format.
@@ -28,34 +26,35 @@ pub trait ArrayOfNumbersValue: private::ArrayOfNumbersValue {}
 mod private {
     use std::fmt;
 
-    use crate::codec::BytesReader;
     use crate::codec::BytesWriter;
-    use crate::error::Error;
 
     pub trait ArrayOfNumbersValue: Copy + Send + Sync + fmt::Debug + PartialEq + 'static {
         const ZERO: Self;
 
         fn add_assign_value(&mut self, value: Self);
         fn write_le(self, bytes: &mut BytesWriter);
-        fn read_le(cursor: &mut BytesReader<'_>) -> Result<Self, Error>;
+        fn from_le_slice(bytes: &[u8]) -> Self;
     }
 }
 
 macro_rules! impl_array_of_numbers_value {
-    ($ty:ty, $write_fn:ident, $read_fn:ident) => {
+    ($ty:ty, $write_fn:ident) => {
         impl private::ArrayOfNumbersValue for $ty {
             const ZERO: Self = 0.0;
 
+            #[inline]
             fn add_assign_value(&mut self, value: Self) {
                 *self += value;
             }
 
+            #[inline]
             fn write_le(self, bytes: &mut BytesWriter) {
                 bytes.$write_fn(self);
             }
 
-            fn read_le(cursor: &mut BytesReader<'_>) -> Result<Self, Error> {
-                cursor.$read_fn().map_err(insufficient_data("entry_values"))
+            #[inline]
+            fn from_le_slice(bytes: &[u8]) -> Self {
+                <$ty>::from_le_bytes(bytes.try_into().unwrap())
             }
         }
 
@@ -63,8 +62,8 @@ macro_rules! impl_array_of_numbers_value {
     };
 }
 
-impl_array_of_numbers_value!(f32, write_f32_le, read_f32_le);
-impl_array_of_numbers_value!(f64, write_f64_le, read_f64_le);
+impl_array_of_numbers_value!(f32, write_f32_le);
+impl_array_of_numbers_value!(f64, write_f64_le);
 
 /// Combines value arrays of type `T` for keys shared by two ArrayOfNumbers sketches during
 /// intersection.

@@ -262,12 +262,10 @@ pub fn deserialize_compact<T: ArrayOfNumbersValue>(
         hashes.push(hash);
     }
 
-    let num_items = num_entries * stride;
-    let mut value_cursor = BytesReader::new(value_bytes);
-    let mut values = Vec::with_capacity(num_items);
-    for _ in 0..num_items {
-        values.push(T::read_le(&mut value_cursor)?);
-    }
+    let values: Vec<T> = value_bytes
+        .chunks_exact(size_of::<T>())
+        .map(T::from_le_slice)
+        .collect();
     Ok(CompactArrayOfNumbersSketch::from_raw_parts(
         false, is_ordered, seed_hash, theta, num_values, hashes, values,
     ))
