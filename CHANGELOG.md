@@ -15,6 +15,7 @@ All significant changes to this project will be documented in this file.
 
 ### New features
 
+* Add `kll::SortedView::iter` to read items in sorted order with their individual integer weights.
 * Add `UddSketch::serialize_compressed` to reduce the size of sketches with many nearby weighted buckets. Upgrade readers to support version 2 before enabling compression. `UddSketch::serialize` continues to write version 1.
 * Add `UddSketch::merge_all` to combine an iterator of owned partial sketches.
 * Add Classic Quantiles (`QuantilesSketch`, `quantiles` feature) for ordered items, with exact extrema, merging across precisions, compact interchange with DataSketches Java and C++, and `QuantilesDeserializer::doubles()` for reading both compact and noncompact `f64` images.
