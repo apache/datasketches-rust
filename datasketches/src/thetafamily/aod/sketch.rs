@@ -589,6 +589,14 @@ impl<T: ArrayOfNumbersValue> CompactArrayOfNumbersSketch<T> {
     /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
     /// seed.
     ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. For
+    /// non-empty images, the stored seed hash must match the default seed hash.
+    ///
+    /// # Cross-language compatibility
+    ///
     /// Also accepts data serialized by other DataSketches implementations when encoded in the
     /// compact ArrayOfNumbers format (`sketch_type = 3`) and both sides use the same element type
     /// `T`. Compact images do not tag `T`, so `T` must match the serialized values. DataSketches
@@ -596,23 +604,11 @@ impl<T: ArrayOfNumbersValue> CompactArrayOfNumbersSketch<T> {
     /// support `f32` and `num_values` in `128..=255`. DataSketches Java's updatable
     /// (`sketch_type = 2`) and union (`sketch_type = 4`) images must be compacted via
     /// `.compact()` or `.getResult()` before exchange.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
-    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. For
-    /// non-empty images, the stored seed hash must match the default seed hash.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         Self::deserialize_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
     }
 
     /// Deserializes a complete sketch from `bytes` using the supplied [`Deserializer`].
-    ///
-    /// Also accepts data serialized by other DataSketches implementations when the deserializer
-    /// supports the compact ArrayOfNumbers format (`sketch_type = 3`) and both sides use the same
-    /// element type `T`. Compact images do not tag `T`, so `T` must match the serialized values.
-    /// DataSketches Java supports only `f64` with `num_values` in `1..=127`; DataSketches C++ and
-    /// Go also support `f32` and `num_values` in `128..=255`.
     ///
     /// # Deserializers
     ///
@@ -627,6 +623,16 @@ impl<T: ArrayOfNumbersValue> CompactArrayOfNumbersSketch<T> {
     /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
     /// malformed, violates the sketch's invariants, or contains trailing bytes. The supplied seed's
     /// 16-bit hash must be nonzero and match any seed hash validated by the format.
+    ///
+    /// # Cross-language compatibility
+    ///
+    /// Also accepts data serialized by other DataSketches implementations when the deserializer
+    /// supports the compact ArrayOfNumbers format (`sketch_type = 3`) and both sides use the same
+    /// element type `T`. Compact images do not tag `T`, so `T` must match the serialized values.
+    /// DataSketches Java supports only `f64` with `num_values` in `1..=127`; DataSketches C++ and
+    /// Go also support `f32` and `num_values` in `128..=255`.
+    /// Call `.compact()` on DataSketches Java updatable sketches or `.getResult()` on unions
+    /// before exchange.
     pub fn deserialize_with<D: Deserializer<Self>>(
         bytes: &[u8],
         deserializer: D,
@@ -645,6 +651,13 @@ impl<T: ArrayOfNumbersValue> CompactArrayOfNumbersSketch<T> {
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
     /// frame is truncated, malformed, or violates the sketch's invariants. For non-empty images,
     /// the stored seed hash must match the default seed hash.
+    ///
+    /// # Cross-language compatibility
+    ///
+    /// Compact frames do not tag the element type `T`, so `T` must match the serialized values.
+    /// The decoder reads `num_retained * num_values * size_of::<T>()` value bytes. For a non-empty
+    /// frame, using the wrong element width shifts the start of the returned remainder slice if
+    /// decoding succeeds. See [`Self::deserialize`] for cross-language format requirements.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
         Self::deserialize_frame_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
     }
@@ -665,6 +678,13 @@ impl<T: ArrayOfNumbersValue> CompactArrayOfNumbersSketch<T> {
     /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
     /// truncated, malformed, or violates the sketch's invariants. The supplied seed's 16-bit hash
     /// must be nonzero and match any seed hash validated by the format.
+    ///
+    /// # Cross-language compatibility
+    ///
+    /// Compact frames do not tag the element type `T`, so `T` must match the serialized values.
+    /// The decoder reads `num_retained * num_values * size_of::<T>()` value bytes. For a non-empty
+    /// frame, using the wrong element width shifts the start of the returned remainder slice if
+    /// decoding succeeds. See [`Self::deserialize_with`] for cross-language format requirements.
     pub fn deserialize_frame_with<D: FrameDeserializer<Self>>(
         bytes: &[u8],
         deserializer: D,
