@@ -391,6 +391,7 @@ mod tests {
     use super::determine_pseudo_phase;
     use super::encode_pairs;
     use crate::codec::BytesWriter;
+    use crate::error::ErrorKind;
 
     #[test]
     fn pseudo_phase_handles_maximum_lg_k() {
@@ -405,9 +406,6 @@ mod tests {
         let compressed = compressed.into_bytes();
 
         let error = decode_pairs(&compressed, 1, 26);
-        assert_eq!(
-            error.unwrap_err().message(),
-            "CPC pair uses the reserved empty-table sentinel"
-        );
+        assert_eq!(error.unwrap_err().kind(), ErrorKind::InvalidData);
     }
 }

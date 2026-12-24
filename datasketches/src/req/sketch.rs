@@ -19,6 +19,9 @@
 
 use std::fmt;
 
+use super::sorted_view::pmf_from_cdf;
+use super::sorted_view::validate_rank;
+use super::sorted_view::validate_split_points;
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
 use crate::codec::Value;
@@ -283,7 +286,7 @@ where
         if rank == 1.0 {
             return Ok(Some(self.max_item.as_ref().unwrap().clone()));
         }
-        self.sorted_view().quantile(rank, criteria)
+        Ok(self.sorted_view().quantile_at_valid_rank(rank, criteria))
     }
 
     /// Returns approximate quantiles for the given normalized ranks.
@@ -303,22 +306,16 @@ where
         ranks: &[f64],
         criteria: SearchCriteria,
     ) -> Result<Option<Vec<T>>, Error> {
-        // Reject invalid ranks before paying for the view build.
-        for &r in ranks {
-            validate_rank(r)?;
-        }
+        ranks.iter().copied().try_for_each(validate_rank)?;
         if self.is_empty() {
             return Ok(None);
         }
-        let view = self.sorted_view();
-        let quantiles = ranks
-            .iter()
-            .map(|&r| {
-                view.quantile(r, criteria)
-                    .map(|quantile| quantile.expect("checked non-empty view"))
-            })
-            .collect::<Result<_, _>>()?;
-        Ok(Some(quantiles))
+        if ranks.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        Ok(Some(
+            self.sorted_view().quantiles_at_valid_ranks(ranks, criteria),
+        ))
     }
 
     /// Returns the Probability Mass Function over the given split points.
@@ -335,7 +332,7 @@ where
         split_points: &[T],
         criteria: SearchCriteria,
     ) -> Result<Option<Vec<f64>>, Error> {
-        self.sorted_view().pmf(split_points, criteria)
+        Ok(self.cdf(split_points, criteria)?.map(pmf_from_cdf))
     }
 
     /// Returns the Cumulative Distribution Function over the given split points.
@@ -352,7 +349,17 @@ where
         split_points: &[T],
         criteria: SearchCriteria,
     ) -> Result<Option<Vec<f64>>, Error> {
-        self.sorted_view().cdf(split_points, criteria)
+        validate_split_points(split_points)?;
+        if self.is_empty() {
+            return Ok(None);
+        }
+        if split_points.is_empty() {
+            return Ok(Some(vec![1.0]));
+        }
+        Ok(Some(
+            self.sorted_view()
+                .cdf_at_valid_split_points(split_points, criteria),
+        ))
     }
 
     /// Returns an owned, sorted snapshot of the sketch's current state.
@@ -933,13 +940,4 @@ where
     fn update_num_retained(&mut self) {
         self.num_retained = self.compactors.iter().map(|c| c.num_items()).sum();
     }
-}
-
-fn validate_rank(rank: f64) -> Result<(), Error> {
-    if !(0.0..=1.0).contains(&rank) {
-        return Err(Error::invalid_argument(format!(
-            "rank {rank} must be in [0, 1]"
-        )));
-    }
-    Ok(())
 }

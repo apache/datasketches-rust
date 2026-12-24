@@ -358,9 +358,7 @@ impl BloomFilter {
     /// truncated, malformed, violates the filter's invariants, or contains trailing bytes. The
     /// header, bit count, and payload must stay within supported limits.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        BytesReader::decode_complete(bytes, "Bloom filter", |cursor| {
-            Self::deserialize_inner(cursor, true)
-        })
+        BytesReader::decode_complete(bytes, "Bloom filter", Self::deserialize_inner)
     }
 
     /// Deserializes one self-delimiting filter frame from the front of `bytes`, returning the
@@ -371,10 +369,10 @@ impl BloomFilter {
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
     /// frame is truncated, malformed, or violates the filter's invariants.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        BytesReader::decode_frame(bytes, |cursor| Self::deserialize_inner(cursor, false))
+        BytesReader::decode_frame(bytes, Self::deserialize_inner)
     }
 
-    fn deserialize_inner(cursor: &mut BytesReader<'_>, require_eof: bool) -> Result<Self, Error> {
+    fn deserialize_inner(cursor: &mut BytesReader<'_>) -> Result<Self, Error> {
         let preamble_longs = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_longs"))?;
@@ -406,7 +404,7 @@ impl BloomFilter {
             .read_u16_le()
             .map_err(insufficient_data("unused_header"))?;
         let seed = cursor.read_u64_le().map_err(insufficient_data("seed"))?;
-        let bits = BitArray::deserialize(cursor, is_empty, require_eof)?;
+        let bits = BitArray::deserialize(cursor, is_empty)?;
 
         Ok(Self {
             seed,
@@ -486,11 +484,7 @@ impl BitArray {
         Ok(Self::from_words(0, words))
     }
 
-    fn deserialize(
-        cursor: &mut BytesReader<'_>,
-        is_empty: bool,
-        require_eof: bool,
-    ) -> Result<Self, Error> {
+    fn deserialize(cursor: &mut BytesReader<'_>, is_empty: bool) -> Result<Self, Error> {
         let num_longs = cursor
             .read_i32_le()
             .map_err(insufficient_data("num_longs"))?;
@@ -505,9 +499,6 @@ impl BitArray {
         let word_len = allocatable_len(num_words, ErrorKind::InvalidData)?;
 
         if is_empty {
-            if require_eof {
-                cursor.ensure_consumed("Bloom filter")?;
-            }
             return Ok(Self::from_words(
                 0,
                 vec![0_u64; word_len].into_boxed_slice(),

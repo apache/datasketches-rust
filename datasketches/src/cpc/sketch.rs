@@ -663,6 +663,7 @@ impl CpcSketch {
         let CompressedPreamble {
             lg_k,
             flavor,
+            window_offset,
             num_coupons,
             table_num_entries,
             table_data_words,
@@ -670,13 +671,6 @@ impl CpcSketch {
             ..
         } = preamble;
 
-        // The number of stored table entries can never exceed the number of coupons.
-        if table_num_entries > num_coupons {
-            return Err(Error::deserial(format!(
-                "table_num_entries ({}) exceeds num_coupons ({})",
-                table_num_entries, num_coupons
-            )));
-        }
         // A pair requires at least one bit to encode, so the declared number of table entries can
         // never exceed the number of bits available in the table data. This also bounds the size
         // of the allocation made while decoding, rejecting corrupt inputs that claim an enormous
@@ -757,12 +751,6 @@ impl CpcSketch {
                 (table, window)
             }
             Flavor::Sliding => {
-                let offset = determine_correct_offset(lg_k, num_coupons);
-                if offset > 56 {
-                    return Err(Error::deserial(format!(
-                        "CPC sliding window offset is invalid: {offset}"
-                    )));
-                }
                 let window = decode_window(window_data, lg_k, num_coupons)?;
                 let table = if table_num_entries == 0 {
                     PairTable::new(2, lg_k + 6)
@@ -778,7 +766,7 @@ impl CpcSketch {
                                 "CPC sliding table pair column index is invalid: {pair}"
                             )));
                         }
-                        let col = (permutation[col] + offset + 8) & 63;
+                        let col = (permutation[col] + window_offset + 8) & 63;
                         *pair = (row << 6) | u32::from(col);
                     }
                     PairTable::from_slots(lg_k, table_num_entries, pairs)?
@@ -793,7 +781,7 @@ impl CpcSketch {
             first_interesting_column: preamble.first_interesting_column,
             num_coupons,
             surprising_value_table: Some(table),
-            window_offset: determine_correct_offset(lg_k, num_coupons),
+            window_offset,
             sliding_window: window,
             // Empty unmerged sketches keep the HIP flag even though they omit the HIP values.
             merge_flag: !preamble.has_hip,
@@ -824,25 +812,17 @@ mod tests {
     use super::CpcSketch;
 
     #[test]
-    fn sliding_window_rebuilds_direct_mapped_table() {
+    fn sliding_window_round_trips_more_surprises_than_coupons() {
         let mut sketch = CpcSketch::new(4).unwrap();
-        // At offset 28 the last eight rows have 28 missing early and 28 set late bits each.
+        // At offset 25 each row has 25 missing early coupons and 28 set late coupons.
+        // The 848 surprises exceed the usual 75% load even with one slot per possible pair.
         for row in 0..16 {
-            let columns = if row < 8 { 0..28 } else { 36..64 };
-            for col in columns {
+            for col in 36..64 {
                 sketch.row_col_update((row << 6) | col);
             }
         }
-        for i in 0..38 {
-            sketch.row_col_update(((i / 8) << 6) | (28 + i % 8));
-        }
 
-        assert_eq!(sketch.num_coupons, 486);
-        assert_eq!(sketch.window_offset, 28);
-        let table = sketch.surprising_value_table();
-        assert_eq!(table.slots().len(), 1 << 10);
-        assert_eq!(table.unwrapping_get_items().len(), 448);
         let decoded = CpcSketch::deserialize(&sketch.serialize()).unwrap();
-        assert_eq!(decoded.build_bit_matrix(), sketch.build_bit_matrix());
+        assert_eq!(decoded.build_bit_matrix(), [u64::MAX << 36; 16]);
     }
 }

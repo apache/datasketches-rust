@@ -63,6 +63,27 @@ impl Array8 {
         }
     }
 
+    pub fn from_parts(
+        lg_config_k: u8,
+        bytes: Box<[u8]>,
+        num_zeros: u32,
+        estimator: Estimator,
+    ) -> Self {
+        Self {
+            lg_config_k,
+            bytes,
+            estimation: OnceLock::from(Estimation {
+                num_zeros,
+                estimator,
+            }),
+        }
+    }
+
+    pub fn estimation_parts(&self) -> (u32, &Estimator) {
+        let est = self.estimation();
+        (est.num_zeros, &est.estimator)
+    }
+
     #[inline]
     pub fn get(&self, slot: u32) -> u8 {
         self.bytes[slot as usize]

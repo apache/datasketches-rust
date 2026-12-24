@@ -74,8 +74,8 @@ impl ThetaIntersection {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if a non-empty `sketch` has a different seed hash or its retained
-    /// entries are inconsistent with its metadata.
+    /// Returns `InvalidArgument` if a non-empty input has a different seed hash or a duplicate
+    /// hash is encountered while building the result. An error leaves the intersection unchanged.
     pub fn update<'a>(&mut self, sketch: impl Into<ThetaSketchView<'a>>) -> Result<(), Error> {
         let sketch = sketch.into();
         self.state.update(sketch)

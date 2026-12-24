@@ -532,12 +532,26 @@ fn encode_kll_i64(
 }
 
 #[test]
-fn test_rejects_retained_items_outside_min_max_bounds() {
-    assert!(
-        KllSketch::<i64>::deserialize(&encode_kll_i64(1, 9, false, &[&[5, 2, 8, 6], &[3, 7]]))
-            .is_ok()
-    );
+fn test_exact_mode_requires_retained_extrema() {
+    for (sorted, items) in [(true, [2, 5, 6, 8]), (false, [5, 2, 8, 6])] {
+        for (min, max) in [(1, 8), (2, 9)] {
+            let bytes = encode_kll_i64(min, max, sorted, &[&items]);
+            let error = KllSketch::<i64>::deserialize(&bytes).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::InvalidData);
+        }
 
+        for bytes in [
+            encode_kll_i64(2, 8, sorted, &[&items]),
+            encode_kll_i64(5, 5, sorted, &[&[5, 5]]),
+            encode_kll_i64(1, 9, sorted, &[&items, &[3, 7]]),
+        ] {
+            assert!(KllSketch::<i64>::deserialize(&bytes).is_ok());
+        }
+    }
+}
+
+#[test]
+fn test_rejects_retained_items_outside_min_max_bounds() {
     // Unsorted level zero: endpoints `5` and `6` lie inside bounds while interior items `2` or `8`
     // violate them, ensuring the sorted-level endpoint fast path is not used here.
     for bytes in [

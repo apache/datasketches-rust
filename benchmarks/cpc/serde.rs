@@ -84,11 +84,11 @@ pub fn register(runner: &mut Runner) {
     // Reuse each union for repeated serialization across empty, sparse, hybrid, pinned, and
     // sliding union results.
     for &(items, rounds) in &[
-        (0_u64, 4_000_000),
-        (20_000_u64, 500),
-        (80_000_u64, 200),
-        (400_000_u64, 500),
-        (2_500_000_u64, 400),
+        (0_u64, 10_000_000),
+        (20_000_u64, 1_400),
+        (80_000_u64, 400),
+        (400_000_u64, 700),
+        (2_500_000_u64, 600),
     ] {
         runner.compare(
             &format!("cpc::serde::serialize_union/{items:?}"),
