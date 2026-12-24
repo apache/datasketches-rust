@@ -22,7 +22,6 @@ use crate::common::NumStdDev;
 use crate::error::Error;
 use crate::hll::Coupon;
 use crate::hll::HllType;
-use crate::hll::REGISTERS_PER_BLOCK;
 use crate::hll::array8::Array8;
 use crate::hll::estimator::EstimateState;
 use crate::hll::estimator::Estimator;
@@ -75,15 +74,19 @@ impl Array6 {
 
     pub fn to_array8(&self) -> Array8 {
         let mut bytes = vec![0u8; 1 << self.lg_config_k].into_boxed_slice();
-        for (chunk, out) in self.bytes.chunks_exact(3).zip(bytes.chunks_exact_mut(4)) {
-            out.copy_from_slice(&unpack_registers(chunk));
+        let packed = &self.bytes[..self.bytes.len() - 1];
+        let mut num_zeros = 0;
+        for (chunk, out) in packed.chunks_exact(3).zip(bytes.chunks_exact_mut(4)) {
+            out[0] = chunk[0] & 63;
+            out[1] = (chunk[0] >> 6) | ((chunk[1] & 15) << 2);
+            out[2] = (chunk[1] >> 4) | ((chunk[2] & 3) << 4);
+            out[3] = chunk[2] >> 2;
+            num_zeros += u32::from(out[0] == 0)
+                + u32::from(out[1] == 0)
+                + u32::from(out[2] == 0)
+                + u32::from(out[3] == 0);
         }
-        Array8::from_parts(
-            self.lg_config_k,
-            bytes,
-            self.num_zeros,
-            self.estimator.clone(),
-        )
+        Array8::from_parts(self.lg_config_k, bytes, num_zeros, self.estimator.clone())
     }
 
     #[inline]
@@ -188,23 +191,10 @@ impl Array6 {
                 "HLL6 zero count must not exceed k and auxiliary count must be zero",
             ));
         }
-        let registers = cursor
+        let bytes = cursor
             .read_slice(num_bytes)
-            .map_err(insufficient_data("HLL6 payload"))?;
-        let mut actual_num_zeros = 0;
-        for block in registers.chunks(REGISTERS_PER_BLOCK * 6 / 8) {
-            let mut zeros = 0u8;
-            for chunk in block.chunks_exact(3) {
-                for value in unpack_registers(chunk) {
-                    zeros += u8::from(value == 0);
-                }
-            }
-            actual_num_zeros += u32::from(zeros);
-        }
-        if actual_num_zeros != num_zeros {
-            return Err(Error::deserial("HLL6 zero count disagrees with registers"));
-        }
-        let bytes = registers.into();
+            .map_err(insufficient_data("HLL6 payload"))?
+            .into();
 
         let estimator = Estimator::from_serialized(hip_accum, kxq0, kxq1, ooo);
 
@@ -241,16 +231,6 @@ impl Array6 {
     pub fn estimated_size(&self) -> usize {
         self.bytes.len()
     }
-}
-
-#[inline]
-fn unpack_registers(chunk: &[u8]) -> [u8; 4] {
-    [
-        chunk[0] & 63,
-        (chunk[0] >> 6) | ((chunk[1] & 15) << 2),
-        (chunk[1] >> 4) | ((chunk[2] & 3) << 4),
-        chunk[2] >> 2,
-    ]
 }
 
 #[inline]

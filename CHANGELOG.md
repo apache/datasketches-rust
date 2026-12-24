@@ -47,7 +47,7 @@ All significant changes to this project will be documented in this file.
 * `KllSketch` and `FrequentItemsSketch` now panic if a `String` exceeds `u32::MAX` bytes, preventing a truncated length prefix.
 * `KllSketch::merge` now traverses unsorted level 0 in reverse insertion order to match serialization and peer implementations.
 * `CpcSketch::deserialize` now initializes `kxp` to `2^lg_k` when HIP fields are absent, fixing `+inf` cardinality estimates after updating a deserialized empty sketch.
-* `HllSketch` now checks register counts and HLL4 auxiliary entries when deserializing and correctly restores HLL8 sketches with a positive minimum from older Java unions.
+* `HllSketch` now reads HLL8 results from older Java unions without mistaking nonempty sketches for empty ones. It also rejects HLL4 auxiliary entries that disagree with their registers.
 * `ThetaSketchBuilder`, `ThetaUnionBuilder`, `TupleSketchBuilder`, `TupleUnionBuilder`, `ArrayOfDoublesSketchBuilder`, and `ArrayOfDoublesUnionBuilder` now accept `lg_k = 4` (16 nominal entries), the minimum used by DataSketches Java, C++, and Go. `lg_k` below 4 is still rejected. Sketches with `lg_k` of 5 or more are unchanged.
 
 ## v0.7.1 (2026-12-04)

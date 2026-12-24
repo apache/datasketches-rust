@@ -407,81 +407,32 @@ fn coupon_mode_sizes_are_validated_before_allocating() {
 }
 
 #[test]
-fn hll_mode_round_trip_validates_register_counts_and_payload_length() {
+fn hll_mode_round_trip_preserves_registers_and_rejects_truncation() {
     for hll_type in [HllType::Hll4, HllType::Hll6, HllType::Hll8] {
         let mut sketch = HllSketch::new(12, hll_type).unwrap();
         for value in 0..10_000 {
             sketch.update(value);
         }
 
-        let mut bytes = sketch.serialize();
+        let bytes = sketch.serialize();
         let restored = HllSketch::deserialize(&bytes).unwrap();
         assert_hll_sketches_eq(&restored, &sketch, &format!("hll_type: {hll_type:?}"));
         assert!(HllSketch::deserialize(&bytes[..bytes.len() - 1]).is_err());
-
-        bytes[32] ^= 1; // Change the count at the minimum without changing any register.
-        let err = HllSketch::deserialize(&bytes).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::InvalidData);
     }
 }
 
 #[test]
-fn hll4_rejects_inconsistent_registers_and_aux_entries() {
-    let mut sketch = HllSketch::new(9, HllType::Hll4).unwrap();
-    for value in 0..100 {
-        sketch.update(value);
-    }
-    let mut image = sketch.serialize();
-    image.truncate(40 + 256);
-    image[40..].fill(0x11);
-
-    // Only the first two slots vary. Each auxiliary pair is (slot, absolute value).
-    for (cur_min, first_byte, num_at_min, aux) in [
-        (0, 0x11, 0_u32, None),
-        (60, 0x40, 1, None),
-        (0, 0xf0, 1, None),
-        (0, 0xf0, 1, Some((0_u32, 15_u32))),
-        (1, 0xf0, 1, Some((1, 15))),
-    ] {
-        let mut malformed = image.clone();
-        malformed[6] = cur_min;
-        malformed[32..36].copy_from_slice(&num_at_min.to_le_bytes());
-        malformed[36..40].copy_from_slice(&u32::from(aux.is_some()).to_le_bytes());
-        malformed[40] = first_byte;
-        if let Some((slot, value)) = aux {
-            malformed.extend_from_slice(&((value << 26) | slot).to_le_bytes());
-        }
-        let err = HllSketch::deserialize(&malformed).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::InvalidData);
-    }
-}
-
-#[test]
-fn hll8_normalizes_legacy_java_union_minimum_after_updates() {
-    let mut union = HllUnion::new(4).unwrap();
-    for value in 0..1_000_u64 {
-        union.update_value(value);
-    }
-    let initial = union.serialize(HllType::Hll8);
-    let registers = &initial[40..];
-    let cur_min = *registers.iter().min().unwrap();
-    let count = registers.iter().filter(|&&v| v == cur_min).count() as u32;
-    assert!(cur_min > 0);
-
-    for value in 1_000..10_000_u64 {
-        union.update_value(value);
-    }
-    let updated = union.serialize(HllType::Hll8);
-    assert!(updated[40..].iter().all(|&v| v > cur_min));
-
-    // Java 9.0.0 kept the minimum and count from the last union rebuild.
-    for canonical in [initial, updated] {
-        let mut legacy = canonical.clone();
-        legacy[6] = cur_min;
-        legacy[32..36].copy_from_slice(&count.to_le_bytes());
-        let restored = HllSketch::deserialize(&legacy).unwrap();
-        assert_eq!(restored.serialize(), canonical);
-    }
+fn hll8_restores_nonempty_java_union_with_a_stale_minimum_count() {
+    // Java 9.0.0, lg_k = 4. Union the long values 611..619 (exclusive) and
+    // [0, 3, 8, 11, 14, 25, 36, 42], then update the HLL_8 result with 2L.
+    // The header still reports 16 registers at 1 even though one has risen to 3.
+    let image = [
+        10, 1, 7, 4, 0, 16, 1, 10, 0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 0, 0, 128, 30, 64, 0, 0, 0, 0,
+        0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    ];
+    let sketch = HllSketch::deserialize(&image).unwrap();
+    assert!(!sketch.is_empty());
+    assert_eq!(sketch.lower_bound(NumStdDev::Three), 16.0);
 }
 
 #[test]
@@ -509,6 +460,14 @@ fn hll4_updatable_aux_table_matches_compact_image() {
     let mut invalid = compact.clone();
     invalid[4] = 0;
     invalid[5] &= !8;
+    let err = HllSketch::deserialize(&invalid).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
+
+    // The first auxiliary coupon must point to a register marked as an exception.
+    let mut invalid = compact.clone();
+    let first = u32::from_le_bytes(compact[aux_start..aux_start + 4].try_into().unwrap());
+    let slot = first as usize & ((1 << lg_k) - 1);
+    invalid[40 + slot / 2] &= !(0xf << (4 * (slot % 2)));
     let err = HllSketch::deserialize(&invalid).unwrap_err();
     assert_eq!(err.kind(), ErrorKind::InvalidData);
 

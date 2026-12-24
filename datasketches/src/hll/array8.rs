@@ -24,7 +24,6 @@ use crate::common::NumStdDev;
 use crate::error::Error;
 use crate::hll::Coupon;
 use crate::hll::HllType;
-use crate::hll::REGISTERS_PER_BLOCK;
 use crate::hll::array4::AUX_TOKEN;
 use crate::hll::array6::num_bytes_for_k;
 use crate::hll::estimator::EstimateState;
@@ -48,15 +47,6 @@ pub struct Array8 {
 struct Estimation {
     num_zeros: u32,
     estimator: Estimator,
-}
-
-fn count_zeros(registers: &[u8]) -> u32 {
-    let mut total = 0;
-    for block in registers.chunks(REGISTERS_PER_BLOCK) {
-        let zeros: u8 = block.iter().map(|&value| u8::from(value == 0)).sum();
-        total += u32::from(zeros);
-    }
-    total
 }
 
 impl Array8 {
@@ -253,7 +243,7 @@ impl Array8 {
     }
 
     fn rebuild_estimation(&self) -> Estimation {
-        let num_zeros = count_zeros(&self.bytes);
+        let num_zeros = self.bytes.iter().filter(|&&v| v == 0).count() as u32;
 
         let mut kxq0_sum = 0.0;
         let mut kxq1_sum = 0.0;
@@ -303,21 +293,28 @@ impl Array8 {
         let registers = cursor
             .read_slice(k)
             .map_err(insufficient_data("HLL8 payload"))?;
-        let mut min = u8::MAX;
-        let mut max = 0;
-        for &value in registers {
-            min = min.min(value);
-            max = max.max(value);
-        }
-        if min < cur_min || max > 63 {
-            return Err(Error::deserial("HLL8 register outside the valid range"));
-        }
-        let num_zeros = if min == 0 { count_zeros(registers) } else { 0 };
-        // Before datasketches-java 9.1.0, HllUnion could leave a positive minimum and its
-        // count stale after updates. Registers only increase, so the minimum remains a lower bound.
-        if cur_min == 0 && num_at_cur_min != num_zeros {
-            return Err(Error::deserial("HLL8 zero count disagrees with registers"));
-        }
+        let num_zeros = if cur_min == 0 {
+            if registers
+                .chunks(256)
+                .any(|block| block.iter().fold(0u8, |acc, &value| acc | value) > 63)
+            {
+                return Err(Error::deserial("HLL8 register value exceeds 63"));
+            }
+            num_at_cur_min
+        } else {
+            // Java unions before 9.1.0 could retain a stale minimum and count after updates.
+            // Registers only increase, so a positive minimum still rules out any zeros.
+            let mut min = u8::MAX;
+            let mut max = 0;
+            for &value in registers {
+                min = min.min(value);
+                max = max.max(value);
+            }
+            if min < cur_min || max > 63 {
+                return Err(Error::deserial("HLL8 register outside the valid range"));
+            }
+            0
+        };
         let estimator = Estimator::from_serialized(hip_accum, kxq0, kxq1, ooo);
         Ok(Self::from_parts(
             lg_config_k,

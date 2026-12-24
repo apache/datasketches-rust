@@ -22,7 +22,6 @@ use crate::common::NumStdDev;
 use crate::error::Error;
 use crate::hll::Coupon;
 use crate::hll::HllType;
-use crate::hll::REGISTERS_PER_BLOCK;
 use crate::hll::array8::Array8;
 use crate::hll::aux_map::AuxMap;
 use crate::hll::aux_map::lg_aux_arr_ints;
@@ -62,6 +61,12 @@ pub struct Array4 {
     /// Every `AUX_TOKEN` nibble has an entry here containing the absolute register value.
     aux_map: Option<AuxMap>,
     estimator: Estimator,
+}
+
+#[inline]
+fn raw_register(bytes: &[u8], slot: u32) -> u8 {
+    let byte = bytes[(slot >> 1) as usize];
+    if slot & 1 == 0 { byte & 15 } else { byte >> 4 }
 }
 
 impl Array4 {
@@ -123,25 +128,21 @@ impl Array4 {
                     .unwrap_or(self.cur_min)
             }
         };
+        let mut num_zeros = 0;
         for (i, &byte) in self.bytes.iter().enumerate() {
             let slot = (2 * i) as u32;
-            bytes[2 * i] = decode(slot, byte & 15);
-            bytes[2 * i + 1] = decode(slot + 1, byte >> 4);
+            let v0 = decode(slot, byte & 15);
+            let v1 = decode(slot + 1, byte >> 4);
+            bytes[2 * i] = v0;
+            bytes[2 * i + 1] = v1;
+            num_zeros += u32::from(v0 == 0) + u32::from(v1 == 0);
         }
-        let num_zeros = if self.cur_min == 0 {
-            self.num_at_cur_min
-        } else {
-            0
-        };
         Array8::from_parts(self.lg_config_k, bytes, num_zeros, self.estimator.clone())
     }
 
     #[inline]
     fn get_raw(&self, slot: u32) -> u8 {
-        debug_assert!(slot >> 1 < self.bytes.len() as u32);
-
-        let byte = self.bytes[(slot >> 1) as usize];
-        if slot & 1 == 0 { byte & 15 } else { byte >> 4 }
+        raw_register(&self.bytes, slot)
     }
 
     pub fn get(&self, slot: u32) -> u8 {
@@ -349,7 +350,7 @@ impl Array4 {
         aux_format: AuxFormat,
         ooo: bool,
     ) -> Result<Self, Error> {
-        let k = 1usize << lg_config_k;
+        let k = 1u32 << lg_config_k;
         let num_bytes = 1usize << (lg_config_k - 1);
 
         let hip_accum = cursor
@@ -364,7 +365,7 @@ impl Array4 {
         let aux_count = cursor
             .read_u32_le()
             .map_err(insufficient_data("aux_count"))?;
-        if num_at_cur_min == 0 || num_at_cur_min as usize > k || aux_count as usize > k {
+        if cur_min > 63 || num_at_cur_min == 0 || num_at_cur_min.saturating_add(aux_count) > k {
             return Err(Error::deserial("invalid HLL4 minimum or auxiliary count"));
         }
         let (aux_slots, compact) = match aux_format {
@@ -389,37 +390,9 @@ impl Array4 {
             .read_slice(required_bytes)
             .map_err(insufficient_data("HLL4 payload"))?;
         let (register_bytes, aux_bytes) = payload.split_at(num_bytes);
-        let mut actual_num_at_cur_min = 0;
-        let mut aux_nibble_count = 0;
-        for block in register_bytes.chunks(REGISTERS_PER_BLOCK / 2) {
-            let mut max_raw = 0;
-            let mut zeros = 0u8;
-            let mut tokens = 0u8;
-            for &byte in block {
-                for raw in [byte & 15, byte >> 4] {
-                    zeros += u8::from(raw == 0);
-                    tokens += u8::from(raw == AUX_TOKEN);
-                    max_raw = max_raw.max(raw);
-                }
-            }
-            if cur_min > 63 - max_raw {
-                return Err(Error::deserial("HLL4 register value exceeds 63"));
-            }
-            actual_num_at_cur_min += u32::from(zeros);
-            aux_nibble_count += u32::from(tokens);
-        }
-        if actual_num_at_cur_min != num_at_cur_min || aux_nibble_count != aux_count {
-            return Err(Error::deserial("HLL4 counts disagree with registers"));
-        }
+        let bytes = register_bytes.into();
 
-        let mut array = Self {
-            lg_config_k,
-            bytes: register_bytes.into(),
-            cur_min,
-            num_at_cur_min,
-            aux_map: None,
-            estimator: Estimator::from_serialized(hip_accum, kxq0, kxq1, ooo),
-        };
+        let mut aux_map = None;
         if aux_count > 0 {
             let mut aux = AuxMap::new(lg_config_k);
             for chunk in aux_bytes.chunks_exact(COUPON_SIZE_BYTES) {
@@ -429,7 +402,7 @@ impl Array4 {
                 }
                 let slot = coupon.slot() & ((1 << lg_config_k) - 1);
                 let value = coupon.value();
-                if array.get_raw(slot) != AUX_TOKEN || value < cur_min + AUX_TOKEN {
+                if value < cur_min + AUX_TOKEN || raw_register(register_bytes, slot) != AUX_TOKEN {
                     return Err(Error::deserial(
                         "HLL4 auxiliary entry disagrees with register",
                     ));
@@ -442,14 +415,23 @@ impl Array4 {
             if aux.len() != aux_count as usize {
                 return Err(Error::deserial("HLL4 auxiliary count disagrees with table"));
             }
-            array.aux_map = Some(aux);
+            aux_map = Some(aux);
         } else if aux_bytes.iter().any(|&b| b != 0) {
             return Err(Error::deserial(
                 "HLL4 empty auxiliary table contains a nonzero slot",
             ));
         }
 
-        Ok(array)
+        let estimator = Estimator::from_serialized(hip_accum, kxq0, kxq1, ooo);
+
+        Ok(Self {
+            lg_config_k,
+            bytes,
+            cur_min,
+            num_at_cur_min,
+            aux_map,
+            estimator,
+        })
     }
 
     /// Writes packed registers followed by compact auxiliary entries.
