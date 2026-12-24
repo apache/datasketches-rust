@@ -42,11 +42,10 @@
 //!
 //! [`QuantilesSketch::deserialize`] and [`QuantilesSketch::deserialize_frame`] read compact images
 //! for all supported item types, including `NonNanFloat<f64>`.
-//! [`DoublesDeserializer`] is named after DataSketches Java's `QuantilesDoublesSketch`, which
-//! stores `f64` values.
-//! If images may use the noncompact layout from `QuantilesDoublesSketch.toByteArray(false)`, use
-//! [`QuantilesSketch::deserialize_with`] or [`QuantilesSketch::deserialize_frame_with`] with
-//! [`DoublesDeserializer::new()`] to read both compact and noncompact `f64` images.
+//! [`QuantilesDeserializer::doubles()`] creates a [`QuantilesDeserializer`] specialized for
+//! `f64` (`NonNanFloat<f64>`) images. Pass it to [`QuantilesSketch::deserialize_with`] or
+//! [`QuantilesSketch::deserialize_frame_with`] to read both compact and noncompact layouts,
+//! including the noncompact format of DataSketches Java's `QuantilesDoublesSketch`.
 //!
 //! # Examples
 //!
@@ -69,6 +68,6 @@ mod serialization;
 mod sketch;
 mod sorted_view;
 
-pub use self::serialization::DoublesDeserializer;
+pub use self::serialization::QuantilesDeserializer;
 pub use self::sketch::QuantilesSketch;
 pub use self::sorted_view::SortedView;

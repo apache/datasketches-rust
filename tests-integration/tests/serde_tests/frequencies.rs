@@ -83,6 +83,14 @@ fn check_purged_round_trip<T: Eq + Hash + Value>(make_item: impl Fn(i64) -> T) {
     assert_eq!(restored.upper_bound(&make_item(0)), 1);
     assert_eq!(restored.serialize(), bytes);
 
+    for item in 0..13 {
+        restored.update(make_item(item));
+    }
+    assert_eq!(restored.num_retained(), 13);
+    assert_eq!(restored.maximum_error(), 1);
+    assert_eq!(restored.lg_cur_map_size(), sketch.lg_cur_map_size());
+    assert_eq!(restored.serialize()[4], bytes[4]);
+
     restored.reset();
     assert!(restored.is_empty());
     assert_eq!(restored.total_weight(), 0);
@@ -166,29 +174,18 @@ fn test_deserialize_rejects_zero_stream_weight() {
 }
 
 #[test]
-fn test_deserialize_rejects_counters_exceeding_stream_weight() {
+fn test_deserialize_checks_counter_sum_without_purge() {
     let mut sketch = FrequentItemsSketch::<i64>::new(32).unwrap();
     sketch.update(1);
     sketch.update(2);
     let bytes = sketch.serialize();
-    for stream_weight in [1, u64::MAX] {
+    for (first_weight, stream_weight) in [(1u64, 1u64), (1, 3), (u64::MAX, u64::MAX)] {
         let mut corrupt = bytes.clone();
         corrupt[16..24].copy_from_slice(&stream_weight.to_le_bytes());
-        // The second case would overflow while reconstructing the counters.
-        corrupt[32..40].copy_from_slice(&stream_weight.to_le_bytes());
+        corrupt[32..40].copy_from_slice(&first_weight.to_le_bytes());
         let error = FrequentItemsSketch::<i64>::deserialize(&corrupt).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::InvalidData);
     }
-}
-
-#[test]
-fn test_deserialize_rejects_unaccounted_weight_without_purge() {
-    let mut sketch = FrequentItemsSketch::<i64>::new(8).unwrap();
-    sketch.update(1);
-    let mut bytes = sketch.serialize();
-    bytes[16..24].copy_from_slice(&2u64.to_le_bytes());
-    let error = FrequentItemsSketch::<i64>::deserialize(&bytes).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::InvalidData);
 }
 
 #[test]
@@ -679,58 +676,17 @@ fn test_deserialize_empty_header_does_not_allocate_declared_map() {
 }
 
 #[test]
-fn test_deserialize_requires_reachable_map_size_without_purge() {
-    for (active_items, lg_cur) in [(1, 30), (6, 4)] {
-        let mut sketch = FrequentItemsSketch::<i64>::new(1 << lg_cur).unwrap();
-        for item in 0..active_items {
-            sketch.update(item);
-        }
-        let mut bytes = sketch.serialize();
-        bytes[4] = lg_cur;
-        let error = FrequentItemsSketch::<i64>::deserialize(&bytes).unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::InvalidData);
-    }
-
+fn test_deserialize_cpp_presized_map() {
+    // Matches datasketches-cpp frequent_items_sketch<int64_t>(4, 4) after update(42).
     let mut sketch = FrequentItemsSketch::<i64>::new(16).unwrap();
-    for item in 0..7 {
-        sketch.update(item);
-    }
-    let restored = FrequentItemsSketch::<i64>::deserialize(&sketch.serialize()).unwrap();
-    assert_eq!(restored.lg_cur_map_size(), 4);
-    assert_eq!(restored.num_retained(), 7);
-}
-
-#[test]
-fn test_deserialize_purged_map_grows_lazily() {
-    let mut sketch = FrequentItemsSketch::<i64>::new(8).unwrap();
-    for item in 0..7 {
-        sketch.update(item);
-    }
+    sketch.update(42);
     let mut bytes = sketch.serialize();
-    assert_eq!(bytes.len(), 32);
-    bytes[3] = 30;
-    bytes[4] = 30;
-    bytes[16..24].copy_from_slice(&1u64.to_le_bytes());
+    bytes[4] = 4;
 
-    let mut restored = FrequentItemsSketch::<i64>::deserialize(&bytes).unwrap();
-    assert_eq!(restored.lg_cur_map_size(), 30);
-    assert_eq!(restored.current_map_capacity(), (1usize << 30) * 3 / 4);
+    let restored = FrequentItemsSketch::<i64>::deserialize(&bytes).unwrap();
+    assert_eq!(restored.estimate(&42), 1);
+    assert_eq!(restored.current_map_capacity(), 12);
     assert_eq!(restored.serialize(), bytes);
-
-    for item in 0..7 {
-        restored.update(item);
-    }
-    let mut other = FrequentItemsSketch::new(8).unwrap();
-    other.update(0);
-    other.update(7);
-    restored.merge(&other);
-    assert_eq!(restored.total_weight(), 10);
-    assert_eq!(restored.maximum_error(), 1);
-    assert_eq!(restored.num_retained(), 8);
-    assert_eq!(restored.lower_bound(&0), 2);
-    assert_eq!(restored.lower_bound(&7), 1);
-    assert_eq!(restored.lg_cur_map_size(), 30);
-    assert_eq!(restored.serialize()[4], 30);
 }
 
 #[test]

@@ -141,7 +141,6 @@ impl<T> Row<T> {
 #[derive(Clone)]
 pub struct FrequentItemsSketch<T> {
     lg_max_map_size: u8,
-    // After a purge, the serialized map size can exceed the allocation needed for retained items.
     lg_cur_map_size: u8,
     offset: u64,
     stream_weight: u64,
@@ -163,7 +162,9 @@ impl<T> fmt::Debug for FrequentItemsSketch<T> {
 }
 
 impl<T> FrequentItemsSketch<T> {
-    /// Returns the current logical map capacity.
+    /// Returns the number of counters supported at the current logical map size.
+    ///
+    /// A deserialized sketch can allocate storage for these counters incrementally.
     pub fn current_map_capacity(&self) -> usize {
         map_capacity_for_lg(self.lg_cur_map_size)
     }
@@ -192,11 +193,7 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
     /// ```
     pub fn new(max_map_size: usize) -> Result<Self, Error> {
         let lg_max_map_size = lg_for_max_map_size(max_map_size)?;
-        Ok(Self::with_lg_map_sizes(
-            lg_max_map_size,
-            LG_MIN_MAP_SIZE,
-            LG_MIN_MAP_SIZE,
-        ))
+        Ok(Self::with_lg_map_sizes(lg_max_map_size, LG_MIN_MAP_SIZE))
     }
 
     /// Returns `true` if the total stream weight is zero.
@@ -334,7 +331,7 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
         self.lg_max_map_size
     }
 
-    /// Returns the current `lg_cur_map_size`.
+    /// Returns the base-2 logarithm of the current logical map size.
     pub fn lg_cur_map_size(&self) -> u8 {
         self.lg_cur_map_size
     }
@@ -488,7 +485,8 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
             .checked_add(other.stream_weight)
             .expect("total stream weight overflow");
         for (item, count) in other.hash_map.iter() {
-            self.update_with_weight_ref(item, count);
+            self.hash_map.adjust_or_put_value_ref(item, count);
+            self.maybe_resize_or_purge();
         }
         self.offset += other.offset;
         self.stream_weight = merged_total;
@@ -496,7 +494,7 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
 
     /// Resets the sketch to an empty state.
     pub fn reset(&mut self) {
-        *self = Self::with_lg_map_sizes(self.lg_max_map_size, LG_MIN_MAP_SIZE, LG_MIN_MAP_SIZE);
+        *self = Self::with_lg_map_sizes(self.lg_max_map_size, LG_MIN_MAP_SIZE);
     }
 
     /// Returns frequent items using the sketch maximum error as threshold.
@@ -586,7 +584,7 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
         }
     }
 
-    fn with_lg_map_sizes(lg_max_map_size: u8, lg_cur_map_size: u8, lg_alloc_map_size: u8) -> Self {
+    fn with_lg_map_sizes(lg_max_map_size: u8, lg_cur_map_size: u8) -> Self {
         assert!(
             lg_max_map_size <= LG_MAX_MAP_SIZE,
             "lg_max_map_size must not exceed {LG_MAX_MAP_SIZE}"
@@ -595,8 +593,7 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
             lg_cur_map_size <= lg_max_map_size,
             "lg_cur_map_size must not exceed lg_max_map_size"
         );
-        assert!(lg_alloc_map_size <= lg_cur_map_size);
-        let map = ReversePurgeItemHashMap::new(1 << lg_alloc_map_size);
+        let map = ReversePurgeItemHashMap::new(1 << lg_cur_map_size);
         let max_map_cap = map_capacity_for_lg(lg_max_map_size);
         let sample_size = SAMPLE_SIZE.min(max_map_cap);
         Self {
@@ -642,11 +639,7 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
         if is_empty {
             // datasketches-java also restores empty images at the minimum size. `lg_cur` carries
             // no item state here and must not control an eager allocation.
-            return Ok(Self::with_lg_map_sizes(
-                lg_max,
-                LG_MIN_MAP_SIZE,
-                LG_MIN_MAP_SIZE,
-            ));
+            return Ok(Self::with_lg_map_sizes(lg_max, LG_MIN_MAP_SIZE));
         }
 
         let active_items = cursor
@@ -672,14 +665,6 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
             ));
         }
         let offset_val = cursor.read_u64_le().map_err(insufficient_data("offset"))?;
-        if offset_val == 0
-            && lg_cur > LG_MIN_MAP_SIZE
-            && active_items <= map_capacity_for_lg(lg_cur - 1)
-        {
-            return Err(Error::deserial(
-                "too few active items for lg_cur_map_size without a purge",
-            ));
-        }
 
         // Each active item has an eight-byte weight before its encoded key. Check
         // that lower bound before trusting the count for `Vec` preallocation.
@@ -716,16 +701,20 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
         }
 
         let items = cursor.read_values::<T>(active_items)?;
+        // A purge or a larger starting map in datasketches-cpp can leave a sparse map.
+        // Preserve its logical size on the wire, but allocate only for the retained keys.
         let mut lg_alloc = LG_MIN_MAP_SIZE;
         while map_capacity_for_lg(lg_alloc) < active_items {
             lg_alloc += 1;
         }
-        let mut sketch = Self::with_lg_map_sizes(lg_max, lg_cur, lg_alloc);
+        let mut sketch = Self::with_lg_map_sizes(lg_max, lg_alloc);
         for (item, value) in items.into_iter().zip(values) {
-            if !sketch.hash_map.insert_unique(item, value) {
-                return Err(Error::deserial("duplicate item in frequent items sketch"));
-            }
+            sketch.hash_map.adjust_or_put_value(item, value);
         }
+        if sketch.num_retained() != active_items {
+            return Err(Error::deserial("duplicate item in frequent items sketch"));
+        }
+        sketch.lg_cur_map_size = lg_cur;
         sketch.stream_weight = stream_weight;
         sketch.offset = offset_val;
         Ok(sketch)
