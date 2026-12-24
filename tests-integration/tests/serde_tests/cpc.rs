@@ -370,6 +370,7 @@ fn rejects_coupon_counts_inconsistent_with_compressed_preamble() {
     for (num_coupons, flags) in [
         (1u32, WINDOW),        // Sparse requires a table.
         (8, TABLE),            // Pinned requires a window.
+        (950, WINDOW),         // An eight-column window cannot start at 57.
         (64 * 16 + 1, WINDOW), // Exceeds the coupon space even with a sliding window.
     ] {
         let mut bytes = sparse.clone();

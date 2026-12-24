@@ -77,4 +77,21 @@ pub fn register(runner: &mut Runner) {
         2_500_000,
         |b| deserialize(b, 64, FINE_MAX_BUCKETS, FINE_ALPHA),
     );
+    runner.case(
+        format!("uddsketch::serde::serialize_compressed/{FINE_MAX_BUCKETS}"),
+        20_000,
+        |b| {
+            let sketch = build_sketch_with_alpha(&values(100_000), FINE_MAX_BUCKETS, FINE_ALPHA);
+            b.bench_local(|| black_box(&sketch).serialize_compressed());
+        },
+    );
+    runner.case(
+        format!("uddsketch::serde::deserialize_compressed/{FINE_MAX_BUCKETS}"),
+        16_000,
+        |b| {
+            let sketch = build_sketch_with_alpha(&values(100_000), FINE_MAX_BUCKETS, FINE_ALPHA);
+            let bytes = sketch.serialize_compressed();
+            b.bench_local(|| UddSketch::deserialize(black_box(&bytes)).unwrap());
+        },
+    );
 }

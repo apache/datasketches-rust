@@ -141,7 +141,7 @@ impl<T> Row<T> {
 #[derive(Clone)]
 pub struct FrequentItemsSketch<T> {
     lg_max_map_size: u8,
-    cur_map_cap: usize,
+    lg_cur_map_size: u8,
     offset: u64,
     stream_weight: u64,
     sample_size: usize,
@@ -152,12 +152,21 @@ impl<T> fmt::Debug for FrequentItemsSketch<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("FrequentItemsSketch")
             .field("lg_max_map_size", &self.lg_max_map_size)
-            .field("cur_map_cap", &self.cur_map_cap)
+            .field("cur_map_cap", &self.current_map_capacity())
             .field("is_empty", &(self.stream_weight == 0))
             .field("num_retained", &self.hash_map.num_active())
             .field("total_weight", &self.stream_weight)
             .field("maximum_error", &self.offset)
             .finish()
+    }
+}
+
+impl<T> FrequentItemsSketch<T> {
+    /// Returns the number of counters supported at the current logical map size.
+    ///
+    /// A deserialized sketch can allocate storage for these counters incrementally.
+    pub fn current_map_capacity(&self) -> usize {
+        map_capacity_for_lg(self.lg_cur_map_size)
     }
 }
 
@@ -312,13 +321,6 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
         map_capacity_for_lg(self.lg_max_map_size)
     }
 
-    /// Returns the current map capacity.
-    ///
-    /// This is the number of counters supported before resizing or purging.
-    pub fn current_map_capacity(&self) -> usize {
-        self.cur_map_cap
-    }
-
     /// Returns the configured maximum map size.
     pub fn max_map_size(&self) -> usize {
         1 << self.lg_max_map_size
@@ -329,9 +331,9 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
         self.lg_max_map_size
     }
 
-    /// Returns the current `lg_cur_map_size`.
+    /// Returns the base-2 logarithm of the current logical map size.
     pub fn lg_cur_map_size(&self) -> u8 {
-        self.hash_map.lg_length()
+        self.lg_cur_map_size
     }
 
     /// Returns an estimate of the sketch's memory usage in bytes.
@@ -568,10 +570,10 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
     }
 
     fn maybe_resize_or_purge(&mut self) {
-        if self.hash_map.num_active() > self.cur_map_cap {
+        if self.hash_map.num_active() > self.hash_map.capacity() {
             if self.hash_map.lg_length() < self.lg_max_map_size {
                 self.hash_map.resize(self.hash_map.len() * 2);
-                self.cur_map_cap = self.hash_map.capacity();
+                self.lg_cur_map_size = self.lg_cur_map_size.max(self.hash_map.lg_length());
             } else {
                 let delta = self.hash_map.purge(self.sample_size);
                 self.offset += delta;
@@ -583,23 +585,20 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
     }
 
     fn with_lg_map_sizes(lg_max_map_size: u8, lg_cur_map_size: u8) -> Self {
-        let lg_max = lg_max_map_size.max(LG_MIN_MAP_SIZE);
-        let lg_cur = lg_cur_map_size.max(LG_MIN_MAP_SIZE);
         assert!(
-            lg_max <= LG_MAX_MAP_SIZE,
+            lg_max_map_size <= LG_MAX_MAP_SIZE,
             "lg_max_map_size must not exceed {LG_MAX_MAP_SIZE}"
         );
         assert!(
-            lg_cur <= lg_max,
+            lg_cur_map_size <= lg_max_map_size,
             "lg_cur_map_size must not exceed lg_max_map_size"
         );
-        let map = ReversePurgeItemHashMap::new(1 << lg_cur);
-        let cur_map_cap = map.capacity();
-        let max_map_cap = map_capacity_for_lg(lg_max);
+        let map = ReversePurgeItemHashMap::new(1 << lg_cur_map_size);
+        let max_map_cap = map_capacity_for_lg(lg_max_map_size);
         let sample_size = SAMPLE_SIZE.min(max_map_cap);
         Self {
-            lg_max_map_size: lg_max,
-            cur_map_cap,
+            lg_max_map_size,
+            lg_cur_map_size,
             offset: 0,
             stream_weight: 0,
             sample_size,
@@ -695,11 +694,27 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
             ));
         }
 
-        let items = cursor.read_values::<T>(active_items)?;
-        let mut sketch = Self::with_lg_map_sizes(lg_max, lg_cur);
-        for (item, value) in items.into_iter().zip(values) {
-            sketch.update_with_weight(item, value);
+        if offset_val == 0 && remaining_weight != 0 {
+            return Err(Error::deserial(
+                "item weights must sum to total stream weight without a purge",
+            ));
         }
+
+        let items = cursor.read_values::<T>(active_items)?;
+        // A purge or a larger starting map in datasketches-cpp can leave a sparse map.
+        // Preserve its logical size on the wire, but allocate only for the retained keys.
+        let mut lg_alloc = LG_MIN_MAP_SIZE;
+        while map_capacity_for_lg(lg_alloc) < active_items {
+            lg_alloc += 1;
+        }
+        let mut sketch = Self::with_lg_map_sizes(lg_max, lg_alloc);
+        for (item, value) in items.into_iter().zip(values) {
+            sketch.hash_map.adjust_or_put_value(item, value);
+        }
+        if sketch.num_retained() != active_items {
+            return Err(Error::deserial("duplicate item in frequent items sketch"));
+        }
+        sketch.lg_cur_map_size = lg_cur;
         sketch.stream_weight = stream_weight;
         sketch.offset = offset_val;
         Ok(sketch)
@@ -750,7 +765,7 @@ impl<T: Value> FrequentItemsSketch<T> {
             bytes.write_u8(SERIAL_VERSION);
             bytes.write_u8(Family::FREQUENCY.id);
             bytes.write_u8(self.lg_max_map_size);
-            bytes.write_u8(self.hash_map.lg_length());
+            bytes.write_u8(self.lg_cur_map_size);
             bytes.write_u8(EMPTY_FLAG_MASK);
             bytes.write_u16_le(0); // unused
             return bytes.into_bytes();
@@ -765,7 +780,7 @@ impl<T: Value> FrequentItemsSketch<T> {
         bytes.write_u8(SERIAL_VERSION);
         bytes.write_u8(Family::FREQUENCY.id);
         bytes.write_u8(self.lg_max_map_size);
-        bytes.write_u8(self.hash_map.lg_length());
+        bytes.write_u8(self.lg_cur_map_size);
         bytes.write_u8(0); // flags
         bytes.write_u16_le(0); // unused
 

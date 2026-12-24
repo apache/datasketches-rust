@@ -743,6 +743,7 @@ impl<T: CountMinValue> CountMinSketch<T> {
         }
     }
 
+    #[inline]
     fn bucket_index<I: Hash>(&self, item: &I, seed: u64) -> usize {
         self.buckets
             .index(self.serial_version.hash_item(item, seed))

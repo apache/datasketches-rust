@@ -84,6 +84,20 @@ impl<T: Clone + Ord> SortedView<T> {
         self.total_weight
     }
 
+    /// Returns the items and their individual weights in nondecreasing order.
+    ///
+    /// Equal items may appear more than once. The weights include any adjustments
+    /// for missing stream extrema and sum to [`Self::total_weight`].
+    #[must_use = "iterators are lazy and do nothing unless consumed"]
+    pub fn iter(&self) -> impl Iterator<Item = (&T, u64)> {
+        let mut previous = 0;
+        self.entries.iter().map(move |entry| {
+            let weight = entry.cumulative_weight - previous;
+            previous = entry.cumulative_weight;
+            (&entry.item, weight)
+        })
+    }
+
     /// Returns the approximate normalized rank of `item`.
     ///
     /// Returns `None` if the view is empty.
