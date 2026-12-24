@@ -113,12 +113,7 @@ fn compact_header(
     num_entries: usize,
     value_size: usize,
 ) -> SketchBytes {
-    let summary_size = usize::from(num_values)
-        .checked_mul(value_size)
-        .expect("ArrayOfNumbers summary length overflows usize");
-    let entry_size = size_of::<u64>()
-        .checked_add(summary_size)
-        .expect("ArrayOfNumbers entry length overflows usize");
+    let entry_size = size_of::<u64>() + usize::from(num_values) * value_size;
     let payload_size = num_entries
         .checked_mul(entry_size)
         .expect("ArrayOfNumbers entry payload length overflows usize");
@@ -258,12 +253,7 @@ pub fn deserialize_compact<T: ArrayOfNumbersValue>(
     }
 
     let stride = usize::from(num_values);
-    let summary_size = stride.checked_mul(size_of::<T>()).ok_or_else(|| {
-        Error::insufficient_data_of("ArrayOfNumbers entries", "summary length overflows usize")
-    })?;
-    let entry_size = size_of::<u64>().checked_add(summary_size).ok_or_else(|| {
-        Error::insufficient_data_of("ArrayOfNumbers entries", "entry length overflows usize")
-    })?;
+    let entry_size = size_of::<u64>() + stride * size_of::<T>();
     let required_bytes = num_entries.checked_mul(entry_size).ok_or_else(|| {
         Error::insufficient_data_of("ArrayOfNumbers entries", "payload length overflows usize")
     })?;
@@ -297,9 +287,7 @@ pub fn deserialize_compact<T: ArrayOfNumbersValue>(
         hashes.push(hash);
     }
 
-    let num_items = num_entries.checked_mul(stride).ok_or_else(|| {
-        Error::insufficient_data_of("ArrayOfNumbers entries", "value count overflows usize")
-    })?;
+    let num_items = num_entries * stride;
     let mut values = Vec::with_capacity(num_items);
     for _ in 0..num_items {
         values.push(T::read_le(&mut cursor)?);
