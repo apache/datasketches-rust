@@ -15,24 +15,187 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use crate::codec::SketchBytes;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
+use crate::codec::assert::ensure_preamble_ints_is;
+use crate::codec::assert::ensure_serial_version_is;
+use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
+use crate::cpc::Flavor;
+use crate::cpc::MAX_LG_K;
+use crate::cpc::MIN_LG_K;
 use crate::cpc::compression::encode_window;
 use crate::cpc::compression::estimated_encoded_pair_bytes;
 use crate::cpc::compression::estimated_encoded_window_bytes;
+use crate::cpc::determine_flavor;
+use crate::error::Error;
 
-pub const SERIAL_VERSION: u8 = 1;
-pub const FLAG_COMPRESSED: u8 = 1;
-pub const FLAG_HAS_HIP: u8 = 2;
-pub const FLAG_HAS_TABLE: u8 = 3;
-pub const FLAG_HAS_WINDOW: u8 = 4;
+const SERIAL_VERSION: u8 = 1;
+const FLAG_COMPRESSED: u8 = 1;
+const FLAG_HAS_HIP: u8 = 2;
+const FLAG_HAS_TABLE: u8 = 3;
+const FLAG_HAS_WINDOW: u8 = 4;
 
-pub fn make_preamble_ints(
-    num_coupons: u32,
-    has_hip: bool,
-    has_table: bool,
-    has_window: bool,
-) -> u8 {
+#[derive(Debug, Clone, Copy)]
+pub struct HipValues {
+    pub kxp: f64,
+    pub est_accum: f64,
+}
+
+/// Compressed CPC wire layouts after the fixed eight-byte header, in field order:
+///
+/// - Empty: no fields, even with `FLAG_HAS_HIP`.
+/// - Table only: `num_coupons`, `table_data_words`, optional HIP. The table has `num_coupons`
+///   entries.
+/// - Window only: `num_coupons`, `window_data_words`, optional HIP. The table has zero entries.
+/// - Table and window: `num_coupons`, `table_num_entries`, optional HIP, `table_data_words`,
+///   `window_data_words`.
+///
+/// The HIP pair (`kxp: f64`, `hip_est_accum: f64`) precedes the lengths only in the combined
+/// layout. Payload bytes follow in window-first, then table order.
+pub struct CompressedPreamble {
+    pub lg_k: u8,
+    pub first_interesting_column: u8,
+    pub seed_hash: u16,
+    /// Fresh empty sketches set `FLAG_HAS_HIP` without writing HIP values, so `!has_hip`
+    /// determines the merge flag.
+    pub has_hip: bool,
+    pub flavor: Flavor,
+    pub num_coupons: u32,
+    pub table_num_entries: u32,
+    pub table_data_words: usize,
+    pub window_data_words: usize,
+    pub hip: Option<HipValues>,
+}
+
+impl CompressedPreamble {
+    pub fn read(cursor: &mut BytesReader<'_>) -> Result<Self, Error> {
+        let preamble_ints = cursor
+            .read_u8()
+            .map_err(insufficient_data("preamble_ints"))?;
+        let serial_version = cursor
+            .read_u8()
+            .map_err(insufficient_data("serial_version"))?;
+        let family_id = cursor.read_u8().map_err(insufficient_data("family_id"))?;
+        Family::CPC.validate_id(family_id)?;
+        ensure_serial_version_is(SERIAL_VERSION, serial_version)?;
+
+        let lg_k = cursor.read_u8().map_err(insufficient_data("lg_k"))?;
+        let first_interesting_column = cursor
+            .read_u8()
+            .map_err(insufficient_data("first_interesting_column"))?;
+        if !(MIN_LG_K..=MAX_LG_K).contains(&lg_k) {
+            return Err(Error::deserial(format!("lg_k out of range; got {}", lg_k)));
+        }
+        if first_interesting_column > 63 {
+            return Err(Error::deserial(format!(
+                "first_interesting_column out of range; got {}",
+                first_interesting_column
+            )));
+        }
+
+        let flags = cursor.read_u8().map_err(insufficient_data("flags"))?;
+        if flags & (1 << FLAG_COMPRESSED) == 0 {
+            return Err(Error::deserial("only compressed sketches are supported"));
+        }
+        let has_hip = flags & (1 << FLAG_HAS_HIP) != 0;
+        let has_table = flags & (1 << FLAG_HAS_TABLE) != 0;
+        let has_window = flags & (1 << FLAG_HAS_WINDOW) != 0;
+
+        let seed_hash = cursor
+            .read_u16_le()
+            .map_err(insufficient_data("seed_hash"))?;
+
+        let num_coupons = if has_table || has_window {
+            read_u32(cursor, "num_coupons")?
+        } else {
+            0
+        };
+        if u64::from(num_coupons) > 64 * (1u64 << lg_k) {
+            return Err(Error::deserial(format!(
+                "num_coupons ({}) exceeds coupon space for lg_k = {}",
+                num_coupons, lg_k
+            )));
+        }
+
+        // A valid sketch stores a sliding window exactly for the pinned and sliding flavors, and
+        // stores its coupons in the surprising-value table for the sparse and hybrid flavors. The
+        // flavor is fully determined by `lg_k` and `num_coupons`, so the flags must agree with it.
+        let flavor = determine_flavor(lg_k, num_coupons);
+        let window_expected = matches!(flavor, Flavor::Pinned | Flavor::Sliding);
+        if has_window != window_expected {
+            return Err(Error::deserial(format!(
+                "sliding-window flag ({}) is inconsistent with the {:?} flavor",
+                has_window, flavor
+            )));
+        }
+        if matches!(flavor, Flavor::Empty) && has_table {
+            return Err(Error::deserial(
+                "table flag must be unset for the Empty flavor",
+            ));
+        }
+        if matches!(flavor, Flavor::Sparse | Flavor::Hybrid) && !has_table {
+            return Err(Error::deserial(format!(
+                "table flag is unset but required for the {:?} flavor",
+                flavor
+            )));
+        }
+
+        let expected_preamble_ints =
+            make_preamble_ints(num_coupons, has_hip, has_table, has_window);
+        ensure_preamble_ints_is(expected_preamble_ints, preamble_ints)?;
+
+        let (table_num_entries, table_data_words, window_data_words, hip) =
+            match (has_table, has_window) {
+                (false, false) => (0, 0, 0, None),
+                (true, false) => {
+                    let words = read_u32(cursor, "table_data_words")?;
+                    (num_coupons, words, 0, read_hip(cursor, has_hip)?)
+                }
+                (false, true) => {
+                    let words = read_u32(cursor, "window_data_words")?;
+                    (0, 0, words, read_hip(cursor, has_hip)?)
+                }
+                (true, true) => {
+                    let entries = read_u32(cursor, "table_num_entries")?;
+                    let hip = read_hip(cursor, has_hip)?;
+                    let table_words = read_u32(cursor, "table_data_words")?;
+                    let window_words = read_u32(cursor, "window_data_words")?;
+                    (entries, table_words, window_words, hip)
+                }
+            };
+        Ok(Self {
+            lg_k,
+            first_interesting_column,
+            seed_hash,
+            has_hip,
+            flavor,
+            num_coupons,
+            table_num_entries,
+            table_data_words: table_data_words as usize,
+            window_data_words: window_data_words as usize,
+            hip,
+        })
+    }
+}
+
+fn read_u32(cursor: &mut BytesReader<'_>, field: &'static str) -> Result<u32, Error> {
+    cursor.read_u32_le().map_err(insufficient_data(field))
+}
+
+fn read_hip(cursor: &mut BytesReader<'_>, has_hip: bool) -> Result<Option<HipValues>, Error> {
+    if !has_hip {
+        return Ok(None);
+    }
+    Ok(Some(HipValues {
+        kxp: cursor.read_f64_le().map_err(insufficient_data("kxp"))?,
+        est_accum: cursor
+            .read_f64_le()
+            .map_err(insufficient_data("hip_est_accum"))?,
+    }))
+}
+
+fn make_preamble_ints(num_coupons: u32, has_hip: bool, has_table: bool, has_window: bool) -> u8 {
     let mut preamble_ints = 2;
     if num_coupons > 0 {
         preamble_ints += 1; // number of coupons
@@ -65,7 +228,7 @@ pub fn serialize_compressed<W, F>(
 ) -> Vec<u8>
 where
     W: IntoIterator<Item = u8>,
-    F: FnOnce(&mut SketchBytes) -> usize,
+    F: FnOnce(&mut BytesWriter) -> usize,
 {
     let has_hip = hip.is_some();
     let has_window = window.is_some();
@@ -83,7 +246,7 @@ where
         window_bytes + estimated_encoded_pair_bytes(table_num_entries, lg_k)
     };
 
-    let mut bytes = SketchBytes::with_capacity(header_bytes + payload_bytes);
+    let mut bytes = BytesWriter::with_capacity(header_bytes + payload_bytes);
     bytes.write_u8(preamble_ints);
     bytes.write_u8(SERIAL_VERSION);
     bytes.write_u8(Family::CPC.id);
@@ -106,8 +269,7 @@ where
         // if there is no window it is the same as number of coupons
         bytes.write_u32_le(table_num_entries);
         words_offset += 4;
-        // HIP values can be in two different places in the sequence of fields
-        // this is the first HIP decision point
+        // See CompressedPreamble: HIP precedes both lengths in the combined layout.
         if let Some((kxp, hip_est_accum)) = hip {
             bytes.write_f64_le(kxp);
             bytes.write_f64_le(hip_est_accum);
@@ -123,7 +285,7 @@ where
     if has_window {
         bytes.write_u32_le(0);
     }
-    // this is the second HIP decision point
+    // See CompressedPreamble: HIP follows the length in single-payload layouts.
     if !(has_table && has_window) {
         if let Some((kxp, hip_est_accum)) = hip {
             bytes.write_f64_le(kxp);

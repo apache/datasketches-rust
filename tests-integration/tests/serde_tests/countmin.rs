@@ -18,15 +18,15 @@
 use std::fs;
 use std::hash::Hash;
 
+use datasketches::codec::SeededDeserializer;
 use datasketches::countmin::CountMinSketch;
 use datasketches::countmin::CountMinValue;
 use datasketches::error::ErrorKind;
 use datasketches::hash::value::natural_extend;
 use datasketches::hash::value::raw_bytes;
-use googletest::assert_that;
-use googletest::prelude::contains_substring;
 use tests_integration::ZERO_HASH_SEED;
 
+use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
 fn sketch_snapshot<T: CountMinValue>(sketch: &CountMinSketch<T>) -> (u8, u32, u64, T, Vec<u8>) {
@@ -218,7 +218,8 @@ fn rust_v1_custom_seed_image() -> Vec<u8> {
 #[test]
 fn legacy_rust_v1_image_preserves_queries_updates_and_merges() {
     let image = rust_v1_custom_seed_image();
-    let mut sketch = CountMinSketch::<u64>::deserialize_with_seed(&image, 123).unwrap();
+    let mut sketch =
+        CountMinSketch::<u64>::deserialize_with(&image, SeededDeserializer::new(123)).unwrap();
     assert_eq!(sketch.total_weight(), 10);
     assert_eq!(sketch.estimate(1u64), 10);
     assert_eq!(sketch.serialize(), image);
@@ -228,7 +229,8 @@ fn legacy_rust_v1_image_preserves_queries_updates_and_merges() {
     assert_eq!(sketch.estimate(1u64), 15);
     assert_eq!(sketch.serialize()[1], 1);
 
-    let mut merged = CountMinSketch::<u64>::deserialize_with_seed(&image, 123).unwrap();
+    let mut merged =
+        CountMinSketch::<u64>::deserialize_with(&image, SeededDeserializer::new(123)).unwrap();
     merged.merge(&sketch).unwrap();
     assert_eq!(merged.total_weight(), 25);
     assert_eq!(merged.estimate(1u64), 25);
@@ -236,8 +238,11 @@ fn legacy_rust_v1_image_preserves_queries_updates_and_merges() {
 
 #[test]
 fn rejects_merge_across_serial_versions() {
-    let legacy =
-        CountMinSketch::<u64>::deserialize_with_seed(&rust_v1_custom_seed_image(), 123).unwrap();
+    let legacy = CountMinSketch::<u64>::deserialize_with(
+        &rust_v1_custom_seed_image(),
+        SeededDeserializer::new(123),
+    )
+    .unwrap();
     let mut current = CountMinSketch::<u64>::with_seed(1, 5, 123).unwrap();
     current.update_with_weight(1u64, 10);
     let before = current.clone();
@@ -287,9 +292,10 @@ fn assert_v1_snapshot(
     expected_total_weight: u64,
 ) {
     let path = serialization_test_data(dir, filename);
-    let bytes = fs::read(&path).unwrap();
+    let mut bytes = fs::read(&path).unwrap();
 
-    let sketch = CountMinSketch::<u64>::deserialize_with_seed(&bytes, seed).unwrap();
+    let sketch =
+        CountMinSketch::<u64>::deserialize_with(&bytes, SeededDeserializer::new(seed)).unwrap();
 
     assert_eq!(sketch.num_hashes(), expected_num_hashes);
     assert_eq!(sketch.num_buckets(), expected_num_buckets);
@@ -299,6 +305,13 @@ fn assert_v1_snapshot(
 
     let roundtrip = sketch.serialize();
     assert_eq!(roundtrip, bytes, "round-trip bytes differ for {filename}");
+    bytes.push(0);
+    assert_eq!(
+        CountMinSketch::<u64>::deserialize_with(&bytes, SeededDeserializer::new(seed))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData,
+    );
 }
 
 #[test]
@@ -347,8 +360,9 @@ fn test_deserialize_cpp_snapshot_with_wrong_seed() {
     let path = serialization_test_data("cpp_generated_files", "count_min_non_empty_cpp.sk");
     let bytes = fs::read(&path).unwrap();
 
-    let err = CountMinSketch::<u64>::deserialize_with_seed(&bytes, 9000).unwrap_err();
-    assert_that!(err.message(), contains_substring("incompatible seed hash"));
+    let err =
+        CountMinSketch::<u64>::deserialize_with(&bytes, SeededDeserializer::new(9000)).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
 }
 
 #[test]
@@ -359,7 +373,8 @@ fn zero_seed_hash_uses_the_callers_error_kind() {
     let path = serialization_test_data("cpp_generated_files", "count_min_empty_cpp.sk");
     let bytes = fs::read(&path).unwrap();
     let deserialization_error =
-        CountMinSketch::<u64>::deserialize_with_seed(&bytes, ZERO_HASH_SEED).unwrap_err();
+        CountMinSketch::<u64>::deserialize_with(&bytes, SeededDeserializer::new(ZERO_HASH_SEED))
+            .unwrap_err();
     assert_eq!(deserialization_error.kind(), ErrorKind::InvalidData);
 }
 
@@ -379,7 +394,7 @@ fn assert_v2_snapshot(dir: &str, filename: &str, seed: u64, n: u64) {
                 .kind(),
             ErrorKind::InvalidData
         );
-        CountMinSketch::<i64>::deserialize_with_seed(&bytes, seed).unwrap()
+        CountMinSketch::<i64>::deserialize_with(&bytes, SeededDeserializer::new(seed)).unwrap()
     };
 
     let expected_total_weight = (n * (n + 3) / 2) as i64;
@@ -484,7 +499,8 @@ fn test_serialize_deserialize_non_empty_u64() {
         sketch.update(i);
     }
     let bytes = sketch.serialize();
-    let decoded = CountMinSketch::<u64>::deserialize_with_seed(&bytes, 123).unwrap();
+    let decoded =
+        CountMinSketch::<u64>::deserialize_with(&bytes, SeededDeserializer::new(123)).unwrap();
     assert_eq!(decoded.total_weight(), sketch.total_weight());
     assert_eq!(decoded.estimate(42u64), sketch.estimate(42u64));
 }
@@ -497,4 +513,20 @@ fn test_truncated_non_empty_payload_is_rejected_before_table_allocation() {
 
     let error = CountMinSketch::<i64>::deserialize(&bytes).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidData);
+}
+
+#[test]
+fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
+    let first = CountMinSketch::<u64>::new(3, 32).unwrap().serialize();
+    let mut sketch = CountMinSketch::<u64>::with_seed(3, 32, 123).unwrap();
+    sketch.update(7);
+    let second = sketch.serialize();
+    let (decoded_first, decoded_second) = assert_deserialize_frames(
+        &first,
+        &second,
+        CountMinSketch::<u64>::deserialize_frame,
+        |bytes| CountMinSketch::<u64>::deserialize_frame_with(bytes, SeededDeserializer::new(123)),
+    );
+    assert_eq!(decoded_first.total_weight(), 0);
+    assert_eq!(decoded_second.total_weight(), 1);
 }

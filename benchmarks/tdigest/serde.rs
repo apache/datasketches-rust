@@ -19,6 +19,7 @@ use std::hint::black_box;
 
 use benchmarks::Bencher;
 use benchmarks::Runner;
+use datasketches::tdigest::TDigest;
 use datasketches::tdigest::TDigestMut;
 
 use super::support::DEFAULT_DIGEST_K;
@@ -66,14 +67,14 @@ fn partial_lifecycle_by_k(bencher: Bencher, k: u16) {
 }
 
 fn serialize_small_partial_groups(bencher: Bencher) {
-    let digests = partial_digests(PARTIAL_GROUPS, SMALL_ROWS_PER_PARTIAL);
+    // Freeze once to avoid per-round TDigestMut clones since TDigest::serialize takes &self.
+    let digests = partial_digests(PARTIAL_GROUPS, SMALL_ROWS_PER_PARTIAL)
+        .into_iter()
+        .map(TDigestMut::freeze)
+        .collect::<Vec<_>>();
 
     bencher.bench_local(|| {
-        let mut digests = digests.clone();
-        let bytes = digests
-            .iter_mut()
-            .map(TDigestMut::serialize)
-            .collect::<Vec<_>>();
+        let bytes = digests.iter().map(TDigest::serialize).collect::<Vec<_>>();
         black_box(bytes)
     });
 }
@@ -91,14 +92,13 @@ fn deserialize_small_partial_groups(bencher: Bencher) {
 }
 
 fn serialize_partial_groups(bencher: Bencher) {
-    let digests = partial_digests_with(DEFAULT_DIGEST_K, PARTIAL_GROUPS, ROWS_PER_PARTIAL);
+    let digests = partial_digests_with(DEFAULT_DIGEST_K, PARTIAL_GROUPS, ROWS_PER_PARTIAL)
+        .into_iter()
+        .map(TDigestMut::freeze)
+        .collect::<Vec<_>>();
 
     bencher.bench_local(|| {
-        let mut digests = digests.clone();
-        let bytes = digests
-            .iter_mut()
-            .map(TDigestMut::serialize)
-            .collect::<Vec<_>>();
+        let bytes = digests.iter().map(TDigest::serialize).collect::<Vec<_>>();
         black_box(bytes)
     });
 }
@@ -139,7 +139,7 @@ pub fn register(runner: &mut Runner) {
     }
     runner.case(
         "tdigest::serde::serialize_small_partial_groups",
-        10_000,
+        25_000,
         serialize_small_partial_groups,
     );
     runner.case(
@@ -149,7 +149,7 @@ pub fn register(runner: &mut Runner) {
     );
     runner.case(
         "tdigest::serde::serialize_partial_groups",
-        4_000,
+        8_000,
         serialize_partial_groups,
     );
     runner.case(

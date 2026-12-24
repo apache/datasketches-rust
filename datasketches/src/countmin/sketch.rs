@@ -19,8 +19,11 @@ use std::fmt;
 use std::hash::Hash;
 use std::hash::Hasher;
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
+use crate::codec::Deserializer;
+use crate::codec::FrameDeserializer;
+use crate::codec::SeededDeserializer;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -465,7 +468,7 @@ impl<T: CountMinValue> CountMinSketch<T> {
         Ok(())
     }
 
-    /// Serializes this sketch into the Count-Min binary format.
+    /// Serializes this sketch into bytes in the Count-Min binary format.
     ///
     /// The serialized data can be read by other DataSketches implementations when using `i64`
     /// counters and the current format. A sketch restored by [`deserialize`](Self::deserialize)
@@ -490,7 +493,7 @@ impl<T: CountMinValue> CountMinSketch<T> {
         } else {
             value_size + (self.counts.len() * value_size)
         };
-        let mut bytes = SketchBytes::with_capacity(header_size + payload_size);
+        let mut bytes = BytesWriter::with_capacity(header_size + payload_size);
 
         bytes.write_u8(PREAMBLE_LONGS_SHORT);
         bytes.write_u8(self.serial_version as u8);
@@ -511,14 +514,19 @@ impl<T: CountMinValue> CountMinSketch<T> {
             return bytes.into_bytes();
         }
 
-        bytes.write(&self.total_weight.to_bytes());
+        bytes.write_slice(&self.total_weight.to_bytes());
         for count in &self.counts {
-            bytes.write(&count.to_bytes());
+            bytes.write_slice(&count.to_bytes());
         }
         bytes.into_bytes()
     }
 
-    /// Deserializes a sketch from bytes using the default seed.
+    /// Deserializes a sketch from bytes using the default hash seed.
+    ///
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer, or [`Self::deserialize_with`]
+    /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
+    /// seed.
     ///
     /// Also accepts data serialized by other DataSketches implementations when using `i64` counters
     /// and the current format. Legacy version 1 images are also accepted; they retain their
@@ -528,8 +536,9 @@ impl<T: CountMinValue> CountMinSketch<T> {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is malformed, its serialization version is unsupported,
-    /// or its seed hash does not match the default seed.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. The
+    /// version must be supported and the stored seed hash must match the default seed hash.
     ///
     /// # Examples
     ///
@@ -543,43 +552,80 @@ impl<T: CountMinValue> CountMinSketch<T> {
     /// assert!(decoded.estimate(1i64) >= 1);
     /// ```
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        Self::deserialize_with_seed(bytes, DEFAULT_UPDATE_SEED)
+        Self::deserialize_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
     }
 
-    /// Deserializes a sketch from bytes using the provided seed.
+    /// Deserializes a complete sketch from `bytes` using the supplied [`Deserializer`].
     ///
-    /// Also accepts data serialized by other DataSketches implementations when using `i64` counters
-    /// and the current format. The format and counter requirements are the same as for
-    /// [`deserialize`](Self::deserialize).
+    /// # Deserializers
+    ///
+    /// * [`SeededDeserializer`] decodes the complete slice with the supplied hash seed and rejects
+    ///   trailing bytes.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is malformed, its serialization version is unsupported,
-    /// its seed hash does not match `seed`, or `seed` itself computes to the reserved zero seed
-    /// hash.
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
+    /// malformed, violates the sketch's invariants, or contains trailing bytes. The supplied seed's
+    /// 16-bit hash must be nonzero and match any seed hash validated by the format.
     ///
     /// # Examples
     ///
     /// ```
+    /// use datasketches::codec::SeededDeserializer;
     /// use datasketches::countmin::CountMinSketch;
     ///
     /// let mut sketch = CountMinSketch::<i64>::with_seed(4, 64, 7).unwrap();
     /// sketch.update(1i64);
     /// let bytes = sketch.serialize();
-    /// let decoded = CountMinSketch::<i64>::deserialize_with_seed(&bytes, 7).unwrap();
+    /// let decoded =
+    ///     CountMinSketch::<i64>::deserialize_with(&bytes, SeededDeserializer::new(7)).unwrap();
     /// assert!(decoded.estimate(1i64) >= 1);
     /// ```
-    pub fn deserialize_with_seed(bytes: &[u8], seed: u64) -> Result<Self, Error> {
-        fn read_value<T: CountMinValue>(
-            cursor: &mut SketchSlice<'_>,
-            tag: &'static str,
-        ) -> Result<T, Error> {
-            let mut bs = [0u8; 8];
-            cursor.read_exact(&mut bs).map_err(insufficient_data(tag))?;
-            T::try_from_bytes(bs)
-        }
+    pub fn deserialize_with<D: Deserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
+    ) -> Result<Self, Error> {
+        deserializer.deserialize(bytes)
+    }
 
-        let mut cursor = SketchSlice::new(bytes);
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes` using the default
+    /// hash seed, returning the decoded sketch and the remaining unread bytes.
+    ///
+    /// Use [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
+    /// seed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the sketch's invariants. The version must be
+    /// supported and the stored seed hash must match the default seed hash.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        Self::deserialize_frame_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
+    }
+
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes` using the supplied
+    /// [`FrameDeserializer`], returning the decoded sketch and the remaining unread bytes.
+    ///
+    /// # Deserializers
+    ///
+    /// * [`SeededDeserializer`] decodes one leading frame with the supplied hash seed and returns
+    ///   `(sketch, remaining)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
+    /// truncated, malformed, or violates the sketch's invariants. The supplied seed's 16-bit hash
+    /// must be nonzero and match any seed hash validated by the format.
+    pub fn deserialize_frame_with<D: FrameDeserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
+    ) -> Result<(Self, &[u8]), Error> {
+        deserializer.deserialize_frame(bytes)
+    }
+
+    fn deserialize_inner(cursor: &mut BytesReader<'_>, seed: u64) -> Result<Self, Error> {
         let preamble_longs = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_longs"))?;
@@ -616,22 +662,33 @@ impl<T: CountMinValue> CountMinSketch<T> {
         let entries =
             serial_version.entries_for_config(num_hashes, num_buckets, ErrorKind::InvalidData)?;
         let is_empty = (flags & FLAGS_IS_EMPTY) != 0;
-        if !is_empty {
-            let payload_values = entries
-                .checked_add(1)
-                .ok_or_else(|| Error::deserial("CountMin payload value count overflows"))?;
-            let payload_bytes = payload_values
-                .checked_mul(LONG_SIZE_BYTES)
-                .ok_or_else(|| Error::deserial("CountMin payload size overflows"))?;
-            let available_bytes = cursor.remaining().len();
-            if available_bytes < payload_bytes {
-                return Err(Error::insufficient_data_of(
-                    "CountMin payload",
-                    format_args!("expected {payload_bytes} bytes, got {available_bytes}"),
-                ));
-            }
+        if is_empty {
+            return Ok(Self::make(
+                num_hashes,
+                num_buckets,
+                seed,
+                expected_seed_hash,
+                serial_version,
+                entries,
+            ));
         }
 
+        let payload_values = entries
+            .checked_add(1)
+            .ok_or_else(|| Error::deserial("CountMin payload value count overflows"))?;
+        let payload_bytes = payload_values
+            .checked_mul(LONG_SIZE_BYTES)
+            .ok_or_else(|| Error::deserial("CountMin payload size overflows"))?;
+        let payload = cursor
+            .read_slice(payload_bytes)
+            .map_err(insufficient_data("CountMin payload"))?;
+        let (total_weight_bytes, count_bytes) = payload.split_at(LONG_SIZE_BYTES);
+        let total_weight = T::try_from_bytes(total_weight_bytes.try_into().unwrap())?;
+        if total_weight < T::ZERO {
+            return Err(Error::deserial(
+                "total absolute weight must be non-negative",
+            ));
+        }
         let mut sketch = Self::make(
             num_hashes,
             num_buckets,
@@ -640,18 +697,13 @@ impl<T: CountMinValue> CountMinSketch<T> {
             serial_version,
             entries,
         );
-        if is_empty {
-            return Ok(sketch);
-        }
-
-        sketch.total_weight = read_value(&mut cursor, "total_weight")?;
-        if sketch.total_weight < T::ZERO {
-            return Err(Error::deserial(
-                "total absolute weight must be non-negative",
-            ));
-        }
-        for count in &mut sketch.counts {
-            *count = read_value(&mut cursor, "counts")?;
+        sketch.total_weight = total_weight;
+        for (count, chunk) in sketch
+            .counts
+            .iter_mut()
+            .zip(count_bytes.chunks_exact(LONG_SIZE_BYTES))
+        {
+            *count = T::try_from_bytes(chunk.try_into().unwrap())?;
             if count
                 .checked_abs()
                 .is_none_or(|weight| weight > sketch.total_weight)
@@ -694,6 +746,22 @@ impl<T: CountMinValue> CountMinSketch<T> {
     fn bucket_index<I: Hash>(&self, item: &I, seed: u64) -> usize {
         self.buckets
             .index(self.serial_version.hash_item(item, seed))
+    }
+}
+
+impl<T: CountMinValue> Deserializer<CountMinSketch<T>> for SeededDeserializer {
+    fn deserialize(self, bytes: &[u8]) -> Result<CountMinSketch<T>, Error> {
+        BytesReader::decode_complete(bytes, "CountMin", |cursor| {
+            CountMinSketch::deserialize_inner(cursor, self.seed())
+        })
+    }
+}
+
+impl<T: CountMinValue> FrameDeserializer<CountMinSketch<T>> for SeededDeserializer {
+    fn deserialize_frame(self, bytes: &[u8]) -> Result<(CountMinSketch<T>, &[u8]), Error> {
+        BytesReader::decode_frame(bytes, |cursor| {
+            CountMinSketch::deserialize_inner(cursor, self.seed())
+        })
     }
 }
 

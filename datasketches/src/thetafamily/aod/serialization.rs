@@ -21,8 +21,10 @@ use crate::aod::ArrayOfNumbersUnion;
 use crate::aod::CompactArrayOfNumbersSketch;
 use crate::aod::policy::ArrayOfNumbersValue;
 use crate::aod::union::CompactUnionSlots;
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
+use crate::codec::assert::ensure_preamble_longs_in;
+use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
 use crate::error::Error;
@@ -112,12 +114,12 @@ fn compact_header(
     num_values: u8,
     num_entries: usize,
     value_size: usize,
-) -> SketchBytes {
+) -> BytesWriter {
     let entry_size = size_of::<u64>() + usize::from(num_values) * value_size;
     let payload_size = num_entries
         .checked_mul(entry_size)
         .expect("ArrayOfNumbers entry payload length overflows usize");
-    let mut bytes = SketchBytes::with_capacity(
+    let mut bytes = BytesWriter::with_capacity(
         HEADER_SIZE + if num_entries > 0 { 8 + payload_size } else { 0 },
     );
     bytes.write_u8(PREAMBLE_LONGS);
@@ -148,11 +150,10 @@ fn compact_header(
 }
 
 pub fn deserialize_compact<T: ArrayOfNumbersValue>(
-    bytes: &[u8],
+    cursor: &mut BytesReader<'_>,
     seed: u64,
 ) -> Result<CompactArrayOfNumbersSketch<T>, Error> {
     let expected_seed_hash = compute_seed_hash(seed, ErrorKind::InvalidData)?;
-    let mut cursor = SketchSlice::new(bytes);
     let preamble_longs = cursor
         .read_u8()
         .map_err(insufficient_data("preamble_longs"))?;
@@ -168,17 +169,8 @@ pub fn deserialize_compact<T: ArrayOfNumbersValue>(
         .map_err(insufficient_data("seed_hash"))?;
     let theta = cursor.read_u64_le().map_err(insufficient_data("theta"))?;
 
-    if preamble_longs != PREAMBLE_LONGS {
-        return Err(Error::invalid_preamble_longs(
-            &[PREAMBLE_LONGS],
-            preamble_longs,
-        ));
-    }
-    if serial_version != SERIAL_VERSION {
-        return Err(Error::deserial(format!(
-            "unsupported serial version: expected {SERIAL_VERSION}, got {serial_version}"
-        )));
-    }
+    ensure_preamble_longs_in(&[PREAMBLE_LONGS], preamble_longs)?;
+    ensure_serial_version_is(SERIAL_VERSION, serial_version)?;
     Family::TUPLE.validate_id(family_id)?;
     if sketch_type != SKETCH_TYPE {
         return Err(Error::deserial(format!(
@@ -203,12 +195,6 @@ pub fn deserialize_compact<T: ArrayOfNumbersValue>(
         ));
     }
     if is_empty {
-        let trailing_bytes = cursor.remaining().len();
-        if trailing_bytes != 0 {
-            return Err(Error::deserial(format!(
-                "expected end of ArrayOfNumbers image, found {trailing_bytes} trailing bytes"
-            )));
-        }
         return Ok(CompactArrayOfNumbersSketch::empty(
             expected_seed_hash,
             num_values,
@@ -223,12 +209,6 @@ pub fn deserialize_compact<T: ArrayOfNumbersValue>(
     )?;
 
     if !has_entries {
-        let trailing_bytes = cursor.remaining().len();
-        if trailing_bytes != 0 {
-            return Err(Error::deserial(format!(
-                "expected end of ArrayOfNumbers image, found {trailing_bytes} trailing bytes"
-            )));
-        }
         return Ok(CompactArrayOfNumbersSketch::from_raw_parts(
             false,
             is_ordered,
@@ -257,22 +237,17 @@ pub fn deserialize_compact<T: ArrayOfNumbersValue>(
     let required_bytes = num_entries.checked_mul(entry_size).ok_or_else(|| {
         Error::insufficient_data_of("ArrayOfNumbers entries", "payload length overflows usize")
     })?;
-    let available_bytes = cursor.remaining().len();
-    if available_bytes != required_bytes {
-        return Err(Error::insufficient_data_of(
-            "ArrayOfNumbers entries",
-            format_args!("expected {required_bytes} bytes, got {available_bytes}"),
-        ));
-    }
+    let payload = cursor
+        .read_slice(required_bytes)
+        .map_err(insufficient_data("ArrayOfNumbers entries"))?;
+    let (hash_bytes, value_bytes) = payload.split_at(num_entries * size_of::<u64>());
 
     let mut hashes = Vec::with_capacity(num_entries);
     let mut seen = (!is_ordered && num_entries > 1).then(|| {
         HashSet::<u64, FoldHashState>::with_capacity_and_hasher(num_entries, FoldHashState::new())
     });
-    for _ in 0..num_entries {
-        let hash = cursor
-            .read_u64_le()
-            .map_err(insufficient_data("entry_hash"))?;
+    for chunk in hash_bytes.chunks_exact(size_of::<u64>()) {
+        let hash = u64::from_le_bytes(chunk.try_into().unwrap());
         if hash == 0 || hash >= theta {
             return Err(Error::deserial("corrupted: invalid retained hash value"));
         }
@@ -288,9 +263,10 @@ pub fn deserialize_compact<T: ArrayOfNumbersValue>(
     }
 
     let num_items = num_entries * stride;
+    let mut value_cursor = BytesReader::new(value_bytes);
     let mut values = Vec::with_capacity(num_items);
     for _ in 0..num_items {
-        values.push(T::read_le(&mut cursor)?);
+        values.push(T::read_le(&mut value_cursor)?);
     }
     Ok(CompactArrayOfNumbersSketch::from_raw_parts(
         false, is_ordered, seed_hash, theta, num_values, hashes, values,

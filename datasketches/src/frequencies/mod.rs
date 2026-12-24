@@ -89,7 +89,7 @@
 //! ## Serialization
 //!
 //! The built-in serialization methods are available when the item type implements
-//! [`FrequentItemValue`].
+//! [`Value`](crate::codec::Value).
 //!
 //! ```
 //! use datasketches::frequencies::FrequentItemsSketch;
@@ -106,7 +106,6 @@ mod reverse_purge_item_hash_map;
 mod serialization;
 mod sketch;
 
-pub use self::serialization::FrequentItemValue;
 pub use self::sketch::ErrorType;
 pub use self::sketch::FrequentItemsSketch;
 pub use self::sketch::Row;

@@ -17,6 +17,7 @@
 
 use std::fmt;
 
+use crate::codec::BytesReader;
 use crate::error::Error;
 use crate::uddsketch::DEFAULT_ALPHA;
 use crate::uddsketch::DEFAULT_MAX_BUCKETS;
@@ -28,6 +29,8 @@ use crate::uddsketch::serialization::deserialize_sketch;
 use crate::uddsketch::serialization::serialize_sketch;
 use crate::uddsketch::store::BucketStore;
 use crate::uddsketch::store::key_at_rank_in_slice;
+use crate::uddsketch::store::seek_back;
+use crate::uddsketch::store::seek_front;
 
 /// Uniform DDSketch (`UDDSketch`) for reproducible quantile estimation with a relative value error
 /// bound.
@@ -256,13 +259,15 @@ impl UddSketch {
             return;
         }
 
-        if canonical > 0.0 {
-            let key = self.mapping.key_at_level(canonical, self.num_collapses);
-            self.pos.insert(key, weight);
+        let key = self
+            .mapping
+            .key_at_level(canonical.abs(), self.num_collapses);
+        let store = if canonical > 0.0 {
+            &mut self.pos
         } else {
-            let key = self.mapping.key_at_level(-canonical, self.num_collapses);
-            self.neg.insert(key, weight);
-        }
+            &mut self.neg
+        };
+        store.insert(key, weight);
 
         self.enforce_budget();
     }
@@ -289,6 +294,72 @@ impl UddSketch {
     /// # Ok::<(), datasketches::error::Error>(())
     /// ```
     pub fn merge(&mut self, other: &Self) -> Result<(), Error> {
+        self.merge_impl::<false>(other)
+    }
+
+    /// Combines owned sketches into a single sketch.
+    ///
+    /// Returns `None` if the iterator contains no sketches. A nonempty iterator of empty
+    /// sketches produces an empty sketch with their shared configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if any sketches
+    /// differ in `max_buckets` or `initial_alpha`, including empty sketches, or if the combined
+    /// weight would exceed [`u64::MAX`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use datasketches::uddsketch::UddSketch;
+    ///
+    /// let mut left = UddSketch::default();
+    /// left.update(1.0);
+    /// let mut right = UddSketch::default();
+    /// right.update(3.0);
+    /// let combined = UddSketch::merge_all([left, right])?.unwrap();
+    /// assert_eq!(combined.total_weight(), 2);
+    /// assert!(UddSketch::merge_all([])?.is_none());
+    /// # Ok::<(), datasketches::error::Error>(())
+    /// ```
+    pub fn merge_all(sketches: impl IntoIterator<Item = Self>) -> Result<Option<Self>, Error> {
+        // Short reductions usually finish before an index pays for itself.
+        // The iterator's upper bound is only a hint for choosing a merge strategy.
+        const MIN_INDEXED_PARTIALS: usize = 20;
+        let mut sketches = sketches.into_iter();
+        let merge = match sketches.size_hint().1 {
+            Some(MIN_INDEXED_PARTIALS..) => Self::merge_impl::<true>,
+            _ => Self::merge,
+        };
+        let Some(mut largest) = sketches.next() else {
+            return Ok(None);
+        };
+
+        // Hold the largest partial back so we scan it only once even if it arrived first.
+        let mut rest: Option<Self> = None;
+        for mut sketch in sketches {
+            if sketch.num_retained() > largest.num_retained() {
+                std::mem::swap(&mut largest, &mut sketch);
+            }
+            if let Some(acc) = &mut rest {
+                merge(acc, &sketch)?;
+            } else {
+                rest = Some(sketch);
+            }
+        }
+        if let Some(mut rest) = rest {
+            // Keep the accumulator's index for one more partial, but don't build
+            // a fresh one on the held-back sketch for a single merge.
+            if rest.num_retained() > largest.num_retained() {
+                merge(&mut rest, &largest)?;
+                return Ok(Some(rest));
+            }
+            largest.merge(&rest)?;
+        }
+        Ok(Some(largest))
+    }
+
+    fn merge_impl<const ALLOW_INDEX: bool>(&mut self, other: &Self) -> Result<(), Error> {
         if self.max_buckets != other.max_buckets {
             return Err(Error::invalid_argument(format!(
                 "cannot merge UDDSketch instances with different max_buckets: expected {}, got {}",
@@ -327,9 +398,9 @@ impl UddSketch {
         let other_shift = target_level - other.num_collapses;
 
         self.neg
-            .merge_collapsed(self_shift, &other.neg, other_shift);
+            .merge_collapsed::<ALLOW_INDEX>(self_shift, &other.neg, other_shift);
         self.pos
-            .merge_collapsed(self_shift, &other.pos, other_shift);
+            .merge_collapsed::<ALLOW_INDEX>(self_shift, &other.pos, other_shift);
         self.num_collapses = target_level;
         self.total_weight = next_total;
         self.zero_weight += other.zero_weight;
@@ -386,24 +457,62 @@ impl UddSketch {
     /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if any rank is NaN or
     /// outside `[0.0, 1.0]`, even if the sketch is empty.
     pub fn quantiles(&self, ranks: &[f64]) -> Result<Option<Vec<f64>>, Error> {
+        let mut interior = 0;
         for &rank in ranks {
             check_rank(rank)?;
+            interior += usize::from(rank > 0.0 && rank < 1.0);
         }
         if self.is_empty() {
             return Ok(None);
         }
-        Ok(Some(
-            ranks
-                .iter()
-                .map(|&rank| self.quantile_unchecked(rank))
-                .collect(),
-        ))
+        if self.min == self.max {
+            return Ok(Some(vec![self.min; ranks.len()]));
+        }
+        // Direct indexing and single buckets have no walk to share.
+        let needs_walk =
+            |store: &BucketStore| store.len() > 1 && store.total_weight() != store.len() as u64;
+        if interior <= 1 || (!needs_walk(&self.neg) && !needs_walk(&self.pos)) {
+            return Ok(Some(
+                ranks.iter().map(|&q| self.quantile_unchecked(q)).collect(),
+            ));
+        }
+        let mut estimates = vec![0.0; ranks.len()];
+        if ranks.is_sorted() {
+            let start = ranks.partition_point(|&q| q == 0.0);
+            let end = start + interior;
+            estimates[..start].fill(self.min);
+            estimates[end..].fill(self.max);
+            self.resolve_targets(
+                &ranks[start..end],
+                |&q| lower_quantile_index(q, self.total_weight),
+                |i| i + start,
+                &mut estimates,
+            );
+        } else {
+            let mut targets = Vec::with_capacity(interior);
+            let zero = self.neg.total_weight()..self.neg.total_weight() + self.zero_weight;
+            for (i, &q) in ranks.iter().enumerate() {
+                if q == 0.0 {
+                    estimates[i] = self.min;
+                } else if q == 1.0 {
+                    estimates[i] = self.max;
+                } else {
+                    let t = lower_quantile_index(q, self.total_weight);
+                    if !zero.contains(&t) {
+                        targets.push((t, i));
+                    }
+                }
+            }
+            targets.sort_unstable_by_key(|&(t, _)| t);
+            self.resolve_targets(&targets, |&(t, _)| t, |i| targets[i].1, &mut estimates);
+        }
+        Ok(Some(estimates))
     }
 
-    /// Serializes this sketch into the DataSketches UDDSketch binary format.
+    /// Serializes this sketch into bytes in the DataSketches UDDSketch binary format.
     ///
-    /// See the [module documentation](crate::uddsketch#serialization) for format
-    /// compatibility notes.
+    /// This format is experimental. See the [module documentation](crate::uddsketch#serialization)
+    /// for format compatibility notes.
     ///
     /// # Examples
     ///
@@ -423,15 +532,31 @@ impl UddSketch {
 
     /// Deserializes a sketch from the DataSketches UDDSketch binary format.
     ///
-    /// See the [module documentation](crate::uddsketch#serialization) for format
-    /// compatibility notes.
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer.
+    ///
+    /// This format is experimental. See the [module documentation](crate::uddsketch#serialization)
+    /// for format compatibility notes.
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated, has
-    /// an unsupported header, or violates bucket ordering, count, budget, or extrema invariants.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. The
+    /// header must be supported and buckets must satisfy ordering, count, budget, and extrema
+    /// invariants.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        deserialize_sketch(bytes)
+        BytesReader::decode_complete(bytes, "UDDSketch", deserialize_sketch)
+    }
+
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the
+    /// decoded sketch and the remaining unread bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the sketch's invariants.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        BytesReader::decode_frame(bytes, deserialize_sketch)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -473,6 +598,76 @@ impl UddSketch {
             self.neg.collapse(1);
             self.pos.collapse(1);
             self.num_collapses += 1;
+        }
+    }
+
+    // A sorted caller slice can supply target indices directly. Only the unsorted
+    // path needs a table of integer targets and their original output positions.
+    fn resolve_targets<T>(
+        &self,
+        targets: &[T],
+        target: impl Fn(&T) -> u64,
+        index: impl Fn(usize) -> usize,
+        estimates: &mut [f64],
+    ) {
+        let negative = self.neg.total_weight();
+        let positive = negative + self.zero_weight;
+        let neg_end = if negative == 0 {
+            0
+        } else {
+            targets.partition_point(|t| target(t) < negative)
+        };
+        let pos_start = if self.zero_weight == 0 {
+            neg_end
+        } else {
+            targets.partition_point(|t| target(t) < positive)
+        };
+        // Negatives are stored by increasing magnitude. Zero targets already have their answer.
+        let neg = (0..neg_end)
+            .rev()
+            .map(|i| (negative - 1 - target(&targets[i]), index(i)));
+        let pos = (pos_start..targets.len()).map(|i| (target(&targets[i]) - positive, index(i)));
+        self.resolve_store(&self.neg, -1.0, neg, estimates);
+        self.resolve_store(&self.pos, 1.0, pos, estimates);
+    }
+
+    fn resolve_store(
+        &self,
+        store: &BucketStore,
+        sign: f64,
+        targets: impl DoubleEndedIterator<Item = (u64, usize)>,
+        estimates: &mut [f64],
+    ) {
+        let mut targets = targets.peekable();
+        if targets.peek().is_none() {
+            return;
+        }
+        let buckets = store.sorted_buckets();
+        let weight = store.total_weight();
+        let estimate = |key| {
+            (sign * self.mapping.value_at_level(key, self.num_collapses)).clamp(self.min, self.max)
+        };
+        if weight == buckets.len() as u64 {
+            for (target, index) in targets {
+                estimates[index] = estimate(buckets[target as usize].key);
+            }
+            return;
+        }
+        // Walk each half from the same end as a scalar lookup, reusing hits in the same bucket.
+        let mut value = 0.0;
+        let (mut rest, mut acc) = (buckets, 0);
+        while let Some((target, index)) = targets.next_if(|&(t, _)| t <= weight / 2) {
+            if target >= acc {
+                value = estimate(seek_front(&mut rest, &mut acc, target));
+            }
+            estimates[index] = value;
+        }
+        let (mut rest, mut rem) = (buckets, weight);
+        for (target, index) in targets.rev() {
+            if target < rem {
+                value = estimate(seek_back(&mut rest, &mut rem, target));
+            }
+            estimates[index] = value;
         }
     }
 

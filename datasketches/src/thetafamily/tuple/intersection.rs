@@ -93,6 +93,18 @@ where
     state: IntersectionState<TupleEntry<P::Summary>, P>,
 }
 
+impl<P> Clone for TupleIntersection<P>
+where
+    P: SummaryCombinePolicy + Clone,
+    P::Summary: Clone,
+{
+    fn clone(&self) -> Self {
+        Self {
+            state: self.state.clone(),
+        }
+    }
+}
+
 impl<P: SummaryCombinePolicy> fmt::Debug for TupleIntersection<P> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.state.fmt_debug(f, "TupleIntersection")
@@ -127,8 +139,8 @@ where
     ///
     /// # Errors
     ///
-    /// Returns an error if `sketch` (when non-empty) has a different seed hash, or if the input
-    /// appears corrupted (entry counts do not match what the sketch reports).
+    /// Returns `InvalidArgument` if a non-empty input has a different seed hash or a duplicate
+    /// hash is encountered while building the result. An error leaves the intersection unchanged.
     pub fn update<'a>(
         &mut self,
         sketch: impl Into<TupleSketchView<'a, P::Summary>>,

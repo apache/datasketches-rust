@@ -15,14 +15,13 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use datasketches::error::ErrorKind;
 use datasketches::theta::CompactThetaSketch;
 use datasketches::theta::ThetaIntersection;
 use datasketches::theta::ThetaSketch;
 use datasketches::theta::ThetaSketchBuilder;
 use datasketches::theta::ThetaSketchView;
 use googletest::assert_that;
-use googletest::prelude::anything;
-use googletest::prelude::err;
 use googletest::prelude::ge;
 use googletest::prelude::near;
 use googletest::prelude::none;
@@ -96,27 +95,23 @@ fn test_seed_mismatch_behaviour_for_empty_sketch() {
 }
 
 #[test]
-fn test_seed_mismatch_behaviour() {
-    let mut one_other_seed = ThetaSketchBuilder::default().seed(2).build().unwrap();
-    one_other_seed.update("value");
-    let mut i = ThetaIntersection::with_seed(1).unwrap();
+fn non_empty_inputs_require_matching_seeds_even_after_disjoint_updates() {
+    let mut wrong_seed = ThetaSketchBuilder::default().seed(2).build().unwrap();
+    wrong_seed.update("value");
+    let mut intersection = ThetaIntersection::default();
 
-    assert_that!(i.update(&one_other_seed), err(anything()));
-}
+    let err = intersection.update(&wrong_seed).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidArgument);
+    assert!(!intersection.has_result());
 
-#[test]
-fn test_terminal_empty_state_ignores_future_updates() {
-    let empty = ThetaSketchBuilder::default().build().unwrap();
+    let a = sketch_with_range(0, 10);
+    intersection.update(&a).unwrap();
+    intersection.update(&sketch_with_range(10, 10)).unwrap();
+    let err = intersection.update(&wrong_seed).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidArgument);
 
-    let mut non_empty = ThetaSketchBuilder::default().build().unwrap();
-    non_empty.update("x");
-
-    let mut i = ThetaIntersection::default();
-    i.update(&empty).unwrap();
-    i.update(&non_empty).unwrap();
-
-    let r = i.to_sketch(true).unwrap();
-    assert!(r.is_empty());
+    intersection.update(&a).unwrap();
+    assert!(intersection.to_sketch(true).unwrap().is_empty());
 }
 
 #[test]

@@ -19,8 +19,9 @@ use std::hint::black_box;
 
 use benchmarks::Bencher;
 use benchmarks::Runner;
-use datasketches::codec::SketchBytes;
-use datasketches::codec::SketchSlice;
+use datasketches::codec::BytesReader;
+use datasketches::codec::BytesWriter;
+use datasketches::codec::Value;
 use datasketches::error::Error;
 use datasketches::tuple::DefaultUnionPolicy;
 use datasketches::tuple::DefaultUpdatePolicy;
@@ -28,7 +29,6 @@ use datasketches::tuple::SummaryCombinePolicy;
 use datasketches::tuple::SummaryPolicy;
 use datasketches::tuple::SummaryUpdatePolicy;
 use datasketches::tuple::TupleSketchBuilder;
-use datasketches::tuple::TupleSummaryValue;
 use datasketches::tuple::TupleUnion;
 use datasketches::tuple::TupleUnionBuilder;
 
@@ -62,20 +62,15 @@ fn serialize_union_via_sketch<const ORDERED: bool>(bencher: Bencher, rows: u64, 
 #[derive(Clone, Default)]
 struct Labels(Vec<String>);
 
-impl TupleSummaryValue for Labels {
-    fn serialize_size(&self) -> usize {
-        4 + self.0.iter().map(|label| 4 + label.len()).sum::<usize>()
-    }
-
-    fn serialize_value(&self, bytes: &mut SketchBytes) {
-        bytes.write_u32_le(self.0.len() as u32);
+impl Value for Labels {
+    fn encode(&self, writer: &mut BytesWriter) {
+        writer.write_u32_le(u32::try_from(self.0.len()).unwrap());
         for label in &self.0 {
-            bytes.write_u32_le(label.len() as u32);
-            bytes.write(label.as_bytes());
+            label.encode(writer);
         }
     }
 
-    fn deserialize_value(_cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
+    fn decode(_reader: &mut BytesReader<'_>) -> Result<Self, Error> {
         unimplemented!("only serialization is benchmarked")
     }
 }
@@ -135,13 +130,13 @@ pub fn register(runner: &mut Runner) {
     // Reuse each union for repeated serialization, including fixture construction in timing.
     // Cover exact results and estimation results with different retained sizes.
     for (rows, lg_k, u64_rounds, labels_rounds) in [
-        (0, 12, 10_000_000, 10_000_000),
-        (4, 12, 2_000_000, 500_000),
-        (100, 12, 300_000, 20_000),
-        (1_000, 12, 30_000, 2_000),
-        (80_000, 8, 100_000, 6_000),
-        (80_000, 12, 5_000, 500),
-        (80_000, 16, 250, 20),
+        (0, 12, 20_000_000, 20_000_000),
+        (4, 12, 4_000_000, 600_000),
+        (100, 12, 400_000, 30_000),
+        (1_000, 12, 35_000, 3_000),
+        (80_000, 8, 150_000, 6_000),
+        (80_000, 12, 10_000, 500),
+        (80_000, 16, 500, 100),
     ] {
         register_order::<false>(runner, rows, lg_k, u64_rounds, labels_rounds);
         register_order::<true>(runner, rows, lg_k, u64_rounds, labels_rounds);

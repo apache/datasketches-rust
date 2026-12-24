@@ -15,8 +15,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use datasketches::common::NonNanFloat;
 use datasketches::req::RankAccuracy;
-use datasketches::req::ReqFloat;
 use datasketches::req::ReqSketch;
 use rand::RngExt;
 use rand::SeedableRng;
@@ -24,11 +24,11 @@ use rand::rngs::StdRng;
 
 pub(super) const DEFAULT_K: u16 = 12;
 
-pub(super) fn prepared_sketch() -> ReqSketch<ReqFloat<f64>> {
+pub(super) fn prepared_sketch() -> ReqSketch<NonNanFloat<f64>> {
     build_sketch(&values(100_000))
 }
 
-pub(super) fn build_sketch(values: &[ReqFloat<f64>]) -> ReqSketch<ReqFloat<f64>> {
+pub(super) fn build_sketch(values: &[NonNanFloat<f64>]) -> ReqSketch<NonNanFloat<f64>> {
     let mut sketch = ReqSketch::new(DEFAULT_K, RankAccuracy::HighRank).unwrap();
     for value in values {
         sketch.update(*value);
@@ -38,9 +38,9 @@ pub(super) fn build_sketch(values: &[ReqFloat<f64>]) -> ReqSketch<ReqFloat<f64>>
 
 /// Uniform values in `[0, 1_000_000)`, generated with a fixed seed for
 /// reproducible benchmarks.
-pub(super) fn values(len: usize) -> Vec<ReqFloat<f64>> {
+pub(super) fn values(len: usize) -> Vec<NonNanFloat<f64>> {
     let mut rng = StdRng::seed_from_u64(42);
     (0..len)
-        .map(|_| ReqFloat::<f64>::new(rng.random_range(0.0..1_000_000.0)).unwrap())
+        .map(|_| NonNanFloat::<f64>::new(rng.random_range(0.0..1_000_000.0)).unwrap())
         .collect()
 }

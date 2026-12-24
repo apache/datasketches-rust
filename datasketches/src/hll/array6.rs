@@ -15,13 +15,14 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::insufficient_data;
 use crate::common::NumStdDev;
 use crate::error::Error;
 use crate::hll::Coupon;
 use crate::hll::HllType;
+use crate::hll::array8::Array8;
 use crate::hll::estimator::EstimateState;
 use crate::hll::estimator::Estimator;
 use crate::hll::serialization::HLL_PREAMBLE_SIZE;
@@ -49,6 +50,43 @@ impl Array6 {
             num_zeros: k,
             estimator: Estimator::new(lg_config_k),
         }
+    }
+
+    pub fn from_array8(src: &Array8, lg_config_k: u8) -> Self {
+        let mut bytes = vec![0u8; num_bytes_for_k(1 << lg_config_k)].into_boxed_slice();
+        for (chunk, out) in src.values().chunks_exact(4).zip(bytes.chunks_exact_mut(3)) {
+            let v0 = chunk[0].min(63);
+            let v1 = chunk[1].min(63);
+            let v2 = chunk[2].min(63);
+            let v3 = chunk[3].min(63);
+            out[0] = v0 | (v1 << 6);
+            out[1] = (v1 >> 2) | (v2 << 4);
+            out[2] = (v2 >> 4) | (v3 << 2);
+        }
+        let (num_zeros, estimator) = src.estimation_parts();
+        Self {
+            lg_config_k,
+            bytes,
+            num_zeros,
+            estimator: estimator.clone(),
+        }
+    }
+
+    pub fn to_array8(&self) -> Array8 {
+        let mut bytes = vec![0u8; 1 << self.lg_config_k].into_boxed_slice();
+        let packed = &self.bytes[..self.bytes.len() - 1];
+        let mut num_zeros = 0;
+        for (chunk, out) in packed.chunks_exact(3).zip(bytes.chunks_exact_mut(4)) {
+            out[0] = chunk[0] & 63;
+            out[1] = (chunk[0] >> 6) | ((chunk[1] & 15) << 2);
+            out[2] = (chunk[1] >> 4) | ((chunk[2] & 3) << 4);
+            out[3] = chunk[2] >> 2;
+            num_zeros += u32::from(out[0] == 0)
+                + u32::from(out[1] == 0)
+                + u32::from(out[2] == 0)
+                + u32::from(out[3] == 0);
+        }
+        Array8::from_parts(self.lg_config_k, bytes, num_zeros, self.estimator.clone())
     }
 
     #[inline]
@@ -128,7 +166,7 @@ impl Array6 {
     }
 
     pub fn deserialize_registers(
-        mut cursor: SketchSlice,
+        cursor: &mut BytesReader<'_>,
         lg_config_k: u8,
         ooo: bool,
     ) -> Result<Self, Error> {
@@ -153,24 +191,16 @@ impl Array6 {
                 "HLL6 zero count must not exceed k and auxiliary count must be zero",
             ));
         }
-        let available_bytes = cursor.remaining().len();
-        if available_bytes < num_bytes {
-            return Err(Error::insufficient_data_of(
-                "HLL6 payload",
-                format_args!("expected {num_bytes} bytes, got {available_bytes}"),
-            ));
-        }
-
-        let mut data = vec![0u8; num_bytes];
-        cursor
-            .read_exact(&mut data)
-            .map_err(insufficient_data("data"))?;
+        let bytes = cursor
+            .read_slice(num_bytes)
+            .map_err(insufficient_data("HLL6 payload"))?
+            .into();
 
         let estimator = Estimator::from_serialized(hip_accum, kxq0, kxq1, ooo);
 
         Ok(Self {
             lg_config_k,
-            bytes: data.into_boxed_slice(),
+            bytes,
             num_zeros,
             estimator,
         })
@@ -180,7 +210,7 @@ impl Array6 {
         let k = 1 << lg_config_k;
         let num_bytes = num_bytes_for_k(k);
         let total_size = HLL_PREAMBLE_SIZE + num_bytes;
-        let mut bytes = SketchBytes::with_capacity(total_size);
+        let mut bytes = BytesWriter::with_capacity(total_size);
 
         write_hll_preamble(
             &mut bytes,
@@ -192,7 +222,7 @@ impl Array6 {
             &self.estimator,
         );
 
-        bytes.write(&self.bytes);
+        bytes.write_slice(&self.bytes);
 
         bytes.into_bytes()
     }

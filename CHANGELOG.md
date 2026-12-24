@@ -4,11 +4,55 @@ All significant changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Breaking changes
+
+* Consolidate non-default sketch deserialization entry points (`deserialize_with_seed`, `deserialize_f32`, `deserialize_compat`, and `deserialize_with_kernel`) into `deserialize_with` and `deserialize_frame_with` using dedicated deserializer types (`codec::SeededDeserializer`, `tdigest::TDigestDeserializer`, `ddsketch::DatadogDeserializer`, and `density::DensityDeserializer`), and rename `DdSketch::serialize_compat` to `DdSketch::serialize_datadog_binary`.
+* Replace `codec::SketchBytes` and `codec::SketchSlice` with `codec::BytesWriter` and `codec::BytesReader`. `BytesWriter` renames `write(&[u8])` to `write_slice(&[u8])` (update existing calls so they do not resolve to `std::io::Write::write`) and adds `new`, `len`, `is_empty`, `as_slice`, `as_mut_vec`, `std::io::Write`, `AsRef<[u8]>`, and `Vec<u8>` conversions. `BytesReader` returns `Result<_, Error>` directly from inherent read methods instead of `std::io::Result<_>`, and adds `len`, `is_empty`, `read_slice`, `From<&[u8]>`, `std::io::Read`, and `'a`-lifetime `remaining()`.
+* Replace `kll::KllFloat` and `req::ReqFloat` with `common::NonNanFloat`. Use the same wrapper for non-NaN `f32` and `f64` items in KLL, REQ, Classic Quantiles, and Frequent Items.
+* Replace `FrequentItemValue`, `KllValue`, `ReqValue`, and `TupleSummaryValue` with `codec::Value`. Implement `encode(&self, &mut BytesWriter)` and `decode(&mut BytesReader<'_>) -> Result<Self, Error>` once per value type; built-in implementations cover `i32`, `i64`, `u32`, `u64`, `f32`, `f64`, `NonNanFloat<f32>`, `NonNanFloat<f64>`, and `String` across all five families.
+* Sketch deserializers (`CompactArrayOfDoublesSketch`, `BloomFilter`, `CountMinSketch`, `CpcSketch`, `FrequentItemsSketch`, `HllSketch`, `ReqSketch`, `TDigest`, `TDigestMut`, `CompactThetaSketch`, `CompactTupleSketch`, and `XorFilter`) now match `DdSketch`, `DensitySketch`, `KllSketch`, `QuantilesSketch`, and `UddSketch` in returning `InvalidData` when an input slice contains trailing bytes beyond the serialized sketch, so all sketch families consistently reject trailing bytes. Callers decoding from padded buffers or concatenated records should migrate to `deserialize_frame(&bytes)` (or `deserialize_frame_with(&bytes, deserializer)`).
+* `HllSketch::deserialize` now requires the full updatable physical layout for empty `LIST` images (8 empty slots) and `HLL4` images with zero auxiliary entries (reserved zeroed auxiliary table), and bounds updatable `HLL4` `lg_arr` by `lg_config_k + 1`. This breaks non-compact `HLL4` images written by `datasketches <= 0.3.0` without a reserved auxiliary table.
+
+### New features
+
+* Add `UddSketch::merge_all` to combine an iterator of owned partial sketches.
+* Add Classic Quantiles (`QuantilesSketch`, `quantiles` feature) for ordered items, with exact extrema, merging across precisions, compact interchange with DataSketches Java and C++, and `QuantilesDeserializer::doubles()` for reading both compact and noncompact `f64` images.
+* Add `with_random_seed` on `KllSketch`, `ReqSketch`, `QuantilesSketch`, and `DensitySketch` to configure each sketch's internal compaction RNG seed for reproducible builds and merges.
+* Add `codec::Deserializer<T>`, `codec::FrameDeserializer<T>`, `codec::SeededDeserializer`, `ddsketch::DatadogDeserializer`, `density::DensityDeserializer`, `quantiles::QuantilesDeserializer`, and `tdigest::TDigestDeserializer`, and add `deserialize_frame` (plus `deserialize_with` and `deserialize_frame_with` where options apply) across the 15 self-delimiting sketch families to decode consecutive or embedded sketches directly from `&[u8]`.
+
+### Improvements
+
+* Implement `Clone` for `ThetaSketch`, `ThetaUnion`, `ThetaIntersection`, `ArrayOfDoublesSketch`, `ArrayOfDoublesUnion`, `ArrayOfDoublesIntersection`, `TupleSketch`, `TupleUnion`, `TupleIntersection`, and `ReqSketchIterator`, and remove unnecessary summary trait bounds from `DefaultUpdatePolicy` and `DefaultUnionPolicy`.
+* Relax trait bounds on `ReqSketch::serialize` and `FrequentItemsSketch::serialize` to require only `T: codec::Value` instead of `Clone + Ord` or `Eq + Hash`.
+
+### Performance improvements
+
+* Speed up `ThetaIntersection` and `TupleIntersection` when the first input is a large compact sketch.
+* Speed up `UddSketch::quantiles` for percentile grids and batches of upper-tail ranks on populated sketches.
+* Speed up `UddSketch` updates on uniform, heavy-tailed, and mixed-sign data, grouped aggregation over many distinct values, merges of many small partial sketches, and median queries over many buckets.
+* Speed up native `DdSketch::<u64>::deserialize` on populated sketches.
+* Speed up large weighted updates to populated KLL sketches and reduce temporary allocations.
+* Speed up `HllUnion::to_sketch` when converting dense unions to `HllType::Hll4` or `HllType::Hll6`.
+
+### Bug fixes
+
+* `KllSketch::deserialize` and `KllSketch::deserialize_frame` now return `InvalidData` when a single-level exact-mode image omits its serialized `min_item` or `max_item` from the retained items.
+* `CpcWrapper::new` now validates CPC compressed preamble coupon counts and flavor flags consistently with `CpcSketch::deserialize`, rejecting corrupt images with contradictory empty/table/window flags or out-of-range coupon counts.
+* `CompactThetaSketch` and `CompactTupleSketch` now reject ordered images with duplicate or descending hashes. Compressed Theta images are always decoded as ordered, even when the ordered flag is clear.
+* Theta and Tuple intersections and set differences now reject non-empty inputs with a mismatched seed hash even when the result is already known to be empty. Failed intersection updates preserve the previous result.
+* `TDigest` and `TDigestMut` deserializers now validate payload length before allocating centroid storage for reference compatibility images.
+* `KllSketch` and `FrequentItemsSketch` now panic if a `String` exceeds `u32::MAX` bytes, preventing a truncated length prefix.
+* `KllSketch::merge` now traverses unsorted level 0 in reverse insertion order to match serialization and peer implementations.
+* `CpcSketch::deserialize` now initializes `kxp` to `2^lg_k` when HIP fields are absent, fixing `+inf` cardinality estimates after updating a deserialized empty sketch.
+* `ThetaSketchBuilder`, `ThetaUnionBuilder`, `TupleSketchBuilder`, `TupleUnionBuilder`, `ArrayOfDoublesSketchBuilder`, and `ArrayOfDoublesUnionBuilder` now accept `lg_k = 4` (16 nominal entries), the minimum used by DataSketches Java, C++, and Go. `lg_k` below 4 is still rejected. Sketches with `lg_k` of 5 or more are unchanged.
+
+## v0.7.1 (2026-12-04)
+
 ### New features
 
 * Add `ArrayOfNumbersSketch`, `CompactArrayOfNumbersSketch`, `ArrayOfNumbersCombiner`, `ArrayOfNumbersValue`, and generic union, intersection, and A-not-B operators for `f32` and `f64` summaries, while retaining the existing `ArrayOfDoubles*` names as `f64` aliases. The compact format preserves `num_values` as an element count and does not tag the element type, so callers must deserialize with the correct type.
 * Add `ArrayOfDoublesSketch`, `CompactArrayOfDoublesSketch`, `ArrayOfDoublesUnion` (including direct compact result serialization via `ArrayOfDoublesUnion::serialize`), `ArrayOfDoublesIntersection`, and `ArrayOfDoublesANotB` behind the standalone `aod` feature for Theta-style distinct counts with contiguous fixed-size `f64` vector summaries, checked `num_values` compatibility, and cross-language compact serialization.
-* Add `DdSketch`, `DdSketchBuilder`, `DdSketchIter`, `MappingKind`, and `StoreKind` behind the `ddsketch` feature for mergeable quantile estimation over `f64` streams with relative-value error guarantees, exact summary statistics (`min_value`, `max_value`, `sum`), configurable logarithmic or interpolated index mappings, bounded collapsing dense and sparse stores, weighted updates, bucket iteration, experimental native serialization (`Family::DDSKETCH`), and Java/Go compact wire interchange via `serialize_compat` and `deserialize_compat`.
+* Add `DdSketch`, `DdSketchBuilder`, `DdSketchIter`, `DdSketchWeight`, `MappingKind`, and `StoreKind` behind the `ddsketch` feature for mergeable quantile estimation over `f64` streams with relative-value error guarantees, exact summary statistics (`min_value`, `max_value`, `sum`), configurable logarithmic or interpolated index mappings, bounded collapsing dense and sparse stores, integer (`u64`) and fractional (`f64`) weighted updates, bucket iteration, experimental native serialization (`Family::DDSKETCH`), and Java/Go compact wire interchange via `serialize_compat` and `deserialize_compat`.
 * Add `UddSketch` behind the `uddsketch` feature for reproducible quantile estimation over finite `f64` streams via uniform bucket collapsing, with weighted updates, order- and merge-tree-invariant merging, exact zero and extrema tracking, a queryable adaptive relative-value error bound, and experimental native serialization (`Family::UDDSKETCH`).
 * Add `HllSketch::update_with_coupons` for updating a sketch with a sequence of coupons. It leaves the sketch in the same state as calling `update_with_coupon` for each coupon in order, and is faster for batches once the sketch is dense.
 * Add `DensitySketch`, `Kernel`, `GaussianKernel`, `DensityValue`, and `DensitySketchIter` behind the `density` feature for streaming kernel density estimation and coreset construction over multidimensional `f32` and `f64` vectors, with custom kernel support, merging, iteration, and cross-language serialization.

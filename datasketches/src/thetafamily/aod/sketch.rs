@@ -25,6 +25,10 @@ use crate::aod::policy::ArrayOfNumbersValue;
 use crate::aod::policy::check_num_values;
 use crate::aod::serialization::deserialize_compact;
 use crate::aod::serialization::serialize_compact;
+use crate::codec::BytesReader;
+use crate::codec::Deserializer;
+use crate::codec::FrameDeserializer;
+use crate::codec::SeededDeserializer;
 use crate::common::NumStdDev;
 use crate::common::ResizeFactor;
 use crate::error::Error;
@@ -204,6 +208,7 @@ impl<'a, T: ArrayOfNumbersValue> ArrayOfNumbersSketchView<'a, T> {
 /// assert_eq!(sketch.iter().next().unwrap().values(), &[2.0, 40.0]);
 /// # Ok::<(), datasketches::error::Error>(())
 /// ```
+#[derive(Clone)]
 pub struct ArrayOfNumbersSketch<T> {
     table: AodHashTable<T>,
     // Public emptiness tracks accepted update calls, not retained entries: sampling may screen
@@ -554,7 +559,7 @@ impl<T: ArrayOfNumbersValue> CompactArrayOfNumbersSketch<T> {
         self.hashes.capacity() * size_of::<u64>() + self.values.capacity() * size_of::<T>()
     }
 
-    /// Serializes this sketch into the compact ArrayOfNumbers binary format.
+    /// Serializes this sketch into bytes in the compact ArrayOfNumbers binary format.
     ///
     /// The serialized data can be read by other DataSketches implementations when both sides use
     /// the same element type `T`. Compact images do not tag `T`. DataSketches Java supports only
@@ -564,7 +569,12 @@ impl<T: ArrayOfNumbersValue> CompactArrayOfNumbersSketch<T> {
         serialize_compact(self)
     }
 
-    /// Deserializes a compact ArrayOfNumbers sketch using the default seed.
+    /// Deserializes a compact ArrayOfNumbers sketch using the default hash seed.
+    ///
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer, or [`Self::deserialize_with`]
+    /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
+    /// seed.
     ///
     /// Also accepts data serialized by other DataSketches implementations when encoded in the
     /// compact ArrayOfNumbers format (`sketch_type = 3`) and both sides use the same element type
@@ -576,29 +586,102 @@ impl<T: ArrayOfNumbersValue> CompactArrayOfNumbersSketch<T> {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is malformed or a non-empty image's seed hash does not
-    /// match the default seed.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. For
+    /// non-empty images, the stored seed hash must match the default seed hash.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        Self::deserialize_with_seed(bytes, DEFAULT_UPDATE_SEED)
+        Self::deserialize_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
     }
 
-    /// Deserializes a compact ArrayOfNumbers sketch using `seed`.
+    /// Deserializes a complete sketch from `bytes` using the supplied [`Deserializer`].
     ///
-    /// Also accepts data serialized by other DataSketches implementations when encoded in the
-    /// compact ArrayOfNumbers format (`sketch_type = 3`) and both sides use the same element type
-    /// `T`. Compact images do not tag `T`, so `T` must match the serialized values. DataSketches
-    /// Java supports only `f64` with `num_values` in `1..=127`; DataSketches C++ and Go also
-    /// support `f32` and `num_values` in `128..=255`. DataSketches Java's updatable
-    /// (`sketch_type = 2`) and union (`sketch_type = 4`) images must be compacted via
-    /// `.compact()` or `.getResult()` before exchange. Empty sketches use the hash of `seed`
-    /// regardless of the stored seed hash.
+    /// Also accepts data serialized by other DataSketches implementations when the deserializer
+    /// supports the compact ArrayOfNumbers format (`sketch_type = 3`) and both sides use the same
+    /// element type `T`. Compact images do not tag `T`, so `T` must match the serialized values.
+    /// DataSketches Java supports only `f64` with `num_values` in `1..=127`; DataSketches C++ and
+    /// Go also support `f32` and `num_values` in `128..=255`.
+    ///
+    /// # Deserializers
+    ///
+    /// * [`SeededDeserializer`] decodes the complete slice with the supplied hash seed and rejects
+    ///   trailing bytes.
+    ///
+    /// Empty sketches use the supplied seed hash regardless of the stored hash.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is malformed, a non-empty image's seed hash does not
-    /// match `seed`, or `seed` itself computes to the reserved zero seed hash.
-    pub fn deserialize_with_seed(bytes: &[u8], seed: u64) -> Result<Self, Error> {
-        deserialize_compact(bytes, seed)
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
+    /// malformed, violates the sketch's invariants, or contains trailing bytes. The supplied seed's
+    /// 16-bit hash must be nonzero and match any seed hash validated by the format.
+    pub fn deserialize_with<D: Deserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
+    ) -> Result<Self, Error> {
+        deserializer.deserialize(bytes)
+    }
+
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes` using the default
+    /// hash seed, returning the decoded sketch and the remaining unread bytes.
+    ///
+    /// Use [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
+    /// seed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the sketch's invariants. For non-empty images,
+    /// the stored seed hash must match the default seed hash.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        Self::deserialize_frame_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
+    }
+
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes` using the supplied
+    /// [`FrameDeserializer`], returning the decoded sketch and the remaining unread bytes.
+    ///
+    /// # Deserializers
+    ///
+    /// * [`SeededDeserializer`] decodes one leading frame with the supplied hash seed and returns
+    ///   `(sketch, remaining)`.
+    ///
+    /// Empty sketches use the supplied seed hash regardless of the stored hash.
+    ///
+    /// # Errors
+    ///
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
+    /// truncated, malformed, or violates the sketch's invariants. The supplied seed's 16-bit hash
+    /// must be nonzero and match any seed hash validated by the format.
+    pub fn deserialize_frame_with<D: FrameDeserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
+    ) -> Result<(Self, &[u8]), Error> {
+        deserializer.deserialize_frame(bytes)
+    }
+
+    fn deserialize_inner(cursor: &mut BytesReader<'_>, seed: u64) -> Result<Self, Error> {
+        deserialize_compact(cursor, seed)
+    }
+}
+
+impl<T: ArrayOfNumbersValue> Deserializer<CompactArrayOfNumbersSketch<T>> for SeededDeserializer {
+    fn deserialize(self, bytes: &[u8]) -> Result<CompactArrayOfNumbersSketch<T>, Error> {
+        BytesReader::decode_complete(bytes, "ArrayOfNumbers", |cursor| {
+            CompactArrayOfNumbersSketch::deserialize_inner(cursor, self.seed())
+        })
+    }
+}
+
+impl<T: ArrayOfNumbersValue> FrameDeserializer<CompactArrayOfNumbersSketch<T>>
+    for SeededDeserializer
+{
+    fn deserialize_frame(
+        self,
+        bytes: &[u8],
+    ) -> Result<(CompactArrayOfNumbersSketch<T>, &[u8]), Error> {
+        BytesReader::decode_frame(bytes, |cursor| {
+            CompactArrayOfNumbersSketch::deserialize_inner(cursor, self.seed())
+        })
     }
 }
 
@@ -676,7 +759,7 @@ impl<T> Default for ArrayOfNumbersSketchBuilder<T> {
 }
 
 impl<T: ArrayOfNumbersValue> ArrayOfNumbersSketchBuilder<T> {
-    /// Sets `lg_k`, the base-2 logarithm of the nominal capacity (`5..=26`).
+    /// Sets `lg_k`, the base-2 logarithm of the nominal capacity (`4..=26`).
     pub fn lg_k(mut self, lg_k: u8) -> Self {
         self.lg_k = lg_k;
         self
@@ -710,7 +793,7 @@ impl<T: ArrayOfNumbersValue> ArrayOfNumbersSketchBuilder<T> {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `num_values` is zero, `lg_k` is outside `5..=26`,
+    /// Returns `InvalidArgument` if `num_values` is zero, `lg_k` is outside `4..=26`,
     /// `sampling_probability` is outside `(0.0, 1.0]`, or the computed seed hash is zero.
     pub fn build(self) -> Result<ArrayOfNumbersSketch<T>, Error> {
         let table = AodHashTable::new_aod(

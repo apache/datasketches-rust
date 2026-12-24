@@ -18,34 +18,35 @@
 use std::fs;
 use std::path::PathBuf;
 
+use datasketches::codec::Value;
+use datasketches::common::NonNanFloat;
 use datasketches::common::SearchCriteria;
 use datasketches::req::RankAccuracy;
-use datasketches::req::ReqFloat;
 use datasketches::req::ReqSketch;
-use datasketches::req::ReqValue;
 use googletest::assert_that;
 use googletest::prelude::anything;
 use googletest::prelude::err;
 use googletest::prelude::ok;
 
+use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
-type ReqF32 = ReqFloat<f32>;
-type ReqF64 = ReqFloat<f64>;
+type ReqF32 = NonNanFloat<f32>;
+type ReqF64 = NonNanFloat<f64>;
 
 fn req_f32(value: f32) -> ReqF32 {
-    ReqFloat::<f32>::new(value).unwrap()
+    NonNanFloat::<f32>::new(value).unwrap()
 }
 
 fn req_f64(value: f64) -> ReqF64 {
-    ReqFloat::<f64>::new(value).unwrap()
+    NonNanFloat::<f64>::new(value).unwrap()
 }
 
 // ---------- Rust ↔ Rust round-trip ----------
 
 fn round_trip_one<T>(k: u16, ra: RankAccuracy, n: u64, make_item: impl Fn(u64) -> T)
 where
-    T: Clone + Ord + ReqValue + std::fmt::Debug,
+    T: Clone + Ord + Value + std::fmt::Debug,
 {
     let mut a: ReqSketch<T> = ReqSketch::new(k, ra).unwrap();
     for i in 0..n {
@@ -316,6 +317,21 @@ fn canonical_exact_image_is_valid() {
 }
 
 #[test]
+fn deserialize_rejects_trailing_bytes() {
+    let mut singleton = ReqSketch::<ReqF32>::default();
+    singleton.update(req_f32(1.0));
+    for mut bytes in [
+        ReqSketch::<ReqF32>::default().serialize(),
+        singleton.serialize(),
+        exact_image(12, &[1.0, 2.0, 3.0, 4.0, 5.0]),
+        estimation_image(12, 1_000),
+    ] {
+        bytes.push(0);
+        assert_invalid_data(&bytes);
+    }
+}
+
+#[test]
 fn deserialize_rejects_issue_218_states() {
     let mut zero_sections = exact_image(12, &[1.0, 2.0, 3.0, 4.0, 5.0]);
     zero_sections[EXACT_COMPACTOR_OFFSET + NUM_SECTIONS_OFFSET] = 0;
@@ -522,11 +538,11 @@ fn validate_cross_language_fixture(path: PathBuf, expected_n: u64) {
 
     if expected_n > 0 {
         assert_eq!(
-            sketch.min_item().copied().map(ReqFloat::into_inner),
+            sketch.min_item().copied().map(NonNanFloat::into_inner),
             Some(1.0)
         );
         assert_eq!(
-            sketch.max_item().copied().map(ReqFloat::into_inner),
+            sketch.max_item().copied().map(NonNanFloat::into_inner),
             Some(expected_n as f32)
         );
         sketch
@@ -714,4 +730,20 @@ fn rust_compatibility() {
             m,
         );
     }
+}
+
+#[test]
+fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
+    let mut sketch = ReqSketch::<i64>::default();
+    let empty = sketch.serialize();
+    sketch.update(42);
+    let populated = sketch.serialize();
+    let (decoded_first, decoded_second) = assert_deserialize_frames(
+        &empty,
+        &populated,
+        ReqSketch::<i64>::deserialize_frame,
+        ReqSketch::<i64>::deserialize_frame,
+    );
+    assert!(decoded_first.is_empty());
+    assert_eq!(decoded_second.total_weight(), 1);
 }

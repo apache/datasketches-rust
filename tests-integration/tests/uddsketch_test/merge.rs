@@ -73,24 +73,22 @@ fn states_are_invariant_across_permutations_partitions_and_merge_trees() {
         for chunk_size in [1, 13, 127, 600] {
             let partials: Vec<UddSketch> = order.chunks(chunk_size).map(build).collect();
 
+            let merged = UddSketch::merge_all(partials.iter().cloned())
+                .unwrap()
+                .unwrap();
+
             // Left-fold merge via serialized roundtrip.
             let mut left = UddSketch::new(128, 0.01).unwrap();
             for part in &partials {
                 let decoded = UddSketch::deserialize(&part.serialize()).unwrap();
                 left.merge(&decoded).unwrap();
             }
-            assert_eq!(left.serialize(), expected_bytes);
-            assert_eq!(
-                left.quantiles(&query_ranks).unwrap().unwrap(),
-                expected_quantiles
-            );
 
             // Right-fold merge.
             let mut right = UddSketch::new(128, 0.01).unwrap();
             for part in partials.iter().rev() {
                 right.merge(part).unwrap();
             }
-            assert_eq!(right.serialize(), expected_bytes);
 
             // Balanced binary reduction tree.
             let mut layer = partials;
@@ -105,7 +103,14 @@ fn states_are_invariant_across_permutations_partitions_and_merge_trees() {
                 }
                 layer = next;
             }
-            assert_eq!(layer[0].serialize(), expected_bytes);
+
+            for sketch in [&merged, &left, &right, &layer[0]] {
+                assert_eq!(sketch.serialize(), expected_bytes);
+                assert_eq!(
+                    sketch.quantiles(&query_ranks).unwrap().unwrap(),
+                    expected_quantiles
+                );
+            }
         }
     }
 }
@@ -154,6 +159,13 @@ fn incompatible_or_overflowing_merge_leaves_receiver_unchanged() {
         ErrorKind::InvalidArgument
     );
 
+    assert_eq!(
+        UddSketch::merge_all([empty_base, wrong_alpha])
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidArgument
+    );
+
     let mut receiver = UddSketch::new(64, 0.01).unwrap();
     receiver.update_with_weight(10.0, u64::MAX - 5);
     let before = receiver.serialize();
@@ -171,4 +183,8 @@ fn incompatible_or_overflowing_merge_leaves_receiver_unchanged() {
         ErrorKind::InvalidArgument
     );
     assert_eq!(receiver.serialize(), before);
+    assert_eq!(
+        UddSketch::merge_all([receiver, heavy]).unwrap_err().kind(),
+        ErrorKind::InvalidArgument
+    );
 }

@@ -27,7 +27,6 @@ use googletest::assert_that;
 use googletest::prelude::all;
 use googletest::prelude::ge;
 use googletest::prelude::le;
-use googletest::prelude::lt;
 
 use super::ReqF64;
 use super::req_f64;
@@ -167,14 +166,9 @@ fn rank_bounds_reject_invalid_ranks_across_sketch_states() {
         }
 
         if !expected_estimation {
-            assert_eq!(sketch.rank_lower_bound(0.5, NumStdDev::Two).unwrap(), 0.5);
-            assert_eq!(sketch.rank_upper_bound(0.5, NumStdDev::Two).unwrap(), 0.5);
-            if n > 0 {
-                for rank in [0.1, 0.25, 0.5, 0.75, 0.9] {
-                    let lower = sketch.rank_lower_bound(rank, NumStdDev::Two).unwrap();
-                    let upper = sketch.rank_upper_bound(rank, NumStdDev::Two).unwrap();
-                    assert_that!((upper - lower) / 2.0, lt(0.05));
-                }
+            for rank in [0.0, 0.1, 0.25, 0.5, 0.75, 0.9, 1.0] {
+                assert_eq!(sketch.rank_lower_bound(rank, NumStdDev::Two).unwrap(), rank);
+                assert_eq!(sketch.rank_upper_bound(rank, NumStdDev::Two).unwrap(), rank);
             }
         }
     }

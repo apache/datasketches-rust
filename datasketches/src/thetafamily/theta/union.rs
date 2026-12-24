@@ -29,6 +29,7 @@ use crate::thetafamily::entry::union::UnionMergePolicy;
 use crate::thetafamily::entry::union::UnionState;
 
 /// Stateful union operator for Theta sketches.
+#[derive(Clone)]
 pub struct ThetaUnion {
     state: UnionState<ThetaEntry, NoopUnionPolicy>,
 }
@@ -39,7 +40,7 @@ impl fmt::Debug for ThetaUnion {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct NoopUnionPolicy;
 
 impl UnionMergePolicy<ThetaEntry> for NoopUnionPolicy {
@@ -70,6 +71,8 @@ impl ThetaUnion {
     /// identical bytes when `ordered` is `true` (`to_sketch(true).serialize()`). When `ordered` is
     /// `false`, retained hashes may appear in a different order. Empty results and exact singletons
     /// always use their canonical encoding.
+    ///
+    /// The serialized data can be read by other DataSketches implementations.
     pub fn serialize(&self, ordered: bool) -> Vec<u8> {
         let state = self.state.to_compact_hash_state(ordered);
         serialization::serialize_compact_uncompressed(&state)
@@ -82,8 +85,8 @@ impl ThetaUnion {
     /// to uncompressed canonical encoding for empty sketches, zero-entry estimation sketches, and
     /// exact singletons.
     ///
-    /// The serialized data can be read by other DataSketches implementations via
-    /// [`CompactThetaSketch::deserialize`] or [`CompactThetaSketch::deserialize_with_seed`].
+    /// The serialized data can be read by other DataSketches implementations.
+    /// Use [`CompactThetaSketch::deserialize_frame`] to read concatenated sketches.
     ///
     /// # Examples
     ///
@@ -101,7 +104,9 @@ impl ThetaUnion {
     /// union.update(&sketch).unwrap();
     ///
     /// let bytes = union.serialize_compressed();
-    /// let restored = CompactThetaSketch::deserialize(&bytes).unwrap();
+    /// let stream = [bytes.as_slice(), bytes.as_slice()].concat();
+    /// let (restored, remaining) = CompactThetaSketch::deserialize_frame(&stream).unwrap();
+    /// assert_eq!(remaining, bytes.as_slice());
     /// assert_eq!(restored.num_retained(), 100);
     /// ```
     pub fn serialize_compressed(&self) -> Vec<u8> {
@@ -198,7 +203,7 @@ impl ThetaUnionBuilder {
     ///
     /// # Errors
     ///
-    /// Returns an error if `lg_k` is outside `[5, 26]`, `sampling_probability` is outside
+    /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside
     /// `(0.0, 1.0]`, or the computed seed hash is zero.
     ///
     /// # Examples

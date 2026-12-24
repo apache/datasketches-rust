@@ -21,23 +21,19 @@ use std::borrow::Borrow;
 use std::fmt;
 use std::hash::Hash;
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
+use crate::codec::Value;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
 use crate::error::Error;
-use crate::frequencies::FrequentItemValue;
 use crate::frequencies::reverse_purge_item_hash_map::ReversePurgeItemHashMap;
 use crate::frequencies::serialization::EMPTY_FLAG_MASK;
 use crate::frequencies::serialization::PREAMBLE_LONGS_EMPTY;
 use crate::frequencies::serialization::PREAMBLE_LONGS_NONEMPTY;
 use crate::frequencies::serialization::SERIAL_VERSION;
-
-type CountSerializeSize<T> = fn(&T) -> usize;
-type SerializeItem<T> = fn(&mut SketchBytes, &T);
-type DeserializeItems<T> = fn(SketchSlice<'_>, usize) -> Result<Vec<T>, Error>;
 
 const LG_MIN_MAP_SIZE: u8 = 3;
 const MIN_MAP_SIZE: usize = 1 << LG_MIN_MAP_SIZE;
@@ -487,7 +483,8 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
             .checked_add(other.stream_weight)
             .expect("total stream weight overflow");
         for (item, count) in other.hash_map.iter() {
-            self.update_with_weight_ref(item, count);
+            self.hash_map.adjust_or_put_value_ref(item, count);
+            self.maybe_resize_or_purge();
         }
         self.offset += other.offset;
         self.stream_weight = merged_total;
@@ -610,63 +607,10 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
         }
     }
 
-    fn serialize_inner(
-        &self,
-        count_serialize_size: CountSerializeSize<T>,
-        serialize_item: SerializeItem<T>,
-    ) -> Vec<u8> {
-        if self.is_empty() {
-            let mut bytes = SketchBytes::with_capacity(PREAMBLE_LONGS_EMPTY as usize * 8);
-            bytes.write_u8(PREAMBLE_LONGS_EMPTY);
-            bytes.write_u8(SERIAL_VERSION);
-            bytes.write_u8(Family::FREQUENCY.id);
-            bytes.write_u8(self.lg_max_map_size);
-            bytes.write_u8(self.hash_map.lg_length());
-            bytes.write_u8(EMPTY_FLAG_MASK);
-            bytes.write_u16_le(0); // unused
-            return bytes.into_bytes();
-        }
-
-        let active_items = self.num_retained();
-        let active_entries = self.hash_map.active_entries();
-
-        let mut bytes = SketchBytes::with_capacity({
-            let mut total_bytes = 0;
-            total_bytes += PREAMBLE_LONGS_NONEMPTY as usize * 8;
-            total_bytes += active_items * 8;
-            for (k, _) in &active_entries {
-                total_bytes += count_serialize_size(k);
-            }
-            total_bytes
-        });
-        bytes.write_u8(PREAMBLE_LONGS_NONEMPTY);
-        bytes.write_u8(SERIAL_VERSION);
-        bytes.write_u8(Family::FREQUENCY.id);
-        bytes.write_u8(self.lg_max_map_size);
-        bytes.write_u8(self.hash_map.lg_length());
-        bytes.write_u8(0); // flags
-        bytes.write_u16_le(0); // unused
-
-        bytes.write_u32_le(active_items as u32);
-        bytes.write_u32_le(0); // unused
-        bytes.write_u64_le(self.stream_weight);
-        bytes.write_u64_le(self.offset);
-
-        for (_, v) in &active_entries {
-            bytes.write_u64_le(*v);
-        }
-        for (k, _) in &active_entries {
-            serialize_item(&mut bytes, k);
-        }
-
-        bytes.into_bytes()
-    }
-
-    fn deserialize_inner(
-        bytes: &[u8],
-        deserialize_items: DeserializeItems<T>,
-    ) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
+    fn deserialize_inner(cursor: &mut BytesReader<'_>) -> Result<Self, Error>
+    where
+        T: Value,
+    {
         let pre_longs = cursor.read_u8().map_err(insufficient_data("pre_longs"))?;
         let pre_longs = pre_longs & 0x3F;
         let serial_version = cursor
@@ -728,20 +672,14 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
         let weight_bytes = active_items
             .checked_mul(size_of::<u64>())
             .ok_or_else(|| Error::deserial("frequent item weight payload length overflows"))?;
-        let available_bytes = cursor.remaining().len();
-        if available_bytes < weight_bytes {
-            return Err(Error::insufficient_data_of(
-                "frequent item weights",
-                format_args!("expected {weight_bytes} bytes, got {available_bytes}"),
-            ));
-        }
+        let weight_payload = cursor
+            .read_slice(weight_bytes)
+            .map_err(insufficient_data("frequent item weights"))?;
 
         let mut values = Vec::with_capacity(active_items);
         let mut remaining_weight = stream_weight;
-        for i in 0..active_items {
-            let value = cursor.read_u64_le().map_err(|error| {
-                Error::insufficient_data_of("frequent item weight", error).with_context("index", i)
-            })?;
+        for chunk in weight_payload.chunks_exact(size_of::<u64>()) {
+            let value = u64::from_le_bytes(chunk.try_into().unwrap());
             if value == 0 {
                 return Err(Error::deserial("frequent item weight must be positive"));
             }
@@ -757,13 +695,7 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
             ));
         }
 
-        let items = deserialize_items(cursor, active_items)?;
-        if items.len() != active_items {
-            return Err(Error::deserial(
-                "item count mismatch during deserialization",
-            ));
-        }
-
+        let items = cursor.read_values::<T>(active_items)?;
         let mut sketch = Self::with_lg_map_sizes(lg_max, lg_cur);
         for (item, value) in items.into_iter().zip(values) {
             sketch.update_with_weight(item, value);
@@ -774,11 +706,16 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
     }
 }
 
-impl<T: FrequentItemValue> FrequentItemsSketch<T> {
-    /// Serializes this sketch into a byte vector.
+impl<T: Value> FrequentItemsSketch<T> {
+    /// Serializes this sketch into bytes.
     ///
     /// The serialized data can be read by other DataSketches implementations when both
-    /// sides use the same [`FrequentItemValue`] item encoding.
+    /// sides use the same [`Value`] item encoding.
+    ///
+    /// # Panics
+    ///
+    /// Panics if encoding an item exceeds a length limit of its [`Value`] implementation
+    /// (for example, a `String` longer than `u32::MAX` bytes).
     ///
     /// # Examples
     ///
@@ -807,18 +744,62 @@ impl<T: FrequentItemValue> FrequentItemsSketch<T> {
     /// assert!(decoded.estimate(&apple) >= 2);
     /// ```
     pub fn serialize(&self) -> Vec<u8> {
-        self.serialize_inner(T::serialize_size, |bytes, item| item.serialize_value(bytes))
-    }
+        if self.stream_weight == 0 {
+            let mut bytes = BytesWriter::with_capacity(PREAMBLE_LONGS_EMPTY as usize * 8);
+            bytes.write_u8(PREAMBLE_LONGS_EMPTY);
+            bytes.write_u8(SERIAL_VERSION);
+            bytes.write_u8(Family::FREQUENCY.id);
+            bytes.write_u8(self.lg_max_map_size);
+            bytes.write_u8(self.hash_map.lg_length());
+            bytes.write_u8(EMPTY_FLAG_MASK);
+            bytes.write_u16_le(0); // unused
+            return bytes.into_bytes();
+        }
 
+        let active_items = self.hash_map.num_active();
+        let active_entries = self.hash_map.active_entries();
+
+        let fixed_bytes = (usize::from(PREAMBLE_LONGS_NONEMPTY) + active_items) * 8;
+        let mut bytes = BytesWriter::with_capacity_for::<T>(fixed_bytes, active_items);
+        bytes.write_u8(PREAMBLE_LONGS_NONEMPTY);
+        bytes.write_u8(SERIAL_VERSION);
+        bytes.write_u8(Family::FREQUENCY.id);
+        bytes.write_u8(self.lg_max_map_size);
+        bytes.write_u8(self.hash_map.lg_length());
+        bytes.write_u8(0); // flags
+        bytes.write_u16_le(0); // unused
+
+        bytes.write_u32_le(active_items as u32);
+        bytes.write_u32_le(0); // unused
+        bytes.write_u64_le(self.stream_weight);
+        bytes.write_u64_le(self.offset);
+
+        for (_, v) in &active_entries {
+            bytes.write_u64_le(*v);
+        }
+        for (k, _) in &active_entries {
+            k.encode(&mut bytes);
+        }
+
+        bytes.into_bytes()
+    }
+}
+
+impl<T: Eq + Hash + Value> FrequentItemsSketch<T> {
     /// Deserializes a sketch from bytes.
     ///
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer.
+    ///
     /// Also accepts data serialized by other DataSketches implementations when both
-    /// sides use the same [`FrequentItemValue`] item encoding.
+    /// sides use the same [`Value`] item encoding.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is truncated, its metadata is inconsistent, or an item
-    /// cannot be decoded by `T`.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. Item
+    /// metadata must be consistent with the payload. Errors from
+    /// [`Value::decode`] are propagated.
     ///
     /// # Examples
     ///
@@ -847,14 +828,18 @@ impl<T: FrequentItemValue> FrequentItemsSketch<T> {
     /// assert!(decoded.estimate(&apple) >= 2);
     /// ```
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        Self::deserialize_inner(bytes, |mut cursor, num_items| {
-            let mut items = Vec::with_capacity(num_items);
-            for i in 0..num_items {
-                let item = T::deserialize_value(&mut cursor)
-                    .map_err(|error| error.with_context("item index", i))?;
-                items.push(item);
-            }
-            Ok(items)
-        })
+        BytesReader::decode_complete(bytes, "FrequentItems", Self::deserialize_inner)
+    }
+
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the
+    /// decoded sketch and the remaining unread bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the sketch's invariants. Errors from
+    /// [`Value::decode`] are propagated.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        BytesReader::decode_frame(bytes, Self::deserialize_inner)
     }
 }

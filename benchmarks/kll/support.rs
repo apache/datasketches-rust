@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use datasketches::kll::KllFloat;
+use datasketches::common::NonNanFloat;
 use datasketches::kll::KllSketch;
 use rand::RngExt;
 use rand::SeedableRng;
@@ -23,21 +23,21 @@ use rand::rngs::StdRng;
 
 pub(super) const DEFAULT_K: u16 = 200;
 
-pub(super) fn values(len: usize) -> Vec<f64> {
+pub(super) fn values(len: usize) -> Vec<NonNanFloat<f64>> {
     let mut rng = StdRng::seed_from_u64(42);
     (0..len)
-        .map(|_| rng.random_range(0.0..1_000_000.0))
+        .map(|_| NonNanFloat::<f64>::new(rng.random_range(0.0..1_000_000.0)).unwrap())
         .collect()
 }
 
-pub(super) fn build_sketch(values: &[f64]) -> KllSketch<KllFloat<f64>> {
+pub(super) fn build_sketch(values: &[NonNanFloat<f64>]) -> KllSketch<NonNanFloat<f64>> {
     let mut sketch = KllSketch::new(DEFAULT_K).unwrap();
-    for &value in values {
-        sketch.update(KllFloat::<f64>::new(value).unwrap());
+    for value in values {
+        sketch.update(*value);
     }
     sketch
 }
 
-pub(super) fn prepared_sketch() -> KllSketch<KllFloat<f64>> {
+pub(super) fn prepared_sketch() -> KllSketch<NonNanFloat<f64>> {
     build_sketch(&values(100_000))
 }

@@ -19,8 +19,6 @@ use std::fmt;
 
 use crate::common::ResizeFactor;
 use crate::error::Error;
-use crate::error::ErrorKind;
-use crate::hash::check_seed_hash;
 use crate::thetafamily::common::constants::MAX_THETA;
 use crate::thetafamily::entry::EntrySketch;
 use crate::thetafamily::entry::SketchEntry;
@@ -43,6 +41,20 @@ pub struct UnionState<E, P> {
     policy: P,
     // None until the union receives a non-empty input sketch.
     result_theta: Option<u64>,
+}
+
+impl<E, P> Clone for UnionState<E, P>
+where
+    E: Clone,
+    P: Clone,
+{
+    fn clone(&self) -> Self {
+        Self {
+            table: self.table.clone(),
+            policy: self.policy.clone(),
+            result_theta: self.result_theta,
+        }
+    }
 }
 
 impl<E, P> UnionState<E, P>
@@ -70,22 +82,11 @@ where
         S: EntrySketch<Entry = E>,
         P: UnionMergePolicy<E>,
     {
-        let ThetaFamilySketchMetadata::NonEmpty {
-            seed_hash,
-            theta,
-            ordered,
-            ..
-        } = sketch.metadata()
+        let ThetaFamilySketchMetadata::NonEmpty { theta, ordered, .. } =
+            sketch.checked_metadata(self.table.seed_hash(), "union update")?
         else {
             return Ok(());
         };
-
-        check_seed_hash(
-            self.table.seed_hash(),
-            seed_hash,
-            "union update",
-            ErrorKind::InvalidArgument,
-        )?;
 
         let current_theta = self.result_theta.unwrap_or(self.table.retention_theta());
         let result_theta = current_theta.min(theta);

@@ -30,6 +30,7 @@ use crate::thetafamily::entry::intersection::IntersectionState;
 /// A newly created operator has no result. [`has_result`](Self::has_result) returns `false` and
 /// [`to_sketch`](Self::to_sketch) returns `None` until the first successful
 /// [`update`](Self::update).
+#[derive(Clone)]
 pub struct ThetaIntersection {
     state: IntersectionState<ThetaEntry, NoopIntersectionPolicy>,
 }
@@ -46,7 +47,7 @@ impl Default for ThetaIntersection {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct NoopIntersectionPolicy;
 
 impl IntersectionMergePolicy<ThetaEntry> for NoopIntersectionPolicy {
@@ -73,8 +74,8 @@ impl ThetaIntersection {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if a non-empty `sketch` has a different seed hash or its retained
-    /// entries are inconsistent with its metadata.
+    /// Returns `InvalidArgument` if a non-empty input has a different seed hash or a duplicate
+    /// hash is encountered while building the result. An error leaves the intersection unchanged.
     pub fn update<'a>(&mut self, sketch: impl Into<ThetaSketchView<'a>>) -> Result<(), Error> {
         let sketch = sketch.into();
         self.state.update(sketch)

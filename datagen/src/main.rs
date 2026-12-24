@@ -32,6 +32,7 @@ mod density;
 mod frequencies;
 mod hll;
 mod kll;
+mod quantiles;
 mod req;
 mod tdigest;
 mod theta;
@@ -40,6 +41,7 @@ mod uddsketch;
 mod xor;
 
 const N_STD: [u64; 8] = [0, 1, 10, 100, 1_000, 10_000, 100_000, 1_000_000];
+const RANDOM_SEED: u64 = 1096;
 
 #[derive(Parser)]
 #[command(about = "Generate Rust DataSketches serialization compatibility snapshots.")]
@@ -73,6 +75,7 @@ enum SketchFamily {
     Frequencies,
     Hll,
     Kll,
+    Quantiles,
     Req,
     #[value(name = "tdigest")]
     TDigest,
@@ -95,6 +98,7 @@ impl SketchFamily {
             Self::Frequencies => frequencies::generate(output_dir),
             Self::Hll => hll::generate(output_dir),
             Self::Kll => kll::generate(output_dir),
+            Self::Quantiles => quantiles::generate(output_dir),
             Self::Req => req::generate(output_dir),
             Self::TDigest => tdigest::generate(output_dir),
             Self::Theta => theta::generate(output_dir),

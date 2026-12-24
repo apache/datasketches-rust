@@ -15,14 +15,14 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
 use crate::codec::varint::MAX_VAR_LEN_64;
-use crate::codec::varint::decode_uvarint64_slice;
-use crate::codec::varint::decode_varint64_slice;
+use crate::codec::varint::decode_uvarint64;
+use crate::codec::varint::decode_varint64;
 use crate::codec::varint::encode_uvarint64;
 use crate::codec::varint::write_uvarint64_to_buf;
 use crate::error::Error;
@@ -59,7 +59,7 @@ const RUN_CHUNK_BYTES: usize = 256;
 /// Serializes `sketch` into the compact delta-varint `UDDSKETCH` binary wire format.
 pub fn serialize_sketch(sketch: &UddSketch) -> Vec<u8> {
     if sketch.is_empty() {
-        let mut bytes = SketchBytes::with_capacity(16);
+        let mut bytes = BytesWriter::with_capacity(16);
         bytes.write_u8(PREAMBLE_LONGS_EMPTY);
         bytes.write_u8(SERIAL_VERSION);
         bytes.write_u8(Family::UDDSKETCH.id);
@@ -93,7 +93,7 @@ pub fn serialize_sketch(sketch: &UddSketch) -> Vec<u8> {
         flags |= FLAG_POS_UNIT_WEIGHT;
     }
 
-    let mut bytes = SketchBytes::with_capacity(
+    let mut bytes = BytesWriter::with_capacity(
         32 + 16
             + neg.len() * if neg_unit { 1 } else { 2 }
             + pos.len() * if pos_unit { 1 } else { 2 },
@@ -134,9 +134,7 @@ pub fn serialize_sketch(sketch: &UddSketch) -> Vec<u8> {
 
 /// Deserializes a `UDDSKETCH` image from `bytes`, enforcing header, flag, DoS budget, bucket
 /// key/weight, extrema, and pre-collapse reachability invariants.
-pub fn deserialize_sketch(bytes: &[u8]) -> Result<UddSketch, Error> {
-    let mut cursor = SketchSlice::new(bytes);
-
+pub fn deserialize_sketch(cursor: &mut BytesReader<'_>) -> Result<UddSketch, Error> {
     let preamble_longs = cursor
         .read_u8()
         .map_err(insufficient_data("preamble_longs"))?;
@@ -190,12 +188,6 @@ pub fn deserialize_sketch(bytes: &[u8]) -> Result<UddSketch, Error> {
     let mapping = Mapping::new(initial_alpha);
 
     if is_empty {
-        let trailing = cursor.remaining().len();
-        if trailing != 0 {
-            return Err(Error::deserial(format!(
-                "expected end of empty UDDSketch image, found {trailing} trailing bytes"
-            )));
-        }
         return Ok(UddSketch::from_parts(
             max_buckets,
             mapping,
@@ -240,12 +232,10 @@ pub fn deserialize_sketch(bytes: &[u8]) -> Result<UddSketch, Error> {
         return Err(Error::deserial("invalid UDDSketch extrema"));
     }
 
-    let mut rem = cursor.remaining();
     let num_collapses = if has_collapses {
-        let (&level, rest) = rem
-            .split_first()
-            .ok_or_else(|| Error::insufficient_data_of("num_collapses", "expected one byte"))?;
-        rem = rest;
+        let level = cursor
+            .read_u8()
+            .map_err(insufficient_data("num_collapses"))?;
         if level == 0 || level > MAX_COLLAPSES {
             return Err(Error::deserial(format!(
                 "num_collapses must be in [1, {MAX_COLLAPSES}] when present, got {level}"
@@ -256,7 +246,7 @@ pub fn deserialize_sketch(bytes: &[u8]) -> Result<UddSketch, Error> {
         0
     };
     let zero_weight = if has_zero {
-        let weight = decode_uvarint64_slice(&mut rem, "zero_weight")?;
+        let weight = decode_uvarint64(cursor, "zero_weight")?;
         if weight == 0 {
             return Err(Error::deserial("zero_weight must be positive when present"));
         }
@@ -267,7 +257,7 @@ pub fn deserialize_sketch(bytes: &[u8]) -> Result<UddSketch, Error> {
 
     let (min_key, max_key) = mapping.key_bounds(num_collapses);
     let (neg_entries, neg_weight) = if has_neg {
-        let num_neg = decode_uvarint64_slice(&mut rem, "num_neg_buckets")?;
+        let num_neg = decode_uvarint64(cursor, "num_neg_buckets")?;
         if num_neg == 0 {
             return Err(Error::deserial(
                 "num_neg_buckets must be positive when present",
@@ -281,15 +271,15 @@ pub fn deserialize_sketch(bytes: &[u8]) -> Result<UddSketch, Error> {
         let len = usize::try_from(num_neg)
             .map_err(|_| Error::deserial("bucket count exceeds platform usize::MAX"))?;
         if neg_unit {
-            decode_bucket_run::<true>(&mut rem, len, min_key, max_key)?
+            decode_bucket_run::<true>(cursor, len, min_key, max_key)?
         } else {
-            decode_bucket_run::<false>(&mut rem, len, min_key, max_key)?
+            decode_bucket_run::<false>(cursor, len, min_key, max_key)?
         }
     } else {
         (Vec::new(), 0)
     };
     let (pos_entries, pos_weight) = if has_pos {
-        let num_pos = decode_uvarint64_slice(&mut rem, "num_pos_buckets")?;
+        let num_pos = decode_uvarint64(cursor, "num_pos_buckets")?;
         if num_pos == 0 {
             return Err(Error::deserial(
                 "num_pos_buckets must be positive when present",
@@ -306,19 +296,13 @@ pub fn deserialize_sketch(bytes: &[u8]) -> Result<UddSketch, Error> {
         let len = usize::try_from(num_pos)
             .map_err(|_| Error::deserial("bucket count exceeds platform usize::MAX"))?;
         if pos_unit {
-            decode_bucket_run::<true>(&mut rem, len, min_key, max_key)?
+            decode_bucket_run::<true>(cursor, len, min_key, max_key)?
         } else {
-            decode_bucket_run::<false>(&mut rem, len, min_key, max_key)?
+            decode_bucket_run::<false>(cursor, len, min_key, max_key)?
         }
     } else {
         (Vec::new(), 0)
     };
-    if !rem.is_empty() {
-        return Err(Error::deserial(format!(
-            "expected end of UDDSketch image, found {} trailing bytes",
-            rem.len()
-        )));
-    }
 
     let total_buckets = (neg_entries.len() + pos_entries.len()) as u64;
     let min_collapsed_buckets = u64::from(max_buckets) / 2 + 1;
@@ -447,7 +431,7 @@ fn push_uvarint64_chunked(chunk: &mut [u8; RUN_CHUNK_BYTES], pos: &mut usize, v:
 
 /// Encodes a sorted bucket run into `out` using a `[u8; 256]` stack buffer (`UNIT_WEIGHT` omits
 /// per-bucket `count - 1` varints).
-fn encode_bucket_run<const UNIT_WEIGHT: bool>(out: &mut SketchBytes, buckets: &[Bucket]) {
+fn encode_bucket_run<const UNIT_WEIGHT: bool>(out: &mut BytesWriter, buckets: &[Bucket]) {
     if buckets.is_empty() {
         return;
     }
@@ -463,7 +447,7 @@ fn encode_bucket_run<const UNIT_WEIGHT: bool>(out: &mut SketchBytes, buckets: &[
     let mut prev_key = first_key;
     for bucket in &buckets[1..] {
         if pos > RUN_CHUNK_BYTES - MAX_VAR_LEN_64 * 2 {
-            out.write(&chunk[..pos]);
+            out.write_slice(&chunk[..pos]);
             pos = 0;
         }
         let delta_m1 = (bucket.key as u64).wrapping_sub(prev_key as u64) - 1;
@@ -474,14 +458,14 @@ fn encode_bucket_run<const UNIT_WEIGHT: bool>(out: &mut SketchBytes, buckets: &[
         prev_key = bucket.key;
     }
     if pos > 0 {
-        out.write(&chunk[..pos]);
+        out.write_slice(&chunk[..pos]);
     }
 }
 
-/// Decodes `len` strictly ascending buckets in `[min_key, max_key]` from `src` after checking
+/// Decodes `len` strictly ascending buckets in `[min_key, max_key]` from `cursor` after checking
 /// minimum byte bounds to prevent oversized preallocation.
 fn decode_bucket_run<const UNIT_WEIGHT: bool>(
-    src: &mut &[u8],
+    cursor: &mut BytesReader<'_>,
     len: usize,
     min_key: i64,
     max_key: i64,
@@ -495,15 +479,15 @@ fn decode_bucket_run<const UNIT_WEIGHT: bool>(
         len.checked_mul(2)
             .ok_or_else(|| Error::deserial("bucket payload size overflows usize"))?
     };
-    if src.len() < min_bytes {
+    if cursor.len() < min_bytes {
         return Err(Error::insufficient_data_of(
             "UDDSketch buckets",
-            format_args!("expected at least {min_bytes} bytes, got {}", src.len()),
+            format_args!("expected at least {min_bytes} bytes, got {}", cursor.len()),
         ));
     }
 
     let mut entries = Vec::with_capacity(len);
-    let first_key = decode_varint64_slice(src, "bucket key")?;
+    let first_key = decode_varint64(cursor, "bucket key")?;
     if first_key < min_key || first_key > max_key {
         return Err(Error::deserial(format!(
             "UDDSketch bucket key {first_key} outside valid range [{min_key}, {max_key}]"
@@ -512,7 +496,7 @@ fn decode_bucket_run<const UNIT_WEIGHT: bool>(
     let first_count = if UNIT_WEIGHT {
         1
     } else {
-        decode_uvarint64_slice(src, "bucket count")?
+        decode_uvarint64(cursor, "bucket count")?
             .checked_add(1)
             .ok_or_else(|| Error::deserial("UDDSketch bucket count overflow"))?
     };
@@ -523,7 +507,7 @@ fn decode_bucket_run<const UNIT_WEIGHT: bool>(
     let mut total_weight = first_count;
     let mut prev_key = first_key;
     for _ in 1..len {
-        let delta_m1 = decode_uvarint64_slice(src, "bucket key delta")?;
+        let delta_m1 = decode_uvarint64(cursor, "bucket key delta")?;
         if delta_m1 >= (max_key as u64).wrapping_sub(prev_key as u64) {
             return Err(Error::deserial(
                 "UDDSketch bucket key delta exceeds valid range",
@@ -533,7 +517,7 @@ fn decode_bucket_run<const UNIT_WEIGHT: bool>(
         let count = if UNIT_WEIGHT {
             1
         } else {
-            decode_uvarint64_slice(src, "bucket count")?
+            decode_uvarint64(cursor, "bucket count")?
                 .checked_add(1)
                 .ok_or_else(|| Error::deserial("UDDSketch bucket count overflow"))?
         };

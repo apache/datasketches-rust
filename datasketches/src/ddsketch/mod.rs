@@ -36,23 +36,24 @@
 //!
 //! # Serialization
 //!
-//! [`DdSketch::serialize`] and [`DdSketch::deserialize`] use this crate's native `DDSKETCH` binary
+//! [`DdSketch::serialize`] and [`DdSketch::deserialize`] use the DataSketches DdSketch binary
 //! format (`Family::DDSKETCH`, ID `25`), preserving [`MappingKind`], [`StoreKind`], collapse state,
-//! exact summary statistics, and exact `u64` bucket weights. This native format is currently
-//! experimental and may change in future releases while cross-language DataSketches standardization
-//! is underway.
+//! exact summary statistics, and bucket weights (`u64` by default, or `f64` for fractional weights
+//! via [`DdSketchWeight`]). This format is currently experimental and may change in future
+//! releases while cross-language DataSketches standardization is underway. Use
+//! [`DdSketch::deserialize_frame`] to read one image from a concatenated slice.
 //!
 //! # Compatibility with reference implementations
 //!
-//! For wire interchange with the compact flag-block binary format of the [Java][java-ref] and
-//! [Go][go-ref] reference implementations across [`MappingKind::Cubic`], [`MappingKind::Linear`],
-//! and [`MappingKind::Logarithmic`], use [`DdSketch::serialize_compat`] and
-//! [`DdSketch::deserialize_compat`] (distinct from the Protobuf format used by the Python and
-//! JavaScript reference libraries). Positive magnitudes are indexed with
-//! `floor(approx_log(x) * multiplier + index_offset)`, whereas `sketches-java` and `sketches-go`
-//! evaluate `(int) raw - 1` when `raw < 0`; exact negative-integer boundary inputs therefore land
-//! one bucket lower in the reference implementations while remaining within `relative_accuracy` in
-//! both.
+//! For interchange with Datadog's [`sketches-java`][java-ref] and [`sketches-go`][go-ref] compact
+//! binary format across [`MappingKind::Cubic`], [`MappingKind::Linear`],
+//! and [`MappingKind::Logarithmic`], use [`DdSketch::serialize_datadog_binary`] and
+//! [`DdSketch::deserialize_with`] with [`DatadogDeserializer::binary`] (distinct from the Protobuf
+//! format used by the Python and JavaScript reference libraries). Positive magnitudes are indexed
+//! with `floor(approx_log(x) * multiplier + index_offset)`, whereas `sketches-java` and
+//! `sketches-go` evaluate `(int) raw - 1` when `raw < 0`; exact negative-integer boundary inputs
+//! therefore land one bucket lower in the reference implementations while remaining within
+//! `relative_accuracy` in both.
 //!
 //! [paper]: https://www.vldb.org/pvldb/vol12/p2195-masson.pdf
 //! [java-ref]: https://github.com/DataDog/sketches-java
@@ -63,7 +64,7 @@
 //! ```
 //! use datasketches::ddsketch::DdSketch;
 //!
-//! let mut sketch = DdSketch::new(0.01)?;
+//! let mut sketch = DdSketch::<u64>::new(0.01)?;
 //! for latency_ms in [1.2, 2.5, 4.8, 12.0, 250.0] {
 //!     sketch.update(latency_ms);
 //! }
@@ -78,12 +79,15 @@ mod mapping;
 mod serialization;
 mod sketch;
 mod store;
+mod weight;
 
 pub use self::iter::DdSketchIter;
 pub use self::mapping::MappingKind;
+pub use self::sketch::DatadogDeserializer;
 pub use self::sketch::DdSketch;
 pub use self::sketch::DdSketchBuilder;
 pub use self::store::StoreKind;
+pub use self::weight::DdSketchWeight;
 
 const DEFAULT_RELATIVE_ACCURACY: f64 = 0.01;
 const MIN_RELATIVE_ACCURACY: f64 = 1e-6;

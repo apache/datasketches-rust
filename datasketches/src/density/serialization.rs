@@ -15,8 +15,9 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
+use crate::codec::assert::ensure_preamble_ints_is;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -49,7 +50,7 @@ pub fn serialize_sketch<T: DensityValue, K>(sketch: &DensitySketch<T, K>) -> Vec
     } else {
         levels.len() * size_of::<u32>() + num_retained * (dim as usize) * T::BYTE_LEN
     };
-    let mut bytes = SketchBytes::with_capacity(header_bytes + payload_bytes);
+    let mut bytes = BytesWriter::with_capacity(header_bytes + payload_bytes);
 
     bytes.write_u8(preamble_ints);
     bytes.write_u8(SERIAL_VERSION);
@@ -84,7 +85,7 @@ pub fn deserialize_sketch<T: DensityValue, K>(
     bytes: &[u8],
     kernel: K,
 ) -> Result<DensitySketch<T, K>, Error> {
-    let mut cursor = SketchSlice::new(bytes);
+    let mut cursor = BytesReader::new(bytes);
 
     let preamble_ints = cursor
         .read_u8()
@@ -112,12 +113,7 @@ pub fn deserialize_sketch<T: DensityValue, K>(
     } else {
         PREAMBLE_INTS_NON_EMPTY
     };
-    if preamble_ints != expected_preamble_ints {
-        return Err(Error::invalid_preamble_ints(
-            expected_preamble_ints,
-            preamble_ints,
-        ));
-    }
+    ensure_preamble_ints_is(expected_preamble_ints, preamble_ints)?;
 
     if k < MIN_K {
         return Err(Error::deserial(format!(
@@ -131,12 +127,7 @@ pub fn deserialize_sketch<T: DensityValue, K>(
         .map_err(|_| Error::deserial(format!("dimension {dim} exceeds platform usize::MAX")))?;
 
     if is_empty {
-        let trailing = cursor.remaining().len();
-        if trailing != 0 {
-            return Err(Error::deserial(format!(
-                "expected end of empty density sketch image, found {trailing} trailing bytes"
-            )));
-        }
+        cursor.ensure_consumed("empty density sketch")?;
         return Ok(DensitySketch::from_parts(
             k,
             dim,
@@ -173,12 +164,12 @@ pub fn deserialize_sketch<T: DensityValue, K>(
     let min_payload_bytes = total_retained
         .checked_mul(point_bytes)
         .ok_or_else(|| Error::deserial("retained payload byte size overflows usize"))?;
-    if cursor.remaining().len() < min_payload_bytes {
+    if cursor.len() < min_payload_bytes {
         return Err(Error::insufficient_data_of(
             "density sketch payload",
             format_args!(
                 "expected at least {min_payload_bytes} bytes, got {}",
-                cursor.remaining().len()
+                cursor.len()
             ),
         ));
     }
@@ -187,7 +178,7 @@ pub fn deserialize_sketch<T: DensityValue, K>(
     let mut remaining = total_retained;
     // Also consume trailing empty top levels emitted by datasketches-cpp when zero-delta
     // compaction drops every item at the highest level.
-    while remaining > 0 || !cursor.remaining().is_empty() {
+    while remaining > 0 || !cursor.is_empty() {
         if levels.len() >= MAX_LEVELS {
             return Err(Error::deserial(format!(
                 "density sketch cannot have more than {MAX_LEVELS} levels"
@@ -206,23 +197,16 @@ pub fn deserialize_sketch<T: DensityValue, K>(
         let level_bytes = level_len
             .checked_mul(point_bytes)
             .ok_or_else(|| Error::deserial("level payload byte size overflows usize"))?;
-        if cursor.remaining().len() < level_bytes {
-            return Err(Error::insufficient_data_of(
-                "density sketch level coordinates",
-                format_args!(
-                    "expected {level_bytes} bytes, got {}",
-                    cursor.remaining().len()
-                ),
-            ));
-        }
+        let level_payload = cursor
+            .read_slice(level_bytes)
+            .map_err(insufficient_data("density sketch level coordinates"))?;
 
         let coord_count = level_len
             .checked_mul(dim_usize)
             .ok_or_else(|| Error::deserial("level coordinate count overflows usize"))?;
         let mut coords = Vec::with_capacity(coord_count);
-        for _ in 0..coord_count {
-            let value =
-                T::read_le(&mut cursor).map_err(insufficient_data("density sketch coordinate"))?;
+        for chunk in level_payload.chunks_exact(T::BYTE_LEN) {
+            let value = T::from_le_slice(chunk);
             if !value.is_finite_val() {
                 return Err(Error::deserial("density sketch coordinate must be finite"));
             }

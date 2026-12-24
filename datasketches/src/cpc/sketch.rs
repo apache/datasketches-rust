@@ -18,11 +18,11 @@
 use std::fmt;
 use std::hash::Hash;
 
-use crate::codec::SketchSlice;
-use crate::codec::assert::ensure_preamble_longs_in;
-use crate::codec::assert::ensure_serial_version_is;
+use crate::codec::BytesReader;
+use crate::codec::Deserializer;
+use crate::codec::FrameDeserializer;
+use crate::codec::SeededDeserializer;
 use crate::codec::assert::insufficient_data;
-use crate::codec::family::Family;
 use crate::common::NumStdDev;
 use crate::common::inv_pow2::inv_pow2;
 use crate::cpc::DEFAULT_LG_K;
@@ -42,12 +42,7 @@ use crate::cpc::estimator::lower_bound;
 use crate::cpc::estimator::upper_bound;
 use crate::cpc::kxp_byte_lookup::KXP_BYTE_TABLE;
 use crate::cpc::pair_table::PairTable;
-use crate::cpc::serialization::FLAG_COMPRESSED;
-use crate::cpc::serialization::FLAG_HAS_HIP;
-use crate::cpc::serialization::FLAG_HAS_TABLE;
-use crate::cpc::serialization::FLAG_HAS_WINDOW;
-use crate::cpc::serialization::SERIAL_VERSION;
-use crate::cpc::serialization::make_preamble_ints;
+use crate::cpc::serialization::CompressedPreamble;
 use crate::cpc::serialization::serialize_compressed;
 use crate::error::Error;
 use crate::error::ErrorKind;
@@ -483,7 +478,7 @@ impl fmt::Debug for CpcSketch {
 }
 
 impl CpcSketch {
-    /// Serializes this `CpcSketch` to bytes.
+    /// Serializes this sketch into bytes.
     ///
     /// The serialized data can be read by other DataSketches implementations.
     pub fn serialize(&self) -> Vec<u8> {
@@ -577,146 +572,103 @@ impl CpcSketch {
         )
     }
 
-    /// Deserializes a `CpcSketch` from bytes.
+    /// Deserializes a CPC sketch using the default hash seed.
+    ///
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer, or [`Self::deserialize_with`]
+    /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
+    /// seed.
     ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is malformed or its seed hash does not match the default
-    /// seed.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. The
+    /// stored seed hash must match the default seed hash.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        Self::deserialize_with_seed(bytes, DEFAULT_UPDATE_SEED)
+        Self::deserialize_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
     }
 
-    /// Deserializes a `CpcSketch` from bytes with the provided seed.
+    /// Deserializes a complete sketch from `bytes` using the supplied [`Deserializer`].
     ///
-    /// Also accepts data serialized by other DataSketches implementations.
+    /// # Deserializers
+    ///
+    /// * [`SeededDeserializer`] decodes the complete slice with the supplied hash seed and rejects
+    ///   trailing bytes.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is malformed, its seed hash does not match `seed`, or
-    /// `seed` itself computes to the reserved zero seed hash.
-    pub fn deserialize_with_seed(bytes: &[u8], seed: u64) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
-        let preamble_ints = cursor
-            .read_u8()
-            .map_err(insufficient_data("preamble_ints"))?;
-        let serial_version = cursor
-            .read_u8()
-            .map_err(insufficient_data("serial_version"))?;
-        let family_id = cursor.read_u8().map_err(insufficient_data("family_id"))?;
-        Family::CPC.validate_id(family_id)?;
-        ensure_serial_version_is(SERIAL_VERSION, serial_version)?;
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
+    /// malformed, violates the sketch's invariants, or contains trailing bytes. The supplied seed's
+    /// 16-bit hash must be nonzero and match any seed hash validated by the format.
+    pub fn deserialize_with<D: Deserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
+    ) -> Result<Self, Error> {
+        deserializer.deserialize(bytes)
+    }
 
-        let lg_k = cursor.read_u8().map_err(insufficient_data("lg_k"))?;
-        let first_interesting_column = cursor
-            .read_u8()
-            .map_err(insufficient_data("first_interesting_column"))?;
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes` using the default
+    /// hash seed, returning the decoded sketch and the remaining unread bytes.
+    ///
+    /// Use [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
+    /// seed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the sketch's invariants. The stored seed hash
+    /// must match the default seed hash.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        Self::deserialize_frame_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
+    }
 
-        let flags = cursor.read_u8().map_err(insufficient_data("flags"))?;
-        let seed_hash = cursor
-            .read_u16_le()
-            .map_err(insufficient_data("seed_hash"))?;
-        let is_compressed = flags & (1 << FLAG_COMPRESSED) != 0;
-        if !is_compressed {
-            return Err(Error::deserial("only compressed sketches are supported"));
-        }
-        let has_hip = flags & (1 << FLAG_HAS_HIP) != 0;
-        let has_table = flags & (1 << FLAG_HAS_TABLE) != 0;
-        let has_window = flags & (1 << FLAG_HAS_WINDOW) != 0;
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes` using the supplied
+    /// [`FrameDeserializer`], returning the decoded sketch and the remaining unread bytes.
+    ///
+    /// # Deserializers
+    ///
+    /// * [`SeededDeserializer`] decodes one leading frame with the supplied hash seed and returns
+    ///   `(sketch, remaining)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
+    /// truncated, malformed, or violates the sketch's invariants. The supplied seed's 16-bit hash
+    /// must be nonzero and match any seed hash validated by the format.
+    pub fn deserialize_frame_with<D: FrameDeserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
+    ) -> Result<(Self, &[u8]), Error> {
+        deserializer.deserialize_frame(bytes)
+    }
 
-        let mut num_coupons = 0;
-        let mut table_num_entries = 0;
-        let mut table_data_words = 0;
-        let mut window_data_words = 0;
-        let mut kxp = 0.0;
-        let mut hip_est_accum = 0.0;
-
-        if has_table || has_window {
-            num_coupons = cursor
-                .read_u32_le()
-                .map_err(insufficient_data("num_coupons"))?;
-            if has_table && has_window {
-                table_num_entries = cursor
-                    .read_u32_le()
-                    .map_err(insufficient_data("table_num_entries"))?;
-                if has_hip {
-                    kxp = cursor.read_f64_le().map_err(insufficient_data("kxp"))?;
-                    hip_est_accum = cursor
-                        .read_f64_le()
-                        .map_err(insufficient_data("hip_est_accum"))?;
-                }
-            }
-            if has_table {
-                table_data_words = cursor
-                    .read_u32_le()
-                    .map_err(insufficient_data("table_data_words"))?
-                    as usize;
-            }
-            if has_window {
-                window_data_words = cursor
-                    .read_u32_le()
-                    .map_err(insufficient_data("window_data_words"))?
-                    as usize;
-            }
-            if has_hip && !(has_table && has_window) {
-                kxp = cursor.read_f64_le().map_err(insufficient_data("kxp"))?;
-                hip_est_accum = cursor
-                    .read_f64_le()
-                    .map_err(insufficient_data("hip_est_accum"))?;
-            }
-            if !has_window {
-                table_num_entries = num_coupons;
-            }
-        }
-
-        let expected_preamble_ints =
-            make_preamble_ints(num_coupons, has_hip, has_table, has_window);
-        ensure_preamble_longs_in(&[expected_preamble_ints], preamble_ints)?;
+    fn deserialize_inner(cursor: &mut BytesReader<'_>, seed: u64) -> Result<Self, Error> {
+        let preamble = CompressedPreamble::read(cursor)?;
         check_seed_hash(
             compute_seed_hash(seed, ErrorKind::InvalidData)?,
-            seed_hash,
+            preamble.seed_hash,
             "deserialized CpcSketch",
             ErrorKind::InvalidData,
         )?;
-        if !(MIN_LG_K..=MAX_LG_K).contains(&lg_k) {
-            return Err(Error::deserial(format!("lg_k out of range; got {}", lg_k)));
-        }
-        if first_interesting_column > 63 {
-            return Err(Error::deserial(format!(
-                "first_interesting_column out of range; got {}",
-                first_interesting_column
-            )));
-        }
-
-        // The coupon space of a sketch has `k * 64` cells (`k` rows of 64 columns each), so a
-        // valid sketch can never report more coupons than that. Rejecting larger values keeps the
-        // flavor arithmetic below from overflowing on corrupt input.
-        if (num_coupons as u64) > 64 * (1u64 << lg_k) {
-            return Err(Error::deserial(format!(
-                "num_coupons ({}) exceeds coupon space for lg_k = {}",
-                num_coupons, lg_k
-            )));
-        }
-
-        // A valid sketch stores a sliding window exactly for the pinned and sliding flavors, and
-        // stores its coupons in the surprising-value table for the sparse and hybrid flavors. The
-        // flavor is fully determined by `lg_k` and `num_coupons`, so the flags must agree with it.
-        let flavor = determine_flavor(lg_k, num_coupons);
-        let window_expected = matches!(flavor, Flavor::Pinned | Flavor::Sliding);
-        if has_window != window_expected {
-            return Err(Error::deserial(format!(
-                "sliding-window flag ({}) is inconsistent with the {:?} flavor",
-                has_window, flavor
-            )));
-        }
-        if matches!(flavor, Flavor::Sparse | Flavor::Hybrid) && !has_table {
-            return Err(Error::deserial(format!(
-                "table flag is unset but required for the {:?} flavor",
-                flavor
-            )));
-        }
+        // Empty unmerged sketches and merged sketches omit HIP values from the wire;
+        // match `CpcSketch::with_seed` by starting `kxp` at 2^lg_k and `hip_est_accum` at 0.0.
+        let (kxp, hip_est_accum) = match preamble.hip {
+            Some(hip) => (hip.kxp, hip.est_accum),
+            None => ((1u64 << preamble.lg_k) as f64, 0.0),
+        };
+        let CompressedPreamble {
+            lg_k,
+            flavor,
+            num_coupons,
+            table_num_entries,
+            table_data_words,
+            window_data_words,
+            ..
+        } = preamble;
 
         // The number of stored table entries can never exceed the number of coupons.
         if table_num_entries > num_coupons {
@@ -736,7 +688,9 @@ impl CpcSketch {
             )));
         }
         let k = 1 << lg_k;
-        if has_window && window_data_words.saturating_mul(32) < k {
+        if matches!(flavor, Flavor::Pinned | Flavor::Sliding)
+            && window_data_words.saturating_mul(32) < k
+        {
             return Err(Error::deserial(format!(
                 "window data ({} words) is too short for lg_k = {lg_k}",
                 window_data_words
@@ -752,14 +706,10 @@ impl CpcSketch {
         let payload_bytes = window_data_bytes
             .checked_add(table_data_bytes)
             .ok_or_else(|| Error::deserial("CPC payload length overflows"))?;
-        let available_bytes = cursor.remaining().len();
-        if available_bytes < payload_bytes {
-            return Err(Error::insufficient_data_of(
-                "CPC compressed payload",
-                format_args!("expected {payload_bytes} bytes, got {available_bytes}"),
-            ));
-        }
-        let payload = &cursor.remaining()[..payload_bytes];
+        let payload = cursor
+            .read_slice(payload_bytes)
+            .map_err(insufficient_data("CPC compressed payload"))?;
+        // The payload stores the window before the table, reversing the preamble length order.
         let (window_data, table_data) = payload.split_at(window_data_bytes);
         let (table, window) = match flavor {
             Flavor::Empty => (PairTable::new(2, lg_k + 6), vec![]),
@@ -839,15 +789,32 @@ impl CpcSketch {
         Ok(CpcSketch {
             lg_k,
             seed,
-            seed_hash,
-            first_interesting_column,
+            seed_hash: preamble.seed_hash,
+            first_interesting_column: preamble.first_interesting_column,
             num_coupons,
             surprising_value_table: Some(table),
             window_offset: determine_correct_offset(lg_k, num_coupons),
             sliding_window: window,
-            merge_flag: !has_hip,
+            // Empty unmerged sketches keep the HIP flag even though they omit the HIP values.
+            merge_flag: !preamble.has_hip,
             kxp,
             hip_est_accum,
+        })
+    }
+}
+
+impl Deserializer<CpcSketch> for SeededDeserializer {
+    fn deserialize(self, bytes: &[u8]) -> Result<CpcSketch, Error> {
+        BytesReader::decode_complete(bytes, "CPC", |cursor| {
+            CpcSketch::deserialize_inner(cursor, self.seed())
+        })
+    }
+}
+
+impl FrameDeserializer<CpcSketch> for SeededDeserializer {
+    fn deserialize_frame(self, bytes: &[u8]) -> Result<(CpcSketch, &[u8]), Error> {
+        BytesReader::decode_frame(bytes, |cursor| {
+            CpcSketch::deserialize_inner(cursor, self.seed())
         })
     }
 }

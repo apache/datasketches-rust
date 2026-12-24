@@ -26,6 +26,7 @@ use datasketches::hash::value::raw_bytes;
 use googletest::assert_that;
 use googletest::prelude::gt;
 
+use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
 fn filter_snapshot(filter: &BloomFilter) -> (u64, u16, u64, u64, Vec<u8>) {
@@ -39,7 +40,7 @@ fn filter_snapshot(filter: &BloomFilter) -> (u64, u16, u64, u64, Vec<u8>) {
 }
 
 fn test_bloom_filter_file(path: PathBuf, expected_num_items: u64, expected_num_hashes: u16) {
-    let bytes = fs::read(&path).unwrap();
+    let mut bytes = fs::read(&path).unwrap();
     let filter1 = BloomFilter::deserialize(&bytes).unwrap();
 
     assert_eq!(
@@ -85,6 +86,11 @@ fn test_bloom_filter_file(path: PathBuf, expected_num_items: u64, expected_num_h
         filter_snapshot(&filter2),
         "Filter changed after round-trip for {}",
         path.display()
+    );
+    bytes.push(0);
+    assert_eq!(
+        BloomFilter::deserialize(&bytes).unwrap_err().kind(),
+        ErrorKind::InvalidData,
     );
 }
 
@@ -343,4 +349,28 @@ fn serialized_bit_layout_matches_cross_language_vector() {
     let restored = BloomFilter::deserialize(&expected).unwrap();
     assert_eq!(filter_snapshot(&restored), filter_snapshot(&filter));
     assert!(restored.contains(0_u64));
+}
+
+#[test]
+fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
+    let mut filter = BloomFilterBuilder::with_size(192, 3)
+        .seed(123)
+        .build()
+        .unwrap();
+    let first = filter.serialize();
+    filter.insert(7);
+    let mut second = filter.serialize();
+    let (decoded_first, decoded_second) = assert_deserialize_frames(
+        &first,
+        &second,
+        BloomFilter::deserialize_frame,
+        BloomFilter::deserialize_frame,
+    );
+    assert!(decoded_first.is_empty());
+    assert!(decoded_second.contains(7));
+
+    second[3] |= 1 << 2;
+
+    let err = BloomFilter::deserialize_frame(&second).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
 }

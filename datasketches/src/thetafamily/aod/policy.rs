@@ -15,8 +15,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::insufficient_data;
 use crate::error::Error;
 
@@ -28,16 +28,16 @@ pub trait ArrayOfNumbersValue: private::ArrayOfNumbersValue {}
 mod private {
     use std::fmt;
 
-    use crate::codec::SketchBytes;
-    use crate::codec::SketchSlice;
+    use crate::codec::BytesReader;
+    use crate::codec::BytesWriter;
     use crate::error::Error;
 
     pub trait ArrayOfNumbersValue: Copy + Send + Sync + fmt::Debug + PartialEq + 'static {
         const ZERO: Self;
 
         fn add_assign_value(&mut self, value: Self);
-        fn write_le(self, bytes: &mut SketchBytes);
-        fn read_le(cursor: &mut SketchSlice<'_>) -> Result<Self, Error>;
+        fn write_le(self, bytes: &mut BytesWriter);
+        fn read_le(cursor: &mut BytesReader<'_>) -> Result<Self, Error>;
     }
 }
 
@@ -50,11 +50,11 @@ macro_rules! impl_array_of_numbers_value {
                 *self += value;
             }
 
-            fn write_le(self, bytes: &mut SketchBytes) {
+            fn write_le(self, bytes: &mut BytesWriter) {
                 bytes.$write_fn(self);
             }
 
-            fn read_le(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
+            fn read_le(cursor: &mut BytesReader<'_>) -> Result<Self, Error> {
                 cursor.$read_fn().map_err(insufficient_data("entry_values"))
             }
         }
