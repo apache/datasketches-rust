@@ -61,7 +61,7 @@
 //!
 //! * `raw_bytes` for byte and string contents;
 //! * `canonical_float` for floating-point values;
-//! * `sign_extend` for short integers used with HLL, CPC, Theta, Tuple, and ArrayOfDoubles;
+//! * `sign_extend` for short integers used with HLL, CPC, Theta, Tuple, and ArrayOfNumbers;
 //! * `natural_extend` for short integers used with Bloom filters and Count-Min sketches.
 //!
 //! When interoperating with an implementation that skips empty strings, check for empty input

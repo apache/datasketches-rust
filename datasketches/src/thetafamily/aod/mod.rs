@@ -20,9 +20,8 @@
 //! or unioned keys combine values element by element. `ArrayOfDoubles` names are retained as `f64`
 //! aliases.
 //!
-//! The initial generic implementation supports `f32` and `f64` elements. `num_values` counts
-//! elements, not bytes. Compact images do not tag the element type, so callers must deserialize
-//! with the correct `T`.
+//! Supported element types are `f32` and `f64`. `num_values` counts elements, not bytes. Compact
+//! images do not tag the element type, so callers must deserialize with the correct `T`.
 //!
 //! # Cross-language hashing
 //!
