@@ -23,16 +23,14 @@
 use std::hash::Hash;
 use std::hash::Hasher;
 
-use crate::hash::value::Value;
-
 /// A byte or string value wrapper that hashes raw bytes.
 ///
 /// See the [module level documentation](super) for more.
-pub type RawBytes<T> = Value<T, RawBytesStrategy>;
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct RawBytes<T>(T);
 
-/// Hashing strategy for [`RawBytes`].
-#[doc(hidden)]
-pub struct RawBytesStrategy;
+impl_value_wrapper!(RawBytes);
 
 /// Creates a raw-byte hashable value from a byte vector.
 ///
@@ -127,7 +125,7 @@ macro_rules! impl_raw_bytes {
         impl Hash for RawBytes<$t> {
             #[inline(always)]
             fn hash<H: Hasher>(&self, state: &mut H) {
-                state.write(self.value.as_ref());
+                state.write(self.0.as_ref());
             }
         }
     };

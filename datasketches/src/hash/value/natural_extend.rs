@@ -23,16 +23,14 @@
 use std::hash::Hash;
 use std::hash::Hasher;
 
-use crate::hash::value::Value;
-
 /// An integer value wrapper that uses Rust's natural integer widening before hashing.
 ///
 /// See the [module level documentation](super) for more.
-pub type NaturalExtend<T> = Value<T, NaturalExtendStrategy>;
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct NaturalExtend<T>(T);
 
-/// Hashing strategy for [`NaturalExtend`].
-#[doc(hidden)]
-pub struct NaturalExtendStrategy;
+impl_value_wrapper!(NaturalExtend);
 
 /// Creates a naturally extended hashable value from an `i8` value.
 ///
@@ -132,7 +130,7 @@ macro_rules! impl_natural_extend {
         impl Hash for NaturalExtend<$t> {
             #[inline(always)]
             fn hash<H: Hasher>(&self, state: &mut H) {
-                let $v = self.value;
+                let $v = self.0;
                 let extended = $extended;
                 extended.hash(state);
             }

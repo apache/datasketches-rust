@@ -24,16 +24,14 @@
 use std::hash::Hash;
 use std::hash::Hasher;
 
-use crate::hash::value::Value;
-
 /// A floating-point value wrapper that uses canonical floating-point hashing.
 ///
 /// See the [module level documentation](super) for more.
-pub type CanonicalFloat<T> = Value<T, CanonicalFloatStrategy>;
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct CanonicalFloat<T>(T);
 
-/// Hashing strategy for [`CanonicalFloat`].
-#[doc(hidden)]
-pub struct CanonicalFloatStrategy;
+impl_value_wrapper!(CanonicalFloat);
 
 /// Creates a canonical hashable value from an `f32` value.
 ///
@@ -96,21 +94,21 @@ pub fn from_f64(v: f64) -> CanonicalFloat<f64> {
 impl Hash for CanonicalFloat<f32> {
     #[inline(always)]
     fn hash<H: Hasher>(&self, state: &mut H) {
-        from_f64(f64::from(self.value)).hash(state);
+        from_f64(f64::from(self.0)).hash(state);
     }
 }
 
 impl Hash for CanonicalFloat<f64> {
     #[inline(always)]
     fn hash<H: Hasher>(&self, state: &mut H) {
-        let canonical = if self.value.is_nan() {
+        let canonical = if self.0.is_nan() {
             // Canonical NaN used by datasketches-java via Double.doubleToLongBits().
             0x7ff8000000000000u64
         } else {
             // -0.0 + 0.0 == +0.0 under IEEE754 roundTiesToEven rounding mode,
             // which Rust guarantees. Thus, by adding a positive zero we
             // canonicalize signed zero without any branches in one instruction.
-            (self.value + 0.0).to_bits()
+            (self.0 + 0.0).to_bits()
         };
         canonical.hash(state);
     }

@@ -23,16 +23,14 @@
 use std::hash::Hash;
 use std::hash::Hasher;
 
-use crate::hash::value::Value;
-
 /// An integer value wrapper that sign-extends the value before hashing.
 ///
 /// See the [module level documentation](super) for more.
-pub type SignExtend<T> = Value<T, SignExtendStrategy>;
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct SignExtend<T>(T);
 
-/// Hashing strategy for [`SignExtend`].
-#[doc(hidden)]
-pub struct SignExtendStrategy;
+impl_value_wrapper!(SignExtend);
 
 /// Creates a sign-extended hashable value from an `i8` value.
 ///
@@ -159,7 +157,7 @@ macro_rules! impl_sign_extend {
         impl Hash for SignExtend<$t> {
             #[inline(always)]
             fn hash<H: Hasher>(&self, state: &mut H) {
-                let $v = self.value;
+                let $v = self.0;
                 let extended = $extended as u64;
                 extended.hash(state);
             }

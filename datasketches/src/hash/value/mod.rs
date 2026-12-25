@@ -21,7 +21,7 @@
 //! passing the value directly is sufficient. This module provides value wrappers for
 //! cases where the default implementation does not match the required input encoding.
 //!
-//! ## Encoding strategies
+//! ## Input encodings
 //!
 //! * [`canonical_float`] widens floating-point values to `f64`, normalizes signed zero to `+0.0`,
 //!   and maps all NaNs to one bit pattern before hashing.
@@ -32,100 +32,53 @@
 //! * [`raw_bytes`] hashes byte slices as their contents and strings as UTF-8 bytes, without length
 //!   prefixes or terminators.
 //!
-//! Each strategy module provides constructors and examples.
+//! Each module provides constructors and examples.
+
+use std::hash::Hash;
+use std::hash::Hasher;
+
+macro_rules! impl_value_wrapper {
+    ($wrapper:ident) => {
+        impl<T> $wrapper<T> {
+            /// Wraps the given value.
+            #[inline(always)]
+            pub fn new(value: T) -> Self {
+                Self(value)
+            }
+
+            /// Returns the wrapped value.
+            #[inline(always)]
+            pub fn into_inner(self) -> T {
+                self.0
+            }
+        }
+
+        impl<T> std::ops::Deref for $wrapper<T> {
+            type Target = T;
+
+            fn deref(&self) -> &T {
+                &self.0
+            }
+        }
+
+        impl<T> std::ops::DerefMut for $wrapper<T> {
+            fn deref_mut(&mut self) -> &mut T {
+                &mut self.0
+            }
+        }
+
+        impl<T: std::fmt::Display> std::fmt::Display for $wrapper<T> {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                self.0.fmt(f)
+            }
+        }
+    };
+}
 
 pub mod canonical_float;
 pub mod natural_extend;
 pub mod raw_bytes;
 pub mod sign_extend;
-
-use std::cmp::Ordering;
-use std::fmt;
-use std::hash::Hash;
-use std::hash::Hasher;
-use std::marker::PhantomData;
-use std::ops::Deref;
-use std::ops::DerefMut;
-
-/// A value wrapper that hashes its inner value with strategy `S`.
-///
-/// Most users should prefer the strategy-specific constructors.
-#[doc(hidden)]
-pub struct Value<T, S> {
-    value: T,
-    strategy: PhantomData<fn() -> S>,
-}
-
-impl<T, S> Value<T, S> {
-    /// Create a value wrapper.
-    #[inline(always)]
-    pub fn new(value: T) -> Self {
-        Self {
-            value,
-            strategy: PhantomData,
-        }
-    }
-
-    /// Get the value out.
-    #[inline(always)]
-    pub fn into_inner(self) -> T {
-        self.value
-    }
-}
-
-impl<T, S> Deref for Value<T, S> {
-    type Target = T;
-
-    fn deref(&self) -> &Self::Target {
-        &self.value
-    }
-}
-
-impl<T, S> DerefMut for Value<T, S> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.value
-    }
-}
-
-impl<T: Clone, S> Clone for Value<T, S> {
-    fn clone(&self) -> Self {
-        Self::new(self.value.clone())
-    }
-}
-
-impl<T: Copy, S> Copy for Value<T, S> {}
-
-impl<T: PartialEq, S> PartialEq for Value<T, S> {
-    fn eq(&self, other: &Self) -> bool {
-        self.value == other.value
-    }
-}
-
-impl<T: Eq, S> Eq for Value<T, S> {}
-
-impl<T: PartialOrd, S> PartialOrd for Value<T, S> {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        self.value.partial_cmp(&other.value)
-    }
-}
-
-impl<T: Ord, S> Ord for Value<T, S> {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.value.cmp(&other.value)
-    }
-}
-
-impl<T: fmt::Debug, S> fmt::Debug for Value<T, S> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&self.value, f)
-    }
-}
-
-impl<T: fmt::Display, S> fmt::Display for Value<T, S> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.value, f)
-    }
-}
 
 #[doc(hidden)] // for doctest
 pub fn calculate_hash<T: Hash>(t: T) -> u64 {
