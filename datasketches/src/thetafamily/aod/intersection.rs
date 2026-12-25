@@ -33,10 +33,10 @@ use crate::thetafamily::common::constants::MAX_THETA;
 /// Stateful intersection operator for ArrayOfNumbers sketches.
 ///
 /// The first successful [`update`](Self::update) initializes the result. For each shared key,
-/// subsequent updates call `combiner(existing, incoming)` to combine the incoming values into
-/// the existing values in place. Both slices have length `num_values`.
+/// subsequent updates call `combine_values(existing, incoming)` to update `existing` in place.
+/// Both slices have length `num_values`.
 ///
-/// Use `ArrayOfNumbersIntersection<f64, C>` for `ArrayOfDoubles` intersections.
+/// Use `ArrayOfNumbersIntersection<f64, Combine>` for `ArrayOfDoubles` intersections.
 ///
 /// # Examples
 ///
@@ -60,9 +60,9 @@ use crate::thetafamily::common::constants::MAX_THETA;
 /// ```
 #[doc(alias = "ArrayOfDoublesIntersection")]
 #[derive(Clone)]
-pub struct ArrayOfNumbersIntersection<T, C> {
+pub struct ArrayOfNumbersIntersection<T, Combine> {
     table: AodHashTable<T>,
-    combiner: C,
+    combine_values: Combine,
     result_state: AodIntersectionState,
 }
 
@@ -73,7 +73,7 @@ enum AodIntersectionState {
     NonEmpty,
 }
 
-impl<T: ArrayOfNumbersValue, C> fmt::Debug for ArrayOfNumbersIntersection<T, C> {
+impl<T: ArrayOfNumbersValue, Combine> fmt::Debug for ArrayOfNumbersIntersection<T, Combine> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut debug = f.debug_struct("ArrayOfNumbersIntersection");
         debug
@@ -99,14 +99,18 @@ impl<T: ArrayOfNumbersValue, C> fmt::Debug for ArrayOfNumbersIntersection<T, C> 
     }
 }
 
-impl<T: ArrayOfNumbersValue, C: Fn(&mut [T], &[T])> ArrayOfNumbersIntersection<T, C> {
+impl<T, Combine> ArrayOfNumbersIntersection<T, Combine>
+where
+    T: ArrayOfNumbersValue,
+    Combine: Fn(&mut [T], &[T]),
+{
     /// Creates an intersection operator with the default seed and the given configuration.
     ///
     /// # Errors
     ///
     /// Returns `InvalidArgument` if `num_values` is zero.
-    pub fn new(num_values: u8, combiner: C) -> Result<Self, Error> {
-        Self::with_seed(num_values, combiner, DEFAULT_UPDATE_SEED)
+    pub fn new(num_values: u8, combine_values: Combine) -> Result<Self, Error> {
+        Self::with_seed(num_values, combine_values, DEFAULT_UPDATE_SEED)
     }
 
     /// Creates an intersection operator with the given configuration and `seed`.
@@ -114,12 +118,12 @@ impl<T: ArrayOfNumbersValue, C: Fn(&mut [T], &[T])> ArrayOfNumbersIntersection<T
     /// # Errors
     ///
     /// Returns `InvalidArgument` if `num_values` is zero or the computed seed hash is zero.
-    pub fn with_seed(num_values: u8, combiner: C, seed: u64) -> Result<Self, Error> {
+    pub fn with_seed(num_values: u8, combine_values: Combine, seed: u64) -> Result<Self, Error> {
         validate_num_values(num_values)?;
         let seed_hash = compute_seed_hash(seed, ErrorKind::InvalidArgument)?;
         Ok(Self {
             table: AodHashTable::for_intersection(0, MAX_THETA, seed, seed_hash, num_values),
-            combiner,
+            combine_values,
             result_state: AodIntersectionState::Uninitialized,
         })
     }
@@ -201,7 +205,7 @@ impl<T: ArrayOfNumbersValue, C: Fn(&mut [T], &[T])> ArrayOfNumbersIntersection<T
         for (slot, entry) in matches {
             let existing = self.table.slots().slot_values(slot);
             let dst = next_table.insert_unique(entry.hash(), existing)?;
-            (self.combiner)(dst, entry.values());
+            (self.combine_values)(dst, entry.values());
         }
         self.table = next_table;
         if self.table.num_retained() == 0 && result_theta == MAX_THETA {
@@ -211,7 +215,7 @@ impl<T: ArrayOfNumbersValue, C: Fn(&mut [T], &[T])> ArrayOfNumbersIntersection<T
     }
 }
 
-impl<T: ArrayOfNumbersValue, C> ArrayOfNumbersIntersection<T, C> {
+impl<T: ArrayOfNumbersValue, Combine> ArrayOfNumbersIntersection<T, Combine> {
     /// Returns `true` after the first successful [`update`](Self::update).
     pub fn has_result(&self) -> bool {
         self.result_state != AodIntersectionState::Uninitialized

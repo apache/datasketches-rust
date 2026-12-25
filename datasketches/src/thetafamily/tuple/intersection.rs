@@ -27,7 +27,7 @@ use crate::tuple::sketch::TupleSketchView;
 /// Stateful intersection operator for Tuple sketches.
 ///
 /// The first input supplies the initial summaries. Each later input calls
-/// `combiner(existing, incoming)` for shared keys using the function supplied at construction.
+/// `combine_summaries(existing, incoming)` for shared keys, updating `existing` in place.
 ///
 /// A newly created operator has no result. [`has_result`](Self::has_result) returns `false` and
 /// [`to_sketch`](Self::to_sketch) returns `None` until the first successful
@@ -47,7 +47,8 @@ use crate::tuple::sketch::TupleSketchView;
 /// b.update("shared", 4);
 /// b.update("only_b", 1);
 ///
-/// let mut intersection = TupleIntersection::new(|a: &mut u64, b| *a += *b);
+/// let mut intersection =
+///     TupleIntersection::new(|existing: &mut u64, incoming| *existing += *incoming);
 /// intersection.update(&a).unwrap();
 /// intersection.update(&b).unwrap();
 ///
@@ -56,32 +57,35 @@ use crate::tuple::sketch::TupleSketchView;
 /// assert_eq!(result.iter().next().unwrap().summary(), &7); // 3 + 4
 /// ```
 #[derive(Clone)]
-pub struct TupleIntersection<S, C> {
+pub struct TupleIntersection<S, Combine> {
     state: IntersectionState<TupleEntry<S>>,
-    combiner: C,
+    combine_summaries: Combine,
 }
 
-impl<S, C> fmt::Debug for TupleIntersection<S, C> {
+impl<S, Combine> fmt::Debug for TupleIntersection<S, Combine> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.state.fmt_debug(f, "TupleIntersection")
     }
 }
 
-impl<S, C: Fn(&mut S, &S)> TupleIntersection<S, C> {
-    /// Creates a new intersection operator with the default seed and the given `combiner`.
-    pub fn new(combiner: C) -> Self {
-        Self::with_seed(combiner, DEFAULT_UPDATE_SEED).unwrap()
+impl<Summary, Combine> TupleIntersection<Summary, Combine>
+where
+    Combine: Fn(&mut Summary, &Summary),
+{
+    /// Creates an intersection with the default seed.
+    pub fn new(combine_summaries: Combine) -> Self {
+        Self::with_seed(combine_summaries, DEFAULT_UPDATE_SEED).unwrap()
     }
 
-    /// Creates a new intersection operator for the given `combiner` and `seed`.
+    /// Creates an intersection with the given `seed`.
     ///
     /// # Errors
     ///
     /// Returns an error if the computed seed hash is zero.
-    pub fn with_seed(combiner: C, seed: u64) -> Result<Self, Error> {
+    pub fn with_seed(combine_summaries: Combine, seed: u64) -> Result<Self, Error> {
         Ok(Self {
             state: IntersectionState::new(seed)?,
-            combiner,
+            combine_summaries,
         })
     }
 
@@ -95,17 +99,20 @@ impl<S, C: Fn(&mut S, &S)> TupleIntersection<S, C> {
     ///
     /// Returns `InvalidArgument` if a non-empty input has a different seed hash or a duplicate
     /// hash is encountered while building the result. An error leaves the intersection unchanged.
-    pub fn update<'a>(&mut self, sketch: impl Into<TupleSketchView<'a, S>>) -> Result<(), Error>
+    pub fn update<'a>(
+        &mut self,
+        sketch: impl Into<TupleSketchView<'a, Summary>>,
+    ) -> Result<(), Error>
     where
-        S: Clone + 'a,
+        Summary: Clone + 'a,
     {
         self.state.update(sketch.into(), |existing, incoming| {
-            (self.combiner)(existing.summary_mut(), incoming.summary());
+            (self.combine_summaries)(existing.summary_mut(), incoming.summary());
         })
     }
 }
 
-impl<S, C> TupleIntersection<S, C> {
+impl<S, Combine> TupleIntersection<S, Combine> {
     /// Returns `true` after the first successful [`update`](Self::update).
     pub fn has_result(&self) -> bool {
         self.state.has_result()
@@ -113,7 +120,7 @@ impl<S, C> TupleIntersection<S, C> {
 
     /// Returns an estimate of the intersection's memory usage in bytes.
     pub fn estimated_size(&self) -> usize {
-        size_of::<C>() + self.state.estimated_size()
+        size_of::<Combine>() + self.state.estimated_size()
     }
 
     /// Returns the current intersection as a compact Tuple sketch.

@@ -249,8 +249,8 @@ where
     }
 }
 
-impl<'a, S, I, F> From<&'a TupleSketch<S, I, F>> for TupleSketchView<'a, S> {
-    fn from(sketch: &'a TupleSketch<S, I, F>) -> Self {
+impl<'a, S, Init, Update> From<&'a TupleSketch<S, Init, Update>> for TupleSketchView<'a, S> {
+    fn from(sketch: &'a TupleSketch<S, Init, Update>) -> Self {
         Self(TupleSketchViewState::Mutable {
             table: &sketch.table,
             is_empty: sketch.is_empty,
@@ -284,15 +284,15 @@ impl<'a, S> From<&'a CompactTupleSketch<S>> for TupleSketchView<'a, S> {
 /// assert_eq!(sketch.num_retained(), 1);
 /// ```
 #[derive(Clone)]
-pub struct TupleSketch<S, I = (), F = ()> {
+pub struct TupleSketch<S, Init = (), Update = ()> {
     table: TupleHashTable<S>,
     // Public emptiness tracks update calls, not retained entries: theta may screen every update.
     is_empty: bool,
-    create: I,
-    update: F,
+    create_summary: Init,
+    apply_update: Update,
 }
 
-impl<S, I, F> fmt::Debug for TupleSketch<S, I, F> {
+impl<S, Init, Update> fmt::Debug for TupleSketch<S, Init, Update> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TupleSketch")
             .field("lg_k", &self.lg_k())
@@ -309,9 +309,9 @@ impl<S, I, F> fmt::Debug for TupleSketch<S, I, F> {
 impl<S: Default> TupleSketch<S> {
     /// Adds `value` to the summary for `key`, starting at `S::default()` for a new key.
     /// Keys screened out by theta leave all summaries unchanged.
-    pub fn update<U>(&mut self, key: impl Hash, value: U)
+    pub fn update<Input>(&mut self, key: impl Hash, value: Input)
     where
-        S: AddAssign<U>,
+        S: AddAssign<Input>,
     {
         self.table
             .update(key, S::default, |summary| *summary += value);
@@ -319,20 +319,24 @@ impl<S: Default> TupleSketch<S> {
     }
 }
 
-impl<S, I: Fn() -> S, F> TupleSketch<S, I, F> {
+impl<Summary, Init, Update> TupleSketch<Summary, Init, Update>
+where
+    Init: Fn() -> Summary,
+{
     /// Folds `value` into the summary for `key` using the functions supplied to
     /// [`TupleSketchBuilder::build_with`]. Keys screened out by theta invoke neither function.
-    pub fn update<U>(&mut self, key: impl Hash, value: U)
+    pub fn update<Input>(&mut self, key: impl Hash, value: Input)
     where
-        F: Fn(&mut S, U),
+        Update: Fn(&mut Summary, Input),
     {
-        self.table
-            .update(key, &self.create, |summary| (self.update)(summary, value));
+        self.table.update(key, &self.create_summary, |summary| {
+            (self.apply_update)(summary, value)
+        });
         self.is_empty = false;
     }
 }
 
-impl<S, I, F> TupleSketch<S, I, F> {
+impl<S, Init, Update> TupleSketch<S, Init, Update> {
     /// Returns a read-only view accepted by Tuple set operations.
     pub fn as_view(&self) -> TupleSketchView<'_, S> {
         self.into()
@@ -431,7 +435,7 @@ impl<S, I, F> TupleSketch<S, I, F> {
 
     /// Returns an estimate of the sketch's memory usage in bytes.
     pub fn estimated_size(&self) -> usize {
-        size_of::<I>() + size_of::<F>() + self.table.estimated_size()
+        size_of::<Init>() + size_of::<Update>() + self.table.estimated_size()
     }
 
     /// Returns this sketch in compact, immutable form.
@@ -876,7 +880,7 @@ impl TupleSketchBuilder {
     }
 
     /// Builds an additive sketch. Each new summary starts at `S::default()` and accepts any
-    /// update type `U` for which `S` implements [`AddAssign<U>`].
+    /// update type `Input` for which `S` implements [`AddAssign<Input>`].
     ///
     /// # Errors
     ///
@@ -897,8 +901,8 @@ impl TupleSketchBuilder {
         self.build_inner((), ())
     }
 
-    /// Builds a sketch that calls `create()` for each new key that passes theta screening and
-    /// `update(summary, value)` for every accepted update, including the first one.
+    /// Builds a sketch that calls `create_summary()` for each new key that passes theta screening.
+    /// `apply_update(summary, value)` runs for every accepted value, including the first.
     ///
     /// Arrays and vectors can share a slice input type. If each update borrows a different
     /// temporary, pass a function item or define a closure with explicit argument types before
@@ -933,15 +937,23 @@ impl TupleSketchBuilder {
     /// }
     /// assert_eq!(sketch.iter().next().unwrap().summary(), &[1, 2, 3]);
     /// ```
-    pub fn build_with<S, U, I, F>(self, create: I, update: F) -> Result<TupleSketch<S, I, F>, Error>
+    pub fn build_with<Summary, Input, Init, Update>(
+        self,
+        create_summary: Init,
+        apply_update: Update,
+    ) -> Result<TupleSketch<Summary, Init, Update>, Error>
     where
-        I: Fn() -> S,
-        F: Fn(&mut S, U),
+        Init: Fn() -> Summary,
+        Update: Fn(&mut Summary, Input),
     {
-        self.build_inner(create, update)
+        self.build_inner(create_summary, apply_update)
     }
 
-    fn build_inner<S, I, F>(self, create: I, update: F) -> Result<TupleSketch<S, I, F>, Error> {
+    fn build_inner<S, Init, Update>(
+        self,
+        create_summary: Init,
+        apply_update: Update,
+    ) -> Result<TupleSketch<S, Init, Update>, Error> {
         Ok(TupleSketch {
             table: TupleHashTable::new(
                 self.lg_k,
@@ -950,8 +962,8 @@ impl TupleSketchBuilder {
                 self.seed,
             )?,
             is_empty: true,
-            create,
-            update,
+            create_summary,
+            apply_update,
         })
     }
 }

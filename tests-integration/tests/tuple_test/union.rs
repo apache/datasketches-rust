@@ -135,7 +135,7 @@ fn custom_combiner_controls_overlapping_summaries() {
 
     let weight = 2;
     let mut union = TupleUnionBuilder::default()
-        .build_with(|a: &mut u64, b| *a += weight * *b)
+        .build_with(|existing: &mut u64, incoming| *existing += weight * *incoming)
         .unwrap();
     union.update(&a).unwrap();
     union.update(&b).unwrap();

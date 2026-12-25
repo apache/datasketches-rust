@@ -57,12 +57,12 @@ use crate::tuple::sketch::TupleSketchView;
 /// assert_eq!(result.num_retained(), 3); // apple, banana, cherry
 /// ```
 #[derive(Clone)]
-pub struct TupleUnion<S, C = ()> {
+pub struct TupleUnion<S, Combine = ()> {
     state: UnionState<TupleEntry<S>>,
-    combiner: C,
+    combine_summaries: Combine,
 }
 
-impl<S, C> fmt::Debug for TupleUnion<S, C> {
+impl<S, Combine> fmt::Debug for TupleUnion<S, Combine> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.state.fmt_debug(f, "TupleUnion")
     }
@@ -84,24 +84,30 @@ impl<S: for<'a> AddAssign<&'a S>> TupleUnion<S> {
     }
 }
 
-impl<S, C: Fn(&mut S, &S)> TupleUnion<S, C> {
+impl<Summary, Combine> TupleUnion<Summary, Combine>
+where
+    Combine: Fn(&mut Summary, &Summary),
+{
     /// Merges a mutable or compact sketch, calling the combiner supplied to
     /// [`TupleUnionBuilder::build_with`] for each shared key.
     ///
     /// # Errors
     ///
     /// Returns `InvalidArgument` if a non-empty input has a different seed hash.
-    pub fn update<'a>(&mut self, sketch: impl Into<TupleSketchView<'a, S>>) -> Result<(), Error>
+    pub fn update<'a>(
+        &mut self,
+        sketch: impl Into<TupleSketchView<'a, Summary>>,
+    ) -> Result<(), Error>
     where
-        S: Clone + 'a,
+        Summary: Clone + 'a,
     {
         self.state.update(sketch.into(), |existing, incoming| {
-            (self.combiner)(existing.summary_mut(), incoming.summary());
+            (self.combine_summaries)(existing.summary_mut(), incoming.summary());
         })
     }
 }
 
-impl<S, C> TupleUnion<S, C> {
+impl<S, Combine> TupleUnion<S, Combine> {
     /// Returns the union as a [`CompactTupleSketch`].
     ///
     /// If `ordered` is `true`, retained entries are sorted ascending by hash.
@@ -159,7 +165,7 @@ impl<S, C> TupleUnion<S, C> {
 
     /// Returns an estimate of the union's memory usage in bytes.
     pub fn estimated_size(&self) -> usize {
-        size_of::<C>() + self.state.estimated_size()
+        size_of::<Combine>() + self.state.estimated_size()
     }
 }
 
@@ -220,8 +226,8 @@ impl TupleUnionBuilder {
         self.build_inner(())
     }
 
-    /// Builds a union that calls `combiner(existing, incoming)` for each shared key.
-    /// The first occurrence of each key supplies its initial summary.
+    /// Builds a union that calls `combine_summaries(existing, incoming)` for each shared key.
+    /// The first occurrence supplies the initial summary. Later occurrences update it in place.
     ///
     /// # Errors
     ///
@@ -235,14 +241,23 @@ impl TupleUnionBuilder {
     ///
     /// let union = TupleUnionBuilder::default()
     ///     .lg_k(12)
-    ///     .build_with(|max: &mut u64, value| *max = (*max).max(*value))
+    ///     .build_with(|existing: &mut u64, incoming| *existing = (*existing).max(*incoming))
     ///     .unwrap();
     /// ```
-    pub fn build_with<S, C: Fn(&mut S, &S)>(self, combiner: C) -> Result<TupleUnion<S, C>, Error> {
-        self.build_inner(combiner)
+    pub fn build_with<Summary, Combine>(
+        self,
+        combine_summaries: Combine,
+    ) -> Result<TupleUnion<Summary, Combine>, Error>
+    where
+        Combine: Fn(&mut Summary, &Summary),
+    {
+        self.build_inner(combine_summaries)
     }
 
-    fn build_inner<S, C>(self, combiner: C) -> Result<TupleUnion<S, C>, Error> {
+    fn build_inner<S, Combine>(
+        self,
+        combine_summaries: Combine,
+    ) -> Result<TupleUnion<S, Combine>, Error> {
         Ok(TupleUnion {
             state: UnionState::new(
                 self.lg_k,
@@ -250,7 +265,7 @@ impl TupleUnionBuilder {
                 self.sampling_probability,
                 self.seed,
             )?,
-            combiner,
+            combine_summaries,
         })
     }
 }

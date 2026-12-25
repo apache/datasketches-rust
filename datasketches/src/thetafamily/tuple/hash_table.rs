@@ -83,18 +83,18 @@ impl<S> TupleHashTable<S> {
     pub fn update(
         &mut self,
         key: impl Hash,
-        create: impl FnOnce() -> S,
-        update: impl FnOnce(&mut S),
+        create_summary: impl FnOnce() -> S,
+        apply_update: impl FnOnce(&mut S),
     ) {
         let hash = self.hash(key);
         self.upsert_entry(hash, |existing| match existing {
             Some(entry) => {
-                update(&mut entry.summary);
+                apply_update(&mut entry.summary);
                 None
             }
             None => {
-                let mut summary = create();
-                update(&mut summary);
+                let mut summary = create_summary();
+                apply_update(&mut summary);
                 Some(TupleEntry::new(hash, summary))
             }
         });

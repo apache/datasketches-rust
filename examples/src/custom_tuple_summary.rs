@@ -39,19 +39,21 @@ struct UserEngagement {
     last_channel: String,
 }
 
-fn update(summary: &mut UserEngagement, event: EngagementEvent) {
-    summary.impressions += 1;
-    summary.clicks += u64::from(event.clicked);
-    if !event.channel.is_empty() {
-        event.channel.clone_into(&mut summary.last_channel);
+impl UserEngagement {
+    fn record_event(&mut self, event: EngagementEvent) {
+        self.impressions += 1;
+        self.clicks += u64::from(event.clicked);
+        if !event.channel.is_empty() {
+            event.channel.clone_into(&mut self.last_channel);
+        }
     }
-}
 
-fn combine(summary: &mut UserEngagement, other: &UserEngagement) {
-    summary.impressions += other.impressions;
-    summary.clicks += other.clicks;
-    if !other.last_channel.is_empty() {
-        summary.last_channel.clone_from(&other.last_channel);
+    fn merge_later_batch(&mut self, later: &Self) {
+        self.impressions += later.impressions;
+        self.clicks += later.clicks;
+        if !later.last_channel.is_empty() {
+            self.last_channel.clone_from(&later.last_channel);
+        }
     }
 }
 
@@ -72,8 +74,10 @@ impl Value for UserEngagement {
 }
 
 fn main() -> Result<(), Error> {
-    let mut web = TupleSketchBuilder::default().build_with(UserEngagement::default, update)?;
-    let mut mobile = TupleSketchBuilder::default().build_with(UserEngagement::default, update)?;
+    let mut web = TupleSketchBuilder::default()
+        .build_with(UserEngagement::default, UserEngagement::record_event)?;
+    let mut mobile = TupleSketchBuilder::default()
+        .build_with(UserEngagement::default, UserEngagement::record_event)?;
     for (user, clicked) in [(1, false), (2, true), (2, false)] {
         web.update(
             user,
@@ -97,7 +101,7 @@ fn main() -> Result<(), Error> {
     let (mobile_batch, rest) = CompactTupleSketch::<UserEngagement>::deserialize_frame(rest)?;
     assert!(rest.is_empty());
 
-    let mut union = TupleUnionBuilder::default().build_with(combine)?;
+    let mut union = TupleUnionBuilder::default().build_with(UserEngagement::merge_later_batch)?;
     union.update(&web_batch)?;
     union.update(&mobile_batch)?;
     let merged = union.to_sketch(true);
