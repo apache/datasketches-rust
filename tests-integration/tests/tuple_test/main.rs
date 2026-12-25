@@ -25,6 +25,10 @@ use datasketches::tuple::DefaultUpdatePolicy;
 use datasketches::tuple::TupleSketch;
 use datasketches::tuple::TupleSketchBuilder;
 
+fn sum(existing: &mut u64, incoming: &u64) {
+    *existing += *incoming;
+}
+
 fn default_tuple_sketch_builder() -> TupleSketchBuilder<DefaultUpdatePolicy<u64>> {
     TupleSketchBuilder::new(DefaultUpdatePolicy::<u64>::default())
 }

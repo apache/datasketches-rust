@@ -15,13 +15,6 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Tuple sketch union.
-//!
-//! [`TupleUnion`] computes the union (set OR) of any number of Tuple sketches. It shares its state
-//! machine with the Theta union; the only Tuple-specific behavior is that when an incoming key
-//! already exists in the union, the two summaries are combined with a [`SummaryCombinePolicy`]
-//! instead of one being dropped.
-
 use std::fmt;
 
 use crate::codec::Value;
@@ -31,21 +24,18 @@ use crate::hash::DEFAULT_UPDATE_SEED;
 use crate::thetafamily::common::constants::DEFAULT_LG_K;
 use crate::thetafamily::entry::union::UnionState;
 use crate::tuple::hash_table::TupleEntry;
-use crate::tuple::policy::SummaryCombinePolicy;
 use crate::tuple::serialization::serialize_compact_uncompressed;
 use crate::tuple::sketch::CompactTupleSketch;
 use crate::tuple::sketch::TupleSketchView;
 
 /// Union (set OR) of Tuple sketches.
 ///
-/// `P` is the [`SummaryCombinePolicy`] applied when a key is present in more than one input. For
-/// additive summaries the built-in
-/// [`DefaultUnionPolicy`](crate::tuple::DefaultUnionPolicy) can be used.
+/// For each shared key, `combiner(existing, incoming)` updates the existing summary in place
+/// using the summary from the incoming sketch.
 ///
 /// # Examples
 ///
 /// ```
-/// use datasketches::tuple::DefaultUnionPolicy;
 /// use datasketches::tuple::DefaultUpdatePolicy;
 /// use datasketches::tuple::TupleSketchBuilder;
 /// use datasketches::tuple::TupleUnionBuilder;
@@ -59,7 +49,7 @@ use crate::tuple::sketch::TupleSketchView;
 /// b.update("banana", 1);
 /// b.update("cherry", 1);
 ///
-/// let mut union = TupleUnionBuilder::new(DefaultUnionPolicy::<u64>::default())
+/// let mut union = TupleUnionBuilder::new(|a: &mut u64, b| *a += *b)
 ///     .build()
 ///     .unwrap();
 /// union.update(&a).unwrap();
@@ -68,66 +58,46 @@ use crate::tuple::sketch::TupleSketchView;
 /// let result = union.to_sketch(true);
 /// assert_eq!(result.num_retained(), 3); // apple, banana, cherry
 /// ```
-pub struct TupleUnion<P>
-where
-    P: SummaryCombinePolicy,
-{
-    state: UnionState<TupleEntry<P::Summary>>,
-    policy: P,
+#[derive(Clone)]
+pub struct TupleUnion<S, C> {
+    state: UnionState<TupleEntry<S>>,
+    combiner: C,
 }
 
-impl<P> Clone for TupleUnion<P>
-where
-    P: SummaryCombinePolicy + Clone,
-    P::Summary: Clone,
-{
-    fn clone(&self) -> Self {
-        Self {
-            state: self.state.clone(),
-            policy: self.policy.clone(),
-        }
-    }
-}
-
-impl<P: SummaryCombinePolicy> fmt::Debug for TupleUnion<P> {
+impl<S, C> fmt::Debug for TupleUnion<S, C> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.state.fmt_debug(f, "TupleUnion")
     }
 }
 
-impl<P> TupleUnion<P>
-where
-    P: SummaryCombinePolicy,
-{
+impl<S, C: Fn(&mut S, &S)> TupleUnion<S, C> {
     /// Merges a sketch into the union.
     ///
-    /// Accepts either an [`TupleSketch`](crate::tuple::TupleSketch) or a
+    /// Accepts either a [`TupleSketch`](crate::tuple::TupleSketch) or a
     /// [`CompactTupleSketch`] through [`TupleSketchView`]. Keys present in both the running union
-    /// and `sketch` have their summaries combined via the union policy.
+    /// and `sketch` have their summaries combined by the supplied function.
     ///
     /// # Errors
     ///
     /// Returns `InvalidArgument` if a non-empty `sketch` has a different seed hash from this
     /// union.
-    pub fn update<'a>(
-        &mut self,
-        sketch: impl Into<TupleSketchView<'a, P::Summary>>,
-    ) -> Result<(), Error>
+    pub fn update<'a>(&mut self, sketch: impl Into<TupleSketchView<'a, S>>) -> Result<(), Error>
     where
-        P::Summary: Clone + 'a,
+        S: Clone + 'a,
     {
         self.state.update(sketch.into(), |existing, incoming| {
-            self.policy
-                .combine(existing.summary_mut(), incoming.summary());
+            (self.combiner)(existing.summary_mut(), incoming.summary());
         })
     }
+}
 
+impl<S, C> TupleUnion<S, C> {
     /// Returns the union as a [`CompactTupleSketch`].
     ///
     /// If `ordered` is `true`, retained entries are sorted ascending by hash.
-    pub fn to_sketch(&self, ordered: bool) -> CompactTupleSketch<P::Summary>
+    pub fn to_sketch(&self, ordered: bool) -> CompactTupleSketch<S>
     where
-        P::Summary: Clone,
+        S: Clone,
     {
         CompactTupleSketch::from_compact_state(self.state.to_compact_sketch_state(ordered))
     }
@@ -137,7 +107,7 @@ where
     /// The result is the same as `self.to_sketch(ordered).serialize()`: the same retained entries,
     /// theta, and seed hash, and identical bytes when `ordered` is `true`. Unordered results may
     /// list the retained entries in a different order. Summaries are encoded in
-    /// place instead of being cloned into an intermediate sketch, so `P::Summary` does not need to
+    /// place instead of being cloned into an intermediate sketch, so `S` does not need to
     /// implement [`Clone`].
     ///
     /// The serialized data can be read by other DataSketches implementations when both sides
@@ -152,7 +122,6 @@ where
     ///
     /// ```
     /// use datasketches::tuple::CompactTupleSketch;
-    /// use datasketches::tuple::DefaultUnionPolicy;
     /// use datasketches::tuple::DefaultUpdatePolicy;
     /// use datasketches::tuple::TupleSketchBuilder;
     /// use datasketches::tuple::TupleUnionBuilder;
@@ -162,7 +131,7 @@ where
     ///     .unwrap();
     /// sketch.update("apple", 1);
     ///
-    /// let mut union = TupleUnionBuilder::new(DefaultUnionPolicy::<u64>::default())
+    /// let mut union = TupleUnionBuilder::new(|a: &mut u64, b| *a += *b)
     ///     .build()
     ///     .unwrap();
     /// union.update(&sketch).unwrap();
@@ -173,7 +142,7 @@ where
     /// ```
     pub fn serialize(&self, ordered: bool) -> Vec<u8>
     where
-        P::Summary: Value,
+        S: Value,
     {
         serialize_compact_uncompressed(&self.state.to_borrowed_compact_sketch_state(ordered))
     }
@@ -185,53 +154,57 @@ where
 
     /// Returns an estimate of the union's memory usage in bytes.
     pub fn estimated_size(&self) -> usize {
-        size_of::<P>() + self.state.estimated_size()
+        size_of::<C>() + self.state.estimated_size()
     }
 }
 
 /// Builder for [`TupleUnion`].
 ///
-/// Every builder carries a concrete [`SummaryCombinePolicy`]. Use
-/// [`DefaultUnionPolicy`](crate::tuple::DefaultUnionPolicy) for additive summaries, or supply a
-/// custom combine policy.
-///
 /// Configuration is stored without validation and checked when [`build()`](Self::build) is called.
-#[derive(Debug, Clone)]
-pub struct TupleUnionBuilder<P>
-where
-    P: SummaryCombinePolicy,
-{
+#[derive(Clone)]
+pub struct TupleUnionBuilder<C> {
     lg_k: u8,
     resize_factor: ResizeFactor,
     sampling_probability: f32,
     seed: u64,
-    policy: P,
+    combiner: C,
 }
 
-impl<P> TupleUnionBuilder<P>
-where
-    P: SummaryCombinePolicy,
-{
-    /// Creates a builder with the given combine policy.
+impl<C> fmt::Debug for TupleUnionBuilder<C> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TupleUnionBuilder")
+            .field("lg_k", &self.lg_k)
+            .field("resize_factor", &self.resize_factor)
+            .field("sampling_probability", &self.sampling_probability)
+            .field("seed", &self.seed)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<C> TupleUnionBuilder<C> {
+    /// Creates a builder with a function that combines the incoming summary into the existing
+    /// summary for each shared key.
     ///
     /// # Examples
     ///
     /// ```
-    /// use datasketches::tuple::DefaultUnionPolicy;
     /// use datasketches::tuple::TupleUnionBuilder;
     ///
-    /// let union = TupleUnionBuilder::new(DefaultUnionPolicy::<u64>::default())
+    /// let union = TupleUnionBuilder::new(|a: &mut u64, b| *a += *b)
     ///     .lg_k(12)
     ///     .build()
     ///     .unwrap();
     /// ```
-    pub fn new(policy: P) -> Self {
+    pub fn new<S>(combiner: C) -> Self
+    where
+        C: Fn(&mut S, &S),
+    {
         Self {
             lg_k: DEFAULT_LG_K,
             resize_factor: ResizeFactor::X8,
             sampling_probability: 1.0,
             seed: DEFAULT_UPDATE_SEED,
-            policy,
+            combiner,
         }
     }
 
@@ -265,7 +238,10 @@ where
     ///
     /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside
     /// `[2^-63, 1.0]`, or the computed seed hash is zero.
-    pub fn build(self) -> Result<TupleUnion<P>, Error> {
+    pub fn build<S>(self) -> Result<TupleUnion<S, C>, Error>
+    where
+        C: Fn(&mut S, &S),
+    {
         Ok(TupleUnion {
             state: UnionState::new(
                 self.lg_k,
@@ -273,7 +249,7 @@ where
                 self.sampling_probability,
                 self.seed,
             )?,
-            policy: self.policy,
+            combiner: self.combiner,
         })
     }
 }

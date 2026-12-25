@@ -15,13 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Policies describing how summaries are created, updated, and combined.
-//!
-//! A Tuple sketch keeps a user-defined summary `S` next to every retained key. The behavior of a
-//! summary is supplied externally through policy objects rather than baked into the summary type
-//! itself, so the same summary type (for example a plain `u64` or a `Vec<f64>`) can be driven by
-//! different behaviors and can carry per-instance configuration (such as the number of values in an
-//! array-of-doubles summary).
+//! Policies for creating and updating Tuple summaries.
 
 use std::fmt;
 use std::marker::PhantomData;
@@ -47,15 +41,6 @@ pub trait SummaryPolicy {
 pub trait SummaryUpdatePolicy<U>: SummaryPolicy {
     /// Folds an update value into an existing summary.
     fn update(&self, summary: &mut Self::Summary, value: U);
-}
-
-/// Defines how two summaries that share the same key are combined.
-///
-/// This is used by both union and intersection. Each operator is given its own policy instance,
-/// because the two operations may combine summaries differently for the same summary type.
-pub trait SummaryCombinePolicy: SummaryPolicy {
-    /// Combines `other` into `summary` in place.
-    fn combine(&self, summary: &mut Self::Summary, other: &Self::Summary);
 }
 
 /// Built-in update policy for additive summaries.
@@ -105,60 +90,5 @@ where
 {
     fn update(&self, summary: &mut Self::Summary, value: U) {
         *summary += value;
-    }
-}
-
-/// Built-in combine policy for additive summaries, used by the union when no custom policy is
-/// given.
-///
-/// It combines two summaries with `summary += other` and is available for any summary type `S`
-/// where `S: AddAssign<&S>`.
-///
-/// There is intentionally no default combine policy for the intersection: how to combine summaries
-/// of the keys present in both inputs is application-specific, so the intersection always requires
-/// an explicit policy.
-pub struct DefaultUnionPolicy<S> {
-    marker: PhantomData<fn() -> S>,
-}
-
-impl<S> Default for DefaultUnionPolicy<S> {
-    fn default() -> Self {
-        Self {
-            marker: PhantomData,
-        }
-    }
-}
-
-impl<S> fmt::Debug for DefaultUnionPolicy<S> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("DefaultUnionPolicy").finish()
-    }
-}
-
-impl<S> Clone for DefaultUnionPolicy<S> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<S> Copy for DefaultUnionPolicy<S> {}
-
-impl<S> SummaryPolicy for DefaultUnionPolicy<S>
-where
-    S: Default,
-{
-    type Summary = S;
-
-    fn create(&self) -> Self::Summary {
-        S::default()
-    }
-}
-
-impl<S> SummaryCombinePolicy for DefaultUnionPolicy<S>
-where
-    S: Default + for<'a> AddAssign<&'a S>,
-{
-    fn combine(&self, summary: &mut Self::Summary, other: &Self::Summary) {
-        *summary += other;
     }
 }

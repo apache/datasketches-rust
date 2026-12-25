@@ -15,30 +15,19 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Tuple sketch intersection.
-//!
-//! [`TupleIntersection`] computes the intersection (set AND) of Tuple sketches. It shares its state
-//! machine with the Theta intersection; the only Tuple-specific addition is that for each key
-//! retained in both the running result and the incoming sketch, the two summaries are combined
-//! with a [`SummaryCombinePolicy`].
-//!
-//! Unlike the union there is no default policy: how to combine the summaries of keys present in
-//! both inputs is application-specific, so a policy must always be supplied.
-
 use std::fmt;
 
 use crate::error::Error;
 use crate::hash::DEFAULT_UPDATE_SEED;
 use crate::thetafamily::entry::intersection::IntersectionState;
 use crate::tuple::hash_table::TupleEntry;
-use crate::tuple::policy::SummaryCombinePolicy;
 use crate::tuple::sketch::CompactTupleSketch;
 use crate::tuple::sketch::TupleSketchView;
 
 /// Stateful intersection operator for Tuple sketches.
 ///
-/// `P` is the [`SummaryCombinePolicy`] applied to keys present in more than one input. There is no
-/// default policy (see the module docs), so one must be supplied at construction.
+/// For each shared key, `combiner(existing, incoming)` updates the existing summary in place
+/// using the summary from the incoming sketch.
 ///
 /// A newly created operator has no result. [`has_result`](Self::has_result) returns `false` and
 /// [`to_sketch`](Self::to_sketch) returns `None` until the first successful
@@ -48,26 +37,8 @@ use crate::tuple::sketch::TupleSketchView;
 ///
 /// ```
 /// use datasketches::tuple::DefaultUpdatePolicy;
-/// use datasketches::tuple::SummaryCombinePolicy;
-/// use datasketches::tuple::SummaryPolicy;
 /// use datasketches::tuple::TupleIntersection;
 /// use datasketches::tuple::TupleSketchBuilder;
-///
-/// // Sum the summaries of keys that appear in both inputs.
-/// #[derive(Default)]
-/// struct SumPolicy;
-/// impl SummaryPolicy for SumPolicy {
-///     type Summary = u64;
-///
-///     fn create(&self) -> Self::Summary {
-///         0
-///     }
-/// }
-/// impl SummaryCombinePolicy for SumPolicy {
-///     fn combine(&self, summary: &mut Self::Summary, other: &Self::Summary) {
-///         *summary += *other;
-///     }
-/// }
 ///
 /// let update_policy = DefaultUpdatePolicy::<u64>::default();
 /// let mut a = TupleSketchBuilder::new(update_policy).build().unwrap();
@@ -78,7 +49,7 @@ use crate::tuple::sketch::TupleSketchView;
 /// b.update("shared", 4);
 /// b.update("only_b", 1);
 ///
-/// let mut intersection = TupleIntersection::new(SumPolicy);
+/// let mut intersection = TupleIntersection::new(|a: &mut u64, b| *a += *b);
 /// intersection.update(&a).unwrap();
 /// intersection.update(&b).unwrap();
 ///
@@ -86,51 +57,33 @@ use crate::tuple::sketch::TupleSketchView;
 /// assert_eq!(result.num_retained(), 1); // only "shared"
 /// assert_eq!(result.iter().next().unwrap().summary(), &7); // 3 + 4
 /// ```
-pub struct TupleIntersection<P>
-where
-    P: SummaryCombinePolicy,
-{
-    state: IntersectionState<TupleEntry<P::Summary>>,
-    policy: P,
+#[derive(Clone)]
+pub struct TupleIntersection<S, C> {
+    state: IntersectionState<TupleEntry<S>>,
+    combiner: C,
 }
 
-impl<P> Clone for TupleIntersection<P>
-where
-    P: SummaryCombinePolicy + Clone,
-    P::Summary: Clone,
-{
-    fn clone(&self) -> Self {
-        Self {
-            state: self.state.clone(),
-            policy: self.policy.clone(),
-        }
-    }
-}
-
-impl<P: SummaryCombinePolicy> fmt::Debug for TupleIntersection<P> {
+impl<S, C> fmt::Debug for TupleIntersection<S, C> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.state.fmt_debug(f, "TupleIntersection")
     }
 }
 
-impl<P> TupleIntersection<P>
-where
-    P: SummaryCombinePolicy,
-{
-    /// Creates a new intersection operator with the default seed and the given combine `policy`.
-    pub fn new(policy: P) -> Self {
-        Self::with_seed(policy, DEFAULT_UPDATE_SEED).unwrap()
+impl<S, C: Fn(&mut S, &S)> TupleIntersection<S, C> {
+    /// Creates a new intersection operator with the default seed and the given `combiner`.
+    pub fn new(combiner: C) -> Self {
+        Self::with_seed(combiner, DEFAULT_UPDATE_SEED).unwrap()
     }
 
-    /// Creates a new intersection operator for the given combine `policy` and `seed`.
+    /// Creates a new intersection operator for the given `combiner` and `seed`.
     ///
     /// # Errors
     ///
     /// Returns an error if the computed seed hash is zero.
-    pub fn with_seed(policy: P, seed: u64) -> Result<Self, Error> {
+    pub fn with_seed(combiner: C, seed: u64) -> Result<Self, Error> {
         Ok(Self {
             state: IntersectionState::new(seed)?,
-            policy,
+            combiner,
         })
     }
 
@@ -138,25 +91,23 @@ where
     ///
     /// The intersection can be viewed as starting from the "universe" set, and every update reduces
     /// the current set to the keys it shares with `sketch`. Summaries of shared keys are combined
-    /// via the policy.
+    /// by the supplied function.
     ///
     /// # Errors
     ///
     /// Returns `InvalidArgument` if a non-empty input has a different seed hash or a duplicate
     /// hash is encountered while building the result. An error leaves the intersection unchanged.
-    pub fn update<'a>(
-        &mut self,
-        sketch: impl Into<TupleSketchView<'a, P::Summary>>,
-    ) -> Result<(), Error>
+    pub fn update<'a>(&mut self, sketch: impl Into<TupleSketchView<'a, S>>) -> Result<(), Error>
     where
-        P::Summary: Clone + 'a,
+        S: Clone + 'a,
     {
         self.state.update(sketch.into(), |existing, incoming| {
-            self.policy
-                .combine(existing.summary_mut(), incoming.summary());
+            (self.combiner)(existing.summary_mut(), incoming.summary());
         })
     }
+}
 
+impl<S, C> TupleIntersection<S, C> {
     /// Returns `true` after the first successful [`update`](Self::update).
     pub fn has_result(&self) -> bool {
         self.state.has_result()
@@ -164,7 +115,7 @@ where
 
     /// Returns an estimate of the intersection's memory usage in bytes.
     pub fn estimated_size(&self) -> usize {
-        size_of::<P>() + self.state.estimated_size()
+        size_of::<C>() + self.state.estimated_size()
     }
 
     /// Returns the current intersection as a compact Tuple sketch.
@@ -173,9 +124,9 @@ where
     /// `Some` even when the intersection is empty.
     ///
     /// If `ordered` is `true`, retained entries are sorted in ascending hash order.
-    pub fn to_sketch(&self, ordered: bool) -> Option<CompactTupleSketch<P::Summary>>
+    pub fn to_sketch(&self, ordered: bool) -> Option<CompactTupleSketch<S>>
     where
-        P::Summary: Clone,
+        S: Clone,
     {
         self.state
             .to_compact_sketch_state(ordered)

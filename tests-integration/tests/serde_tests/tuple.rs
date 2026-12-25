@@ -27,9 +27,7 @@ use datasketches::codec::Value;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
 use datasketches::tuple::CompactTupleSketch;
-use datasketches::tuple::DefaultUnionPolicy;
 use datasketches::tuple::DefaultUpdatePolicy;
-use datasketches::tuple::SummaryCombinePolicy;
 use datasketches::tuple::SummaryPolicy;
 use datasketches::tuple::SummaryUpdatePolicy;
 use datasketches::tuple::TupleSketchBuilder;
@@ -315,7 +313,7 @@ where
 
 #[test]
 fn union_serialization_matches_compact_result() {
-    let union_builder = || TupleUnionBuilder::new(DefaultUnionPolicy::<u64>::default());
+    let union_builder = || TupleUnionBuilder::new(|a: &mut u64, b| *a += *b);
     let empty = union_builder().build().unwrap();
     for ordered in [true, false] {
         assert_eq!(
@@ -420,12 +418,6 @@ impl SummaryUpdatePolicy<&str> for TagsPolicy {
     }
 }
 
-impl SummaryCombinePolicy for TagsPolicy {
-    fn combine(&self, summary: &mut Self::Summary, other: &Self::Summary) {
-        summary.0.extend(other.0.iter().cloned());
-    }
-}
-
 #[test]
 fn union_serialization_with_heap_backed_summaries_supports_later_merges() {
     for lg_k in [5, 9] {
@@ -441,7 +433,13 @@ fn union_serialization_with_heap_backed_summaries_supports_later_merges() {
             }
             sketch
         };
-        let union_builder = || TupleUnionBuilder::new(TagsPolicy).lg_k(lg_k).seed(seed);
+        let union_builder = || {
+            TupleUnionBuilder::new(|existing: &mut Tags, incoming| {
+                existing.0.extend_from_slice(&incoming.0)
+            })
+            .lg_k(lg_k)
+            .seed(seed)
+        };
 
         let mut union = union_builder().build().unwrap();
         union.update(&sketch(0..1_000, "first")).unwrap();

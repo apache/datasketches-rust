@@ -24,7 +24,6 @@ use datasketches::codec::BytesWriter;
 use datasketches::codec::Value;
 use datasketches::error::Error;
 use datasketches::tuple::CompactTupleSketch;
-use datasketches::tuple::SummaryCombinePolicy;
 use datasketches::tuple::SummaryPolicy;
 use datasketches::tuple::SummaryUpdatePolicy;
 use datasketches::tuple::TupleSketchBuilder;
@@ -62,13 +61,11 @@ impl SummaryUpdatePolicy<EngagementEvent> for EngagementPolicy {
     }
 }
 
-impl SummaryCombinePolicy for EngagementPolicy {
-    fn combine(&self, summary: &mut UserEngagement, other: &UserEngagement) {
-        summary.impressions += other.impressions;
-        summary.clicks += other.clicks;
-        if !other.last_channel.is_empty() {
-            summary.last_channel.clone_from(&other.last_channel);
-        }
+fn combine(summary: &mut UserEngagement, other: &UserEngagement) {
+    summary.impressions += other.impressions;
+    summary.clicks += other.clicks;
+    if !other.last_channel.is_empty() {
+        summary.last_channel.clone_from(&other.last_channel);
     }
 }
 
@@ -114,7 +111,7 @@ fn main() -> Result<(), Error> {
     let (mobile_batch, rest) = CompactTupleSketch::<UserEngagement>::deserialize_frame(rest)?;
     assert!(rest.is_empty());
 
-    let mut union = TupleUnionBuilder::new(EngagementPolicy).build()?;
+    let mut union = TupleUnionBuilder::new(combine).build()?;
     union.update(&web_batch)?;
     union.update(&mobile_batch)?;
     let merged = union.to_sketch(true);

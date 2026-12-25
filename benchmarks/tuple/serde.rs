@@ -23,16 +23,14 @@ use datasketches::codec::BytesReader;
 use datasketches::codec::BytesWriter;
 use datasketches::codec::Value;
 use datasketches::error::Error;
-use datasketches::tuple::DefaultUnionPolicy;
 use datasketches::tuple::DefaultUpdatePolicy;
-use datasketches::tuple::SummaryCombinePolicy;
 use datasketches::tuple::SummaryPolicy;
 use datasketches::tuple::SummaryUpdatePolicy;
 use datasketches::tuple::TupleSketchBuilder;
 use datasketches::tuple::TupleUnion;
 use datasketches::tuple::TupleUnionBuilder;
 
-fn u64_union(rows: u64, lg_k: u8) -> TupleUnion<DefaultUnionPolicy<u64>> {
+fn u64_union(rows: u64, lg_k: u8) -> TupleUnion<u64, impl Fn(&mut u64, &u64)> {
     let mut sketch = TupleSketchBuilder::new(DefaultUpdatePolicy::<u64>::default())
         .lg_k(lg_k)
         .build()
@@ -40,7 +38,7 @@ fn u64_union(rows: u64, lg_k: u8) -> TupleUnion<DefaultUnionPolicy<u64>> {
     for value in 0..rows {
         sketch.update(value, 1);
     }
-    let mut union = TupleUnionBuilder::new(DefaultUnionPolicy::<u64>::default())
+    let mut union = TupleUnionBuilder::new(|a: &mut u64, b| *a += *b)
         .lg_k(lg_k)
         .build()
         .unwrap();
@@ -94,13 +92,7 @@ impl SummaryUpdatePolicy<u64> for LabelsPolicy {
     }
 }
 
-impl SummaryCombinePolicy for LabelsPolicy {
-    fn combine(&self, summary: &mut Self::Summary, other: &Self::Summary) {
-        summary.0.extend(other.0.iter().cloned());
-    }
-}
-
-fn labels_union(rows: u64, lg_k: u8) -> TupleUnion<LabelsPolicy> {
+fn labels_union(rows: u64, lg_k: u8) -> TupleUnion<Labels, impl Fn(&mut Labels, &Labels)> {
     let mut sketch = TupleSketchBuilder::new(LabelsPolicy)
         .lg_k(lg_k)
         .build()
@@ -108,10 +100,12 @@ fn labels_union(rows: u64, lg_k: u8) -> TupleUnion<LabelsPolicy> {
     for value in 0..rows {
         sketch.update(value, value);
     }
-    let mut union = TupleUnionBuilder::new(LabelsPolicy)
-        .lg_k(lg_k)
-        .build()
-        .unwrap();
+    let mut union = TupleUnionBuilder::new(|existing: &mut Labels, incoming| {
+        existing.0.extend(incoming.0.iter().cloned());
+    })
+    .lg_k(lg_k)
+    .build()
+    .unwrap();
     union.update(&sketch).unwrap();
     union
 }

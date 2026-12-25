@@ -17,9 +17,6 @@
 
 use datasketches::common::NumStdDev;
 use datasketches::error::ErrorKind;
-use datasketches::tuple::DefaultUnionPolicy;
-use datasketches::tuple::SummaryCombinePolicy;
-use datasketches::tuple::SummaryPolicy;
 use datasketches::tuple::TupleUnionBuilder;
 use googletest::assert_that;
 use googletest::prelude::all;
@@ -29,28 +26,25 @@ use tests_integration::MAX_THETA;
 use tests_integration::ZERO_HASH_SEED;
 
 use crate::default_tuple_sketch_builder;
+use crate::sum;
 use crate::tuple_sketch_with_range;
-
-fn default_union_builder() -> TupleUnionBuilder<DefaultUnionPolicy<u64>> {
-    TupleUnionBuilder::new(DefaultUnionPolicy::<u64>::default())
-}
 
 #[test]
 fn builder_validates_configuration_at_build() {
-    let error = default_union_builder().lg_k(3).build().unwrap_err();
+    let error = TupleUnionBuilder::new(sum).lg_k(3).build().unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidArgument);
 
-    let error = default_union_builder().lg_k(27).build().unwrap_err();
+    let error = TupleUnionBuilder::new(sum).lg_k(27).build().unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidArgument);
-    default_union_builder().lg_k(4).build().unwrap();
+    TupleUnionBuilder::new(sum).lg_k(4).build().unwrap();
 
-    let error = default_union_builder()
+    let error = TupleUnionBuilder::new(sum)
         .sampling_probability(-0.1)
         .build()
         .unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidArgument);
 
-    let error = default_union_builder()
+    let error = TupleUnionBuilder::new(sum)
         .seed(ZERO_HASH_SEED)
         .build()
         .unwrap_err();
@@ -66,7 +60,7 @@ fn union_combines_overlapping_summaries() {
     b.update("shared", 4u64);
     b.update("only_b", 1u64);
 
-    let mut union = default_union_builder().build().unwrap();
+    let mut union = TupleUnionBuilder::new(sum).build().unwrap();
     union.update(&a).unwrap();
     union.update(&b).unwrap();
     let result = union.to_sketch(true);
@@ -82,7 +76,7 @@ fn accepts_mutable_and_compact_inputs() {
     let a = tuple_sketch_with_range(0, 500);
     let b = tuple_sketch_with_range(250, 500);
 
-    let mut union = default_union_builder().build().unwrap();
+    let mut union = TupleUnionBuilder::new(sum).build().unwrap();
     union.update(&a).unwrap();
     union.update(&b.compact(true)).unwrap();
 
@@ -92,7 +86,7 @@ fn accepts_mutable_and_compact_inputs() {
 #[test]
 fn reset_restores_the_initial_empty_state() {
     let input = tuple_sketch_with_range(0, 100);
-    let mut union = default_union_builder()
+    let mut union = TupleUnionBuilder::new(sum)
         .sampling_probability(0.5)
         .build()
         .unwrap();
@@ -118,47 +112,33 @@ fn reset_restores_the_initial_empty_state() {
 fn non_empty_input_requires_the_union_seed() {
     let mut input = default_tuple_sketch_builder().seed(1).build().unwrap();
     input.update("value", 1u64);
-    let mut union = default_union_builder().seed(2).build().unwrap();
+    let mut union = TupleUnionBuilder::new(sum).seed(2).build().unwrap();
 
     let err = union.update(&input).unwrap_err();
     assert_eq!(err.kind(), ErrorKind::InvalidArgument);
 }
 
-#[derive(Debug, Default, Clone, Copy)]
-struct MaxPolicy;
-
-impl SummaryPolicy for MaxPolicy {
-    type Summary = u64;
-
-    fn create(&self) -> Self::Summary {
-        0
-    }
-}
-
-impl SummaryCombinePolicy for MaxPolicy {
-    fn combine(&self, summary: &mut Self::Summary, other: &Self::Summary) {
-        *summary = (*summary).max(*other);
-    }
-}
-
 #[test]
-fn custom_combine_policy_controls_overlapping_summaries() {
+fn custom_combiner_controls_overlapping_summaries() {
     let mut a = default_tuple_sketch_builder().build().unwrap();
     a.update("shared", 3u64);
     let mut b = default_tuple_sketch_builder().build().unwrap();
     b.update("shared", 9u64);
 
-    let mut union = TupleUnionBuilder::new(MaxPolicy).build().unwrap();
+    let weight = 2;
+    let mut union = TupleUnionBuilder::new(|a: &mut u64, b| *a += weight * *b)
+        .build()
+        .unwrap();
     union.update(&a).unwrap();
     union.update(&b).unwrap();
 
-    assert_eq!(union.to_sketch(true).iter().next().unwrap().summary(), &9);
+    assert_eq!(union.to_sketch(true).iter().next().unwrap().summary(), &21);
 }
 
 #[test]
 fn result_ordering_follows_the_request() {
     let input = tuple_sketch_with_range(0, 1_000);
-    let mut union = default_union_builder().build().unwrap();
+    let mut union = TupleUnionBuilder::new(sum).build().unwrap();
     union.update(&input).unwrap();
 
     let ordered = union.to_sketch(true);
@@ -189,7 +169,7 @@ fn estimation_bounds_cover_the_true_union() {
         b.update(value, 1u64);
     }
 
-    let mut union = default_union_builder().lg_k(8).build().unwrap();
+    let mut union = TupleUnionBuilder::new(sum).lg_k(8).build().unwrap();
     union.update(&a).unwrap();
     union.update(&b).unwrap();
     let result = union.to_sketch(true);
