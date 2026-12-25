@@ -899,8 +899,10 @@ impl TupleSketchBuilder {
 
     /// Builds a sketch that calls `create()` for each new key that passes theta screening and
     /// `update(summary, value)` for every accepted update, including the first one.
-    /// For several representations of the same input, use a shared type such as `&[f64]`
-    /// for arrays and vectors.
+    ///
+    /// Arrays and vectors can share a slice input type. If each update borrows a different
+    /// temporary, pass a function item or define a closure with explicit argument types before
+    /// calling `build_with`. For an inline closure, Rust may infer one lifetime for all updates.
     ///
     /// # Errors
     ///
@@ -918,6 +920,18 @@ impl TupleSketchBuilder {
     /// sketch.update("key", 7);
     /// sketch.update("key", 3);
     /// assert_eq!(sketch.iter().next().unwrap().summary(), &7);
+    /// ```
+    ///
+    /// ```
+    /// use datasketches::tuple::TupleSketchBuilder;
+    ///
+    /// let mut sketch = TupleSketchBuilder::default()
+    ///     .build_with(Vec::new, Vec::<u64>::extend_from_slice)
+    ///     .unwrap();
+    /// for batch in [vec![1, 2], vec![3]] {
+    ///     sketch.update("key", batch.as_slice());
+    /// }
+    /// assert_eq!(sketch.iter().next().unwrap().summary(), &[1, 2, 3]);
     /// ```
     pub fn build_with<S, U, I, F>(self, create: I, update: F) -> Result<TupleSketch<S, I, F>, Error>
     where

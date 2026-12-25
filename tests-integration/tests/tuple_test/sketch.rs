@@ -98,25 +98,23 @@ fn additive_updates_accept_a_distinct_rhs_type() {
 #[test]
 fn reset_preserves_custom_summary_functions() {
     let width = 2;
+    let add_row = |summary: &mut Vec<f64>, values: &[f64]| {
+        assert_eq!(values.len(), width);
+        for (total, value) in summary.iter_mut().zip(values) {
+            *total += value;
+        }
+    };
     let mut sketch = TupleSketchBuilder::default()
-        .build_with(
-            || vec![0.0; width],
-            |summary, values: &[f64]| {
-                assert_eq!(summary.len(), values.len());
-                for (total, value) in summary.iter_mut().zip(values) {
-                    *total += value;
-                }
-            },
-        )
+        .build_with(|| vec![0.0; width], add_row)
         .unwrap();
 
-    sketch.update("key", [1.0, 2.0].as_slice());
-    let values = vec![3.0, 4.0];
-    sketch.update("key", values.as_slice());
+    for row in [vec![1.0, 2.0], vec![3.0, 4.0]] {
+        sketch.update("key", row.as_slice());
+    }
     assert_eq!(sketch.iter().next().unwrap().summary(), &[4.0, 6.0]);
 
     sketch.reset();
-    sketch.update("key", values.as_slice());
+    sketch.update("key", [3.0, 4.0].as_slice());
     assert_eq!(sketch.iter().next().unwrap().summary(), &[3.0, 4.0]);
 }
 
