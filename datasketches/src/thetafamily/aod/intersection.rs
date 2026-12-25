@@ -17,7 +17,6 @@
 
 use std::fmt;
 
-use crate::aod::ArrayOfNumbersCombiner;
 use crate::aod::ArrayOfNumbersSketchView;
 use crate::aod::CompactArrayOfNumbersSketch;
 use crate::aod::hash_table::AodHashTable;
@@ -33,66 +32,38 @@ use crate::thetafamily::common::constants::MAX_THETA;
 
 /// Stateful intersection operator for ArrayOfNumbers sketches.
 ///
-/// The caller supplies an [`ArrayOfNumbersCombiner`] for values associated with shared keys. A
-/// newly created operator has no result until its first successful [`update`](Self::update).
+/// The first successful [`update`](Self::update) initializes the result. For each shared key,
+/// subsequent updates call `combine_values(existing, incoming)` to update `existing` in place.
+/// Both slices have length `num_values`.
 ///
-/// Use `ArrayOfNumbersIntersection<f64, C>` for `ArrayOfDoubles` intersections.
+/// Use `ArrayOfNumbersIntersection<f64, Combine>` for `ArrayOfDoubles` intersections.
 ///
 /// # Examples
 ///
 /// ```
-/// use datasketches::aod::ArrayOfNumbersCombiner;
 /// use datasketches::aod::ArrayOfNumbersIntersection;
 /// use datasketches::aod::ArrayOfNumbersSketchBuilder;
-///
-/// struct SumCombiner;
-/// impl ArrayOfNumbersCombiner<f64> for SumCombiner {
-///     fn combine(&self, existing: &mut [f64], incoming: &[f64]) {
-///         for (dst, src) in existing.iter_mut().zip(incoming) {
-///             *dst += *src;
-///         }
-///     }
-/// }
 ///
 /// let mut a = ArrayOfNumbersSketchBuilder::default().build::<f64>()?;
 /// a.update("shared", [3.0])?;
 /// let mut b = ArrayOfNumbersSketchBuilder::default().build::<f64>()?;
 /// b.update("shared", [4.0])?;
 ///
-/// let mut intersection = ArrayOfNumbersIntersection::new(1, SumCombiner)?;
+/// let mut intersection = ArrayOfNumbersIntersection::new(1, |existing, incoming| {
+///     existing[0] += incoming[0];
+/// })?;
 /// intersection.update(&a)?;
 /// intersection.update(&b)?;
-/// assert_eq!(
-///     intersection
-///         .to_sketch(true)
-///         .unwrap()
-///         .iter()
-///         .next()
-///         .unwrap()
-///         .values(),
-///     &[7.0]
-/// );
+/// let result = intersection.to_sketch(true).unwrap();
+/// assert_eq!(result.iter().next().unwrap().values(), &[7.0]);
 /// # Ok::<(), datasketches::error::Error>(())
 /// ```
 #[doc(alias = "ArrayOfDoublesIntersection")]
-pub struct ArrayOfNumbersIntersection<T, C> {
+#[derive(Clone)]
+pub struct ArrayOfNumbersIntersection<T, Combine> {
     table: AodHashTable<T>,
-    combiner: C,
+    combine_values: Combine,
     result_state: AodIntersectionState,
-}
-
-impl<T, C> Clone for ArrayOfNumbersIntersection<T, C>
-where
-    T: ArrayOfNumbersValue,
-    C: ArrayOfNumbersCombiner<T> + Clone,
-{
-    fn clone(&self) -> Self {
-        Self {
-            table: self.table.clone(),
-            combiner: self.combiner.clone(),
-            result_state: self.result_state,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,9 +73,7 @@ enum AodIntersectionState {
     NonEmpty,
 }
 
-impl<T: ArrayOfNumbersValue, C: ArrayOfNumbersCombiner<T>> fmt::Debug
-    for ArrayOfNumbersIntersection<T, C>
-{
+impl<T: ArrayOfNumbersValue, Combine> fmt::Debug for ArrayOfNumbersIntersection<T, Combine> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut debug = f.debug_struct("ArrayOfNumbersIntersection");
         debug
@@ -130,14 +99,18 @@ impl<T: ArrayOfNumbersValue, C: ArrayOfNumbersCombiner<T>> fmt::Debug
     }
 }
 
-impl<T: ArrayOfNumbersValue, C: ArrayOfNumbersCombiner<T>> ArrayOfNumbersIntersection<T, C> {
+impl<T, Combine> ArrayOfNumbersIntersection<T, Combine>
+where
+    T: ArrayOfNumbersValue,
+    Combine: Fn(&mut [T], &[T]),
+{
     /// Creates an intersection operator with the default seed and the given configuration.
     ///
     /// # Errors
     ///
     /// Returns `InvalidArgument` if `num_values` is zero.
-    pub fn new(num_values: u8, combiner: C) -> Result<Self, Error> {
-        Self::with_seed(num_values, combiner, DEFAULT_UPDATE_SEED)
+    pub fn new(num_values: u8, combine_values: Combine) -> Result<Self, Error> {
+        Self::with_seed(num_values, combine_values, DEFAULT_UPDATE_SEED)
     }
 
     /// Creates an intersection operator with the given configuration and `seed`.
@@ -145,12 +118,12 @@ impl<T: ArrayOfNumbersValue, C: ArrayOfNumbersCombiner<T>> ArrayOfNumbersInterse
     /// # Errors
     ///
     /// Returns `InvalidArgument` if `num_values` is zero or the computed seed hash is zero.
-    pub fn with_seed(num_values: u8, combiner: C, seed: u64) -> Result<Self, Error> {
+    pub fn with_seed(num_values: u8, combine_values: Combine, seed: u64) -> Result<Self, Error> {
         validate_num_values(num_values)?;
         let seed_hash = compute_seed_hash(seed, ErrorKind::InvalidArgument)?;
         Ok(Self {
             table: AodHashTable::for_intersection(0, MAX_THETA, seed, seed_hash, num_values),
-            combiner,
+            combine_values,
             result_state: AodIntersectionState::Uninitialized,
         })
     }
@@ -232,7 +205,7 @@ impl<T: ArrayOfNumbersValue, C: ArrayOfNumbersCombiner<T>> ArrayOfNumbersInterse
         for (slot, entry) in matches {
             let existing = self.table.slots().slot_values(slot);
             let dst = next_table.insert_unique(entry.hash(), existing)?;
-            self.combiner.combine(dst, entry.values());
+            (self.combine_values)(dst, entry.values());
         }
         self.table = next_table;
         if self.table.num_retained() == 0 && result_theta == MAX_THETA {
@@ -240,7 +213,9 @@ impl<T: ArrayOfNumbersValue, C: ArrayOfNumbersCombiner<T>> ArrayOfNumbersInterse
         }
         Ok(())
     }
+}
 
+impl<T: ArrayOfNumbersValue, Combine> ArrayOfNumbersIntersection<T, Combine> {
     /// Returns `true` after the first successful [`update`](Self::update).
     pub fn has_result(&self) -> bool {
         self.result_state != AodIntersectionState::Uninitialized

@@ -17,7 +17,6 @@
 
 use datasketches::common::JaccardSimilarity;
 use datasketches::error::ErrorKind;
-use datasketches::tuple::DefaultUpdatePolicy;
 use datasketches::tuple::TupleJaccardSimilarity;
 use datasketches::tuple::TupleSketch;
 use datasketches::tuple::TupleSketchBuilder;
@@ -25,7 +24,6 @@ use googletest::assert_that;
 use googletest::prelude::near;
 use tests_integration::ZERO_HASH_SEED;
 
-use crate::default_tuple_sketch_builder;
 use crate::tuple_sketch_with_range;
 
 fn assert_jaccard_exact(actual: JaccardSimilarity, expected: f64) {
@@ -47,10 +45,10 @@ fn assert_jaccard_estimate(actual: JaccardSimilarity, expected: f64) {
 fn non_empty_sketch_without_retained_entries(
     sampling_probability: f32,
     value: &str,
-) -> TupleSketch<DefaultUpdatePolicy<u64>> {
-    let mut sketch = default_tuple_sketch_builder()
+) -> TupleSketch<u64> {
+    let mut sketch = TupleSketchBuilder::default()
         .sampling_probability(sampling_probability)
-        .build()
+        .build::<u64>()
         .unwrap();
     sketch.update(value, 1u64);
 
@@ -61,8 +59,8 @@ fn non_empty_sketch_without_retained_entries(
 
 #[test]
 fn test_empty() {
-    let sketch_a = default_tuple_sketch_builder().build().unwrap();
-    let sketch_b = default_tuple_sketch_builder().build().unwrap();
+    let sketch_a = TupleSketchBuilder::default().build::<u64>().unwrap();
+    let sketch_b = TupleSketchBuilder::default().build::<u64>().unwrap();
 
     let operator = TupleJaccardSimilarity::default();
     let jaccard = operator.compute(&sketch_a, &sketch_b).unwrap();
@@ -73,12 +71,8 @@ fn test_empty() {
 
 #[test]
 fn test_summary_values_and_types_do_not_affect_similarity() {
-    let mut sketch_a = TupleSketchBuilder::new(DefaultUpdatePolicy::<u64>::default())
-        .build()
-        .unwrap();
-    let mut sketch_b = TupleSketchBuilder::new(DefaultUpdatePolicy::<i64>::default())
-        .build()
-        .unwrap();
+    let mut sketch_a = TupleSketchBuilder::default().build::<u64>().unwrap();
+    let mut sketch_b = TupleSketchBuilder::default().build::<i64>().unwrap();
     for key in 0..1000 {
         sketch_a.update(key, 1u64);
         sketch_b.update(key, -7i64);
@@ -116,14 +110,14 @@ fn test_half_overlap_estimation_mode() {
 #[test]
 fn test_custom_seed_and_seed_mismatch() {
     let seed = 123;
-    let empty = default_tuple_sketch_builder().build().unwrap();
-    let mut sketch_a = TupleSketchBuilder::new(DefaultUpdatePolicy::<u64>::default())
+    let empty = TupleSketchBuilder::default().build::<u64>().unwrap();
+    let mut sketch_a = TupleSketchBuilder::default()
         .seed(seed)
-        .build()
+        .build::<u64>()
         .unwrap();
-    let mut sketch_b = TupleSketchBuilder::new(DefaultUpdatePolicy::<u64>::default())
+    let mut sketch_b = TupleSketchBuilder::default()
         .seed(seed)
-        .build()
+        .build::<u64>()
         .unwrap();
     for value in 0..1000 {
         sketch_a.update(value, 1u64);
