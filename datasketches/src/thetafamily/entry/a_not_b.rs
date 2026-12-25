@@ -21,9 +21,8 @@ use std::collections::HashSet;
 use crate::error::Error;
 use crate::thetafamily::common::constants::MAX_THETA;
 use crate::thetafamily::common::fold_hash::FoldHashState;
-use crate::thetafamily::entry::EntrySketch;
-use crate::thetafamily::entry::KeySketch;
 use crate::thetafamily::entry::SketchEntry;
+use crate::thetafamily::entry::SketchView;
 use crate::thetafamily::entry::sketch_state::CompactSketchState;
 use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
 
@@ -32,8 +31,8 @@ use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
 /// Only surviving entries from `a` need to be cloned. The second sketch contributes hashes only.
 pub fn compute<E: SketchEntry + Clone>(
     seed_hash: u16,
-    a: impl EntrySketch<Entry: Borrow<E>>,
-    b: impl KeySketch,
+    a: impl SketchView<Entry: Borrow<E>>,
+    b: impl SketchView,
     ordered: bool,
 ) -> Result<CompactSketchState<E>, Error> {
     let a_metadata = a.checked_metadata(seed_hash, "A")?;
@@ -105,7 +104,7 @@ pub fn compute<E: SketchEntry + Clone>(
 // Each predicate has a single call site. Inlining keeps the ordered B cursor local to the scan.
 #[inline(always)]
 fn retain_not_in_b<E: SketchEntry + Clone>(
-    a: impl EntrySketch<Entry: Borrow<E>>,
+    a: impl SketchView<Entry: Borrow<E>>,
     theta: u64,
     a_ordered: bool,
     mut b_contains: impl FnMut(u64) -> bool,

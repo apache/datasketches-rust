@@ -101,7 +101,10 @@ impl<E: SketchEntry> SketchEntry for &E {
     }
 }
 
-pub trait KeySketch: Copy {
+/// A view can yield owned keys or borrowed entries without cloning their summaries.
+pub trait SketchView: Copy {
+    type Entry: SketchEntry;
+
     fn metadata(self) -> ThetaFamilySketchMetadata;
 
     fn checked_metadata(
@@ -116,14 +119,32 @@ pub trait KeySketch: Copy {
         Ok(metadata)
     }
 
-    fn hashes(self) -> impl Iterator<Item = u64>;
+    fn entries(self) -> impl Iterator<Item = Self::Entry>;
+
+    fn hashes(self) -> impl Iterator<Item = u64> {
+        self.entries().map(|entry| entry.hash())
+    }
 
     /// Returns the backing hash table when this sketch stores entries in one.
     fn hash_table(&self) -> Option<&SketchHashTable<impl SketchEntry>>;
 }
 
-pub trait EntrySketch: KeySketch {
-    type Entry: SketchEntry;
+/// Projects a sketch onto its hashes for set operations that ignore summaries.
+#[derive(Clone, Copy)]
+pub struct HashView<S>(pub S);
 
-    fn entries(self) -> impl Iterator<Item = Self::Entry>;
+impl<S: SketchView> SketchView for HashView<S> {
+    type Entry = u64;
+
+    fn metadata(self) -> ThetaFamilySketchMetadata {
+        self.0.metadata()
+    }
+
+    fn entries(self) -> impl Iterator<Item = u64> {
+        self.0.hashes()
+    }
+
+    fn hash_table(&self) -> Option<&SketchHashTable<impl SketchEntry>> {
+        self.0.hash_table()
+    }
 }

@@ -22,8 +22,8 @@ use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::hash::compute_seed_hash;
 use crate::thetafamily::common::constants::MAX_THETA;
-use crate::thetafamily::entry::EntrySketch;
 use crate::thetafamily::entry::SketchEntry;
+use crate::thetafamily::entry::SketchView;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
 use crate::thetafamily::entry::sketch_state::CompactSketchState;
 use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
@@ -59,7 +59,7 @@ impl<E: SketchEntry> IntersectionState<E> {
     /// reduces the current set to the keys it shares with `sketch`.
     pub fn update(
         &mut self,
-        sketch: impl EntrySketch<Entry: Borrow<E>>,
+        sketch: impl SketchView<Entry: Borrow<E>>,
         merge: impl Fn(&mut E, &E),
     ) -> Result<(), Error>
     where

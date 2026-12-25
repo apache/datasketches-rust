@@ -25,70 +25,19 @@ use crate::thetafamily::common::binomial_bounds;
 use crate::thetafamily::common::constants::MAX_LG_K;
 use crate::thetafamily::common::constants::MAX_THETA;
 use crate::thetafamily::common::constants::MIN_LG_K;
-use crate::thetafamily::entry::EntrySketch;
-use crate::thetafamily::entry::KeySketch;
-use crate::thetafamily::entry::SketchEntry;
-use crate::thetafamily::entry::hash_table::SketchHashTable;
+use crate::thetafamily::entry::HashView;
+use crate::thetafamily::entry::SketchView;
 use crate::thetafamily::entry::intersection::IntersectionState;
 use crate::thetafamily::entry::sketch_state::CompactSketchState;
 use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
-use crate::thetafamily::entry::sketch_state::sort_copy_by_hash;
 use crate::thetafamily::entry::union::UnionState;
 
 const NUM_STD_DEVS: f64 = 2.0;
 
-#[derive(Clone, Copy, Debug)]
-struct KeyEntry {
-    hash: u64,
-}
-
-impl SketchEntry for KeyEntry {
-    #[inline]
-    fn hash(&self) -> u64 {
-        self.hash
-    }
-
-    fn sort_by_hash(entries: &mut Vec<Self>) {
-        sort_copy_by_hash(entries);
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-struct KeyEntries<S>(S);
-
-impl<S> KeySketch for KeyEntries<S>
-where
-    S: KeySketch,
-{
-    fn metadata(self) -> ThetaFamilySketchMetadata {
-        self.0.metadata()
-    }
-
-    fn hashes(self) -> impl Iterator<Item = u64> {
-        self.0.hashes()
-    }
-
-    #[inline]
-    fn hash_table(&self) -> Option<&SketchHashTable<impl SketchEntry>> {
-        self.0.hash_table()
-    }
-}
-
-impl<S> EntrySketch for KeyEntries<S>
-where
-    S: KeySketch,
-{
-    type Entry = KeyEntry;
-
-    fn entries(self) -> impl Iterator<Item = Self::Entry> {
-        self.0.hashes().map(|hash| KeyEntry { hash })
-    }
-}
-
 pub fn compute<A, B>(seed: u64, sketch_a: A, sketch_b: B) -> Result<JaccardSimilarity, Error>
 where
-    A: KeySketch,
-    B: KeySketch,
+    A: SketchView,
+    B: SketchView,
 {
     let seed_hash = compute_seed_hash(seed, ErrorKind::InvalidArgument)?;
     let (sketch_a_state, sketch_b_state) = match (
@@ -110,8 +59,8 @@ where
     }
 
     let mut intersection = IntersectionState::new(seed)?;
-    intersection.update(KeyEntries(sketch_a), |_, _| {})?;
-    intersection.update(KeyEntries(sketch_b), |_, _| {})?;
+    intersection.update(HashView(sketch_a), |_, _| {})?;
+    intersection.update(HashView(sketch_b), |_, _| {})?;
     let intersection = intersection
         .to_compact_sketch_state(false)
         .expect("two intersection updates must produce a result");
@@ -119,7 +68,7 @@ where
     let intersection_count = intersection
         .retained_entries()
         .iter()
-        .filter(|entry| entry.hash < union_theta)
+        .filter(|&&hash| hash < union_theta)
         .count() as u64;
 
     let estimate = intersection_count as f64 / union_count as f64;
@@ -138,8 +87,8 @@ where
 
 pub fn exactly_equal<A, B>(seed: u64, sketch_a: A, sketch_b: B) -> Result<bool, Error>
 where
-    A: KeySketch,
-    B: KeySketch,
+    A: SketchView,
+    B: SketchView,
 {
     let seed_hash = compute_seed_hash(seed, ErrorKind::InvalidArgument)?;
     let (sketch_a_state, sketch_b_state) = match (
@@ -159,10 +108,10 @@ fn compute_union<A, B>(
     seed_hash: u16,
     sketch_a: A,
     sketch_b: B,
-) -> Result<CompactSketchState<KeyEntry>, Error>
+) -> Result<CompactSketchState<u64>, Error>
 where
-    A: KeySketch,
-    B: KeySketch,
+    A: SketchView,
+    B: SketchView,
 {
     let ThetaFamilySketchMetadata::NonEmpty {
         seed_hash: a_seed_hash,
@@ -189,8 +138,8 @@ where
         1.0,
         seed,
     )?;
-    union.update(KeyEntries(sketch_a), |_, _| {})?;
-    union.update(KeyEntries(sketch_b), |_, _| {})?;
+    union.update(HashView(sketch_a), |_, _| {})?;
+    union.update(HashView(sketch_b), |_, _| {})?;
     Ok(union.to_compact_sketch_state(false))
 }
 
@@ -201,7 +150,7 @@ where
 fn identical_sets(
     sketch_a: (usize, u64),
     sketch_b: (usize, u64),
-    union: &CompactSketchState<KeyEntry>,
+    union: &CompactSketchState<u64>,
 ) -> bool {
     union.retained_entries().len() == sketch_a.0
         && union.retained_entries().len() == sketch_b.0

@@ -21,8 +21,8 @@ use std::fmt;
 use crate::common::ResizeFactor;
 use crate::error::Error;
 use crate::thetafamily::common::constants::MAX_THETA;
-use crate::thetafamily::entry::EntrySketch;
 use crate::thetafamily::entry::SketchEntry;
+use crate::thetafamily::entry::SketchView;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
 use crate::thetafamily::entry::sketch_state::CompactSketchState;
 use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
@@ -52,7 +52,7 @@ impl<E: SketchEntry> UnionState<E> {
     /// Incorporate a sketch into the union.
     pub fn update(
         &mut self,
-        sketch: impl EntrySketch<Entry: Borrow<E>>,
+        sketch: impl SketchView<Entry: Borrow<E>>,
         merge: impl Fn(&mut E, &E),
     ) -> Result<(), Error>
     where
