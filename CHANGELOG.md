@@ -6,6 +6,7 @@ All significant changes to this project will be documented in this file.
 
 ### Breaking changes
 
+* Remove the hidden `hash::value::HashStrategy` trait. If you implemented it for a custom input encoding, implement `std::hash::Hash` on your own wrapper type and pass that wrapper to the sketch.
 * Consolidate non-default sketch deserialization entry points (`deserialize_with_seed`, `deserialize_f32`, `deserialize_compat`, and `deserialize_with_kernel`) into `deserialize_with` and `deserialize_frame_with` using dedicated deserializer types (`codec::SeededDeserializer`, `tdigest::TDigestDeserializer`, `ddsketch::DatadogDeserializer`, and `density::DensityDeserializer`), and rename `DdSketch::serialize_compat` to `DdSketch::serialize_datadog_binary`.
 * Replace `codec::SketchBytes` and `codec::SketchSlice` with `codec::BytesWriter` and `codec::BytesReader`. `BytesWriter` renames `write(&[u8])` to `write_slice(&[u8])` (update existing calls so they do not resolve to `std::io::Write::write`) and adds `new`, `len`, `is_empty`, `as_slice`, `as_mut_vec`, `std::io::Write`, `AsRef<[u8]>`, and `Vec<u8>` conversions. `BytesReader` returns `Result<_, Error>` directly from inherent read methods instead of `std::io::Result<_>`, and adds `len`, `is_empty`, `read_slice`, `From<&[u8]>`, `std::io::Read`, and `'a`-lifetime `remaining()`.
 * Replace `kll::KllFloat` and `req::ReqFloat` with `common::NonNanFloat`. Use the same wrapper for non-NaN `f32` and `f64` items in KLL, REQ, Classic Quantiles, and Frequent Items.

@@ -23,7 +23,6 @@
 use std::hash::Hash;
 use std::hash::Hasher;
 
-use crate::hash::value::HashStrategy;
 use crate::hash::value::Value;
 
 /// An integer value wrapper that uses Rust's natural integer widening before hashing.
@@ -130,10 +129,10 @@ pub fn from_u32(v: u32) -> NaturalExtend<u32> {
 
 macro_rules! impl_natural_extend {
     ($t:ty, |$v:ident| $extended:expr) => {
-        impl HashStrategy<$t> for NaturalExtendStrategy {
+        impl Hash for NaturalExtend<$t> {
             #[inline(always)]
-            fn hash<H: Hasher>(value: &$t, state: &mut H) {
-                let $v = *value;
+            fn hash<H: Hasher>(&self, state: &mut H) {
+                let $v = self.value;
                 let extended = $extended;
                 extended.hash(state);
             }

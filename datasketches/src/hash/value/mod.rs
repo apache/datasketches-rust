@@ -127,18 +127,6 @@ impl<T: fmt::Display, S> fmt::Display for Value<T, S> {
     }
 }
 
-impl<T, S: HashStrategy<T>> Hash for Value<T, S> {
-    #[inline(always)]
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        S::hash(&self.value, state);
-    }
-}
-
-#[doc(hidden)]
-pub trait HashStrategy<T> {
-    fn hash<H: Hasher>(value: &T, state: &mut H);
-}
-
 #[doc(hidden)] // for doctest
 pub fn calculate_hash<T: Hash>(t: T) -> u64 {
     use std::hash::DefaultHasher;

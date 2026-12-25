@@ -20,9 +20,9 @@
 //! [`RawBytes`] hashes byte slices as their contents and strings as UTF-8 bytes, without length
 //! prefixes or terminators.
 
+use std::hash::Hash;
 use std::hash::Hasher;
 
-use crate::hash::value::HashStrategy;
 use crate::hash::value::Value;
 
 /// A byte or string value wrapper that hashes raw bytes.
@@ -123,19 +123,17 @@ pub fn from_str(v: &str) -> RawBytes<&str> {
 }
 
 macro_rules! impl_raw_bytes {
-    ($t:ty, |$v:ident| $as_slice:expr) => {
-        impl HashStrategy<$t> for RawBytesStrategy {
+    ($t:ty) => {
+        impl Hash for RawBytes<$t> {
             #[inline(always)]
-            fn hash<H: Hasher>(value: &$t, state: &mut H) {
-                let $v = value;
-                let slice = $as_slice;
-                state.write(slice);
+            fn hash<H: Hasher>(&self, state: &mut H) {
+                state.write(self.value.as_ref());
             }
         }
     };
 }
 
-impl_raw_bytes!(Vec<u8>, |v| v.as_slice());
-impl_raw_bytes!(&[u8], |v| v);
-impl_raw_bytes!(String, |v| v.as_bytes());
-impl_raw_bytes!(&str, |v| v.as_bytes());
+impl_raw_bytes!(Vec<u8>);
+impl_raw_bytes!(&[u8]);
+impl_raw_bytes!(String);
+impl_raw_bytes!(&str);
