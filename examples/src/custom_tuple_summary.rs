@@ -97,7 +97,7 @@ fn main() -> Result<(), Error> {
     let (mobile_batch, rest) = CompactTupleSketch::<UserEngagement>::deserialize_frame(rest)?;
     assert!(rest.is_empty());
 
-    let mut union = TupleUnionBuilder::new(combine).build()?;
+    let mut union = TupleUnionBuilder::default().build_with(combine)?;
     union.update(&web_batch)?;
     union.update(&mobile_batch)?;
     let merged = union.to_sketch(true);

@@ -16,6 +16,7 @@
 // under the License.
 
 use std::fmt;
+use std::ops::AddAssign;
 
 use crate::codec::Value;
 use crate::common::ResizeFactor;
@@ -30,8 +31,9 @@ use crate::tuple::sketch::TupleSketchView;
 
 /// Union (set OR) of Tuple sketches.
 ///
-/// For each shared key, `combiner(existing, incoming)` updates the existing summary in place
-/// using the summary from the incoming sketch.
+/// For shared keys, [`TupleUnionBuilder::build`] adds the incoming summary to the existing
+/// one. [`TupleUnionBuilder::build_with`] fixes a custom combiner for the lifetime of the
+/// union, including after [`reset`](Self::reset).
 ///
 /// # Examples
 ///
@@ -47,9 +49,7 @@ use crate::tuple::sketch::TupleSketchView;
 /// b.update("banana", 1);
 /// b.update("cherry", 1);
 ///
-/// let mut union = TupleUnionBuilder::new(|a: &mut u64, b| *a += *b)
-///     .build()
-///     .unwrap();
+/// let mut union = TupleUnionBuilder::default().build::<u64>().unwrap();
 /// union.update(&a).unwrap();
 /// union.update(&b).unwrap();
 ///
@@ -57,7 +57,7 @@ use crate::tuple::sketch::TupleSketchView;
 /// assert_eq!(result.num_retained(), 3); // apple, banana, cherry
 /// ```
 #[derive(Clone)]
-pub struct TupleUnion<S, C> {
+pub struct TupleUnion<S, C = ()> {
     state: UnionState<TupleEntry<S>>,
     combiner: C,
 }
@@ -68,17 +68,29 @@ impl<S, C> fmt::Debug for TupleUnion<S, C> {
     }
 }
 
-impl<S, C: Fn(&mut S, &S)> TupleUnion<S, C> {
-    /// Merges a sketch into the union.
-    ///
-    /// Accepts either a [`TupleSketch`](crate::tuple::TupleSketch) or a
-    /// [`CompactTupleSketch`] through [`TupleSketchView`]. Keys present in both the running union
-    /// and `sketch` have their summaries combined by the supplied function.
+impl<S: for<'a> AddAssign<&'a S>> TupleUnion<S> {
+    /// Merges a mutable or compact sketch, adding the incoming summary for each shared key.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if a non-empty `sketch` has a different seed hash from this
-    /// union.
+    /// Returns `InvalidArgument` if a non-empty input has a different seed hash.
+    pub fn update<'a>(&mut self, sketch: impl Into<TupleSketchView<'a, S>>) -> Result<(), Error>
+    where
+        S: Clone + 'a,
+    {
+        self.state.update(sketch.into(), |existing, incoming| {
+            *existing.summary_mut() += incoming.summary();
+        })
+    }
+}
+
+impl<S, C: Fn(&mut S, &S)> TupleUnion<S, C> {
+    /// Merges a mutable or compact sketch, calling the combiner supplied to
+    /// [`TupleUnionBuilder::build_with`] for each shared key.
+    ///
+    /// # Errors
+    ///
+    /// Returns `InvalidArgument` if a non-empty input has a different seed hash.
     pub fn update<'a>(&mut self, sketch: impl Into<TupleSketchView<'a, S>>) -> Result<(), Error>
     where
         S: Clone + 'a,
@@ -126,9 +138,7 @@ impl<S, C> TupleUnion<S, C> {
     /// let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
     /// sketch.update("apple", 1);
     ///
-    /// let mut union = TupleUnionBuilder::new(|a: &mut u64, b| *a += *b)
-    ///     .build()
-    ///     .unwrap();
+    /// let mut union = TupleUnionBuilder::default().build::<u64>().unwrap();
     /// union.update(&sketch).unwrap();
     ///
     /// let bytes = union.serialize(true);
@@ -155,54 +165,27 @@ impl<S, C> TupleUnion<S, C> {
 
 /// Builder for [`TupleUnion`].
 ///
-/// Configuration is stored without validation and checked when [`build()`](Self::build) is called.
-#[derive(Clone)]
-pub struct TupleUnionBuilder<C> {
+/// Configuration is checked when [`build`](Self::build) or [`build_with`](Self::build_with) is called.
+#[derive(Debug, Clone)]
+pub struct TupleUnionBuilder {
     lg_k: u8,
     resize_factor: ResizeFactor,
     sampling_probability: f32,
     seed: u64,
-    combiner: C,
 }
 
-impl<C> fmt::Debug for TupleUnionBuilder<C> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TupleUnionBuilder")
-            .field("lg_k", &self.lg_k)
-            .field("resize_factor", &self.resize_factor)
-            .field("sampling_probability", &self.sampling_probability)
-            .field("seed", &self.seed)
-            .finish_non_exhaustive()
-    }
-}
-
-impl<C> TupleUnionBuilder<C> {
-    /// Creates a builder with a function that combines the incoming summary into the existing
-    /// summary for each shared key.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use datasketches::tuple::TupleUnionBuilder;
-    ///
-    /// let union = TupleUnionBuilder::new(|a: &mut u64, b| *a += *b)
-    ///     .lg_k(12)
-    ///     .build()
-    ///     .unwrap();
-    /// ```
-    pub fn new<S>(combiner: C) -> Self
-    where
-        C: Fn(&mut S, &S),
-    {
+impl Default for TupleUnionBuilder {
+    fn default() -> Self {
         Self {
             lg_k: DEFAULT_LG_K,
             resize_factor: ResizeFactor::X8,
             sampling_probability: 1.0,
             seed: DEFAULT_UPDATE_SEED,
-            combiner,
         }
     }
+}
 
+impl TupleUnionBuilder {
     /// Sets `lg_k`, the base-2 logarithm of the nominal capacity.
     pub fn lg_k(mut self, lg_k: u8) -> Self {
         self.lg_k = lg_k;
@@ -227,16 +210,39 @@ impl<C> TupleUnionBuilder<C> {
         self
     }
 
-    /// Builds the [`TupleUnion`].
+    /// Builds an additive union. Each shared key accumulates summaries with `existing += incoming`.
     ///
     /// # Errors
     ///
     /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside
     /// `[2^-63, 1.0]`, or the computed seed hash is zero.
-    pub fn build<S>(self) -> Result<TupleUnion<S, C>, Error>
-    where
-        C: Fn(&mut S, &S),
-    {
+    pub fn build<S: for<'a> AddAssign<&'a S>>(self) -> Result<TupleUnion<S>, Error> {
+        self.build_inner(())
+    }
+
+    /// Builds a union that calls `combiner(existing, incoming)` for each shared key.
+    /// The first occurrence of each key supplies its initial summary.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside
+    /// `[2^-63, 1.0]`, or the computed seed hash is zero.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use datasketches::tuple::TupleUnionBuilder;
+    ///
+    /// let union = TupleUnionBuilder::default()
+    ///     .lg_k(12)
+    ///     .build_with(|max: &mut u64, value| *max = (*max).max(*value))
+    ///     .unwrap();
+    /// ```
+    pub fn build_with<S, C: Fn(&mut S, &S)>(self, combiner: C) -> Result<TupleUnion<S, C>, Error> {
+        self.build_inner(combiner)
+    }
+
+    fn build_inner<S, C>(self, combiner: C) -> Result<TupleUnion<S, C>, Error> {
         Ok(TupleUnion {
             state: UnionState::new(
                 self.lg_k,
@@ -244,7 +250,7 @@ impl<C> TupleUnionBuilder<C> {
                 self.sampling_probability,
                 self.seed,
             )?,
-            combiner: self.combiner,
+            combiner,
         })
     }
 }

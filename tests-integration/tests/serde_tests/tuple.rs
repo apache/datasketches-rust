@@ -300,8 +300,7 @@ where
 
 #[test]
 fn union_serialization_matches_compact_result() {
-    let union_builder = || TupleUnionBuilder::new(|a: &mut u64, b| *a += *b);
-    let empty = union_builder().build().unwrap();
+    let empty = TupleUnionBuilder::default().build::<u64>().unwrap();
     for ordered in [true, false] {
         assert_eq!(
             empty.serialize(ordered),
@@ -335,11 +334,11 @@ fn union_serialization_matches_compact_result() {
             a.update(value, 1u64);
             b.update(value + count / 2, 2u64);
         }
-        let mut union = union_builder()
+        let mut union = TupleUnionBuilder::default()
             .seed(seed)
             .lg_k(lg_k)
             .sampling_probability(sampling_probability)
-            .build()
+            .build::<u64>()
             .unwrap();
         union.update(&a).unwrap();
         union.update(&b).unwrap();
@@ -407,15 +406,17 @@ fn union_serialization_with_heap_backed_summaries_supports_later_merges() {
             }
             sketch
         };
-        let union_builder = || {
-            TupleUnionBuilder::new(|existing: &mut Tags, incoming| {
-                existing.0.extend_from_slice(&incoming.0)
-            })
-            .lg_k(lg_k)
-            .seed(seed)
+        let new_union = || {
+            TupleUnionBuilder::default()
+                .lg_k(lg_k)
+                .seed(seed)
+                .build_with(|existing: &mut Tags, incoming| {
+                    existing.0.extend_from_slice(&incoming.0)
+                })
+                .unwrap()
         };
 
-        let mut union = union_builder().build().unwrap();
+        let mut union = new_union();
         union.update(&sketch(0..1_000, "first")).unwrap();
         union
             .update(&sketch(500..1_500, "a longer second tag"))
@@ -432,11 +433,11 @@ fn union_serialization_with_heap_backed_summaries_supports_later_merges() {
             let restored =
                 CompactTupleSketch::<Tags>::deserialize_with(&bytes, SeededDeserializer::new(seed))
                     .unwrap();
-            let mut from_bytes = union_builder().build().unwrap();
+            let mut from_bytes = new_union();
             from_bytes.update(&restored).unwrap();
             from_bytes.update(&later).unwrap();
 
-            let mut from_sketch = union_builder().build().unwrap();
+            let mut from_sketch = new_union();
             from_sketch.update(&union.to_sketch(ordered)).unwrap();
             from_sketch.update(&later).unwrap();
 

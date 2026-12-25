@@ -26,8 +26,8 @@ use crate::tuple::sketch::TupleSketchView;
 
 /// Stateful intersection operator for Tuple sketches.
 ///
-/// For each shared key, `combiner(existing, incoming)` updates the existing summary in place
-/// using the summary from the incoming sketch.
+/// The first input supplies the initial summaries. Each later input calls
+/// `combiner(existing, incoming)` for shared keys using the function supplied at construction.
 ///
 /// A newly created operator has no result. [`has_result`](Self::has_result) returns `false` and
 /// [`to_sketch`](Self::to_sketch) returns `None` until the first successful

@@ -24,10 +24,6 @@ mod union;
 use datasketches::tuple::TupleSketch;
 use datasketches::tuple::TupleSketchBuilder;
 
-fn sum(existing: &mut u64, incoming: &u64) {
-    *existing += *incoming;
-}
-
 fn tuple_sketch_with_range(start: u64, count: u64) -> TupleSketch<u64> {
     let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
     for i in 0..count {

@@ -27,7 +27,7 @@ use datasketches::tuple::TupleSketchBuilder;
 use datasketches::tuple::TupleUnion;
 use datasketches::tuple::TupleUnionBuilder;
 
-fn u64_union(rows: u64, lg_k: u8) -> TupleUnion<u64, impl Fn(&mut u64, &u64)> {
+fn u64_union(rows: u64, lg_k: u8) -> TupleUnion<u64> {
     let mut sketch = TupleSketchBuilder::default()
         .lg_k(lg_k)
         .build::<u64>()
@@ -35,9 +35,9 @@ fn u64_union(rows: u64, lg_k: u8) -> TupleUnion<u64, impl Fn(&mut u64, &u64)> {
     for value in 0..rows {
         sketch.update(value, 1);
     }
-    let mut union = TupleUnionBuilder::new(|a: &mut u64, b| *a += *b)
+    let mut union = TupleUnionBuilder::default()
         .lg_k(lg_k)
-        .build()
+        .build::<u64>()
         .unwrap();
     union.update(&sketch).unwrap();
     union
@@ -84,12 +84,12 @@ fn labels_union(rows: u64, lg_k: u8) -> TupleUnion<Labels, impl Fn(&mut Labels, 
     for value in 0..rows {
         sketch.update(value, value);
     }
-    let mut union = TupleUnionBuilder::new(|existing: &mut Labels, incoming| {
-        existing.0.extend(incoming.0.iter().cloned());
-    })
-    .lg_k(lg_k)
-    .build()
-    .unwrap();
+    let mut union = TupleUnionBuilder::default()
+        .lg_k(lg_k)
+        .build_with(|existing: &mut Labels, incoming| {
+            existing.0.extend(incoming.0.iter().cloned());
+        })
+        .unwrap();
     union.update(&sketch).unwrap();
     union
 }

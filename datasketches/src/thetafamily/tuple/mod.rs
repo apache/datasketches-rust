@@ -24,8 +24,10 @@
 //!
 //! [`TupleSketchBuilder::build`] uses `Default` and `AddAssign` for additive summaries.
 //! Use [`TupleSketchBuilder::build_with`] to choose how to initialize and update each summary.
-//! [`TupleUnion`] and [`TupleIntersection`] each take a function or closure that combines
-//! the incoming summary into the existing summary for a shared key.
+//! [`TupleUnionBuilder::build`] adds summaries for shared keys. [`TupleUnionBuilder::build_with`]
+//! and [`TupleIntersection::new`] take a function that combines the incoming summary into the
+//! existing one. Choose a combiner compatible with the input summaries. For example, merging
+//! per-key maxima requires taking the maximum across sketches.
 //!
 //! # Cross-language hashing
 //!

@@ -25,8 +25,11 @@ use googletest::prelude::all;
 use googletest::prelude::ge;
 use googletest::prelude::le;
 
-use crate::sum;
 use crate::tuple_sketch_with_range;
+
+fn sum(existing: &mut u64, incoming: &u64) {
+    *existing += *incoming;
+}
 
 #[test]
 fn has_result_tracks_the_first_update() {
