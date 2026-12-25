@@ -19,11 +19,9 @@
 //! summaries stored in contiguous arrays. Each update supplies `num_values` values, and repeated
 //! or unioned keys combine values element by element.
 //!
-//! Supported element types are `f32` and `f64` ([`ArrayOfNumbersValue`]). Callers coming from
-//! DataSketches implementations that expose a concrete `ArrayOfDoubles` family should instantiate
-//! these generic types with `f64`, such as `ArrayOfNumbersSketch<f64>`,
-//! `CompactArrayOfNumbersSketch<f64>`, `ArrayOfNumbersSketchBuilder::<f64>`,
-//! `ArrayOfNumbersUnionBuilder::<f64>`, and `ArrayOfNumbersCombiner<f64>`.
+//! Supported element types are `f32` and `f64` ([`ArrayOfNumbersValue`]). For compatibility with
+//! `ArrayOfDoubles`, call `build::<f64>()` on [`ArrayOfNumbersSketchBuilder`] or
+//! [`ArrayOfNumbersUnionBuilder`] and use `f64` for the element type in generic APIs.
 //!
 //! `num_values` counts elements, not bytes. Compact images do not tag the element type, so callers
 //! must deserialize with the correct `T`.
@@ -59,9 +57,9 @@
 //! ```
 //! use datasketches::aod::ArrayOfNumbersSketchBuilder;
 //!
-//! let mut sketch = ArrayOfNumbersSketchBuilder::<f32>::default()
+//! let mut sketch = ArrayOfNumbersSketchBuilder::default()
 //!     .num_values(2)
-//!     .build()?;
+//!     .build::<f32>()?;
 //! sketch.update("apple", [1.0, 10.0])?;
 //! sketch.update("apple", [2.0, 20.0])?;
 //!

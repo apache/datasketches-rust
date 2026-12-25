@@ -34,9 +34,6 @@ const _: () = assert!(MIN_LG_ARR <= MIN_LG_K + 1);
 /// Default log2 of K.
 pub const DEFAULT_LG_K: u8 = 12;
 
-/// Rebuild threshold (15/16 = 93.75% load factor).
-pub const HASH_TABLE_REBUILD_THRESHOLD: f64 = 15.0 / 16.0;
-
 pub const STRIDE_HASH_BITS: u8 = 7;
 pub const STRIDE_MASK: u64 = (1 << STRIDE_HASH_BITS) - 1;
 

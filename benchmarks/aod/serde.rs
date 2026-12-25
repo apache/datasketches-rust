@@ -25,19 +25,19 @@ use datasketches::aod::ArrayOfNumbersUnionBuilder;
 use datasketches::aod::CompactArrayOfNumbersSketch;
 
 fn build_union(rows: u64, num_values: u8) -> ArrayOfNumbersUnion<f64> {
-    let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let mut sketch = ArrayOfNumbersSketchBuilder::default()
         .lg_k(14)
         .num_values(num_values)
-        .build()
+        .build::<f64>()
         .unwrap();
     let values = vec![1.5; usize::from(num_values)];
     for key in 0..rows {
         sketch.update(key, &values).unwrap();
     }
-    let mut union = ArrayOfNumbersUnionBuilder::<f64>::default()
+    let mut union = ArrayOfNumbersUnionBuilder::default()
         .lg_k(12)
         .num_values(num_values)
-        .build()
+        .build::<f64>()
         .unwrap();
     union.update(&sketch).unwrap();
     union
@@ -53,10 +53,10 @@ fn serialize_union(bencher: Bencher, rows: u64, num_values: u8, ordered: bool, d
 }
 
 fn deserialize_compact(bencher: Bencher, ordered: bool) {
-    let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let mut sketch = ArrayOfNumbersSketchBuilder::default()
         .lg_k(12)
         .num_values(3)
-        .build()
+        .build::<f64>()
         .unwrap();
     for key in 0..10_000_u64 {
         sketch.update(key, [1.0, 2.0, 3.0]).unwrap();

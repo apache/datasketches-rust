@@ -946,7 +946,7 @@ where
         self
     }
 
-    /// Sets the sampling probability.
+    /// Sets the initial uniform sampling probability in `[2^-63, 1.0]`.
     pub fn sampling_probability(mut self, probability: f32) -> Self {
         self.sampling_probability = probability;
         self
@@ -963,7 +963,7 @@ where
     /// # Errors
     ///
     /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside
-    /// `(0.0, 1.0]`, or the computed seed hash is zero.
+    /// `[2^-63, 1.0]`, or the computed seed hash is zero.
     pub fn build(self) -> Result<TupleSketch<P>, Error> {
         Ok(TupleSketch {
             table: TupleHashTable::new(
