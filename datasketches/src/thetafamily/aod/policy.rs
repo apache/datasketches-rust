@@ -23,17 +23,17 @@ use crate::error::Error;
 
 /// An element type for ArrayOfNumbers summaries.
 ///
-/// This sealed trait is implemented for `f32` and `f64`.
-pub trait ArrayOfNumbersValue: Sealed {}
+/// Implemented for `f32` and `f64`.
+pub trait ArrayOfNumbersValue: ArrayOfNumbersValueOps {}
 
 // The compact format requires each value to encode to exactly size_of::<Self>() bytes.
-pub trait Sealed:
+pub trait ArrayOfNumbersValueOps:
     Copy + Default + AddAssign + Value + Send + Sync + fmt::Debug + PartialEq + 'static
 {
 }
 
-impl Sealed for f32 {}
-impl Sealed for f64 {}
+impl ArrayOfNumbersValueOps for f32 {}
+impl ArrayOfNumbersValueOps for f64 {}
 
 impl ArrayOfNumbersValue for f32 {}
 impl ArrayOfNumbersValue for f64 {}
