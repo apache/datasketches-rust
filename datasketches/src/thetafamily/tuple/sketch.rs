@@ -238,14 +238,11 @@ impl<S> KeySketch for TupleSketchView<'_, S> {
     }
 }
 
-impl<'a, S> EntrySketch for TupleSketchView<'a, S>
-where
-    S: Clone + 'a,
-{
-    type Entry = TupleEntry<S>;
+impl<'a, S> EntrySketch for TupleSketchView<'a, S> {
+    type Entry = &'a TupleEntry<S>;
 
     fn entries(self) -> impl Iterator<Item = Self::Entry> {
-        self.iter().cloned()
+        self.iter()
     }
 }
 

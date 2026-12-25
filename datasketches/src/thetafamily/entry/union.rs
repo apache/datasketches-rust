@@ -15,6 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use std::borrow::Borrow;
 use std::fmt;
 
 use crate::common::ResizeFactor;
@@ -51,9 +52,12 @@ impl<E: SketchEntry> UnionState<E> {
     /// Incorporate a sketch into the union.
     pub fn update(
         &mut self,
-        sketch: impl EntrySketch<Entry = E>,
+        sketch: impl EntrySketch<Entry: Borrow<E>>,
         merge: impl Fn(&mut E, &E),
-    ) -> Result<(), Error> {
+    ) -> Result<(), Error>
+    where
+        E: Clone,
+    {
         let ThetaFamilySketchMetadata::NonEmpty { theta, ordered, .. } =
             sketch.checked_metadata(self.table.seed_hash(), "union update")?
         else {
@@ -65,14 +69,15 @@ impl<E: SketchEntry> UnionState<E> {
         self.result_theta = Some(result_theta);
 
         for entry in sketch.entries() {
+            let entry = entry.borrow();
             let hash = entry.hash();
             if hash < result_theta && hash < self.table.retention_theta() {
                 self.table.upsert_entry(hash, |existing| match existing {
                     Some(existing) => {
-                        merge(existing, &entry);
+                        merge(existing, entry);
                         None
                     }
-                    None => Some(entry),
+                    None => Some(entry.clone()),
                 });
             } else if ordered {
                 break;
