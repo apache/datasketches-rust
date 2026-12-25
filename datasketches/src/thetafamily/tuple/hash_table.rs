@@ -78,35 +78,26 @@ impl<S> SketchEntry for TupleEntry<S> {
 }
 
 impl<S> TupleHashTable<S> {
-    /// Hashes a key and inserts or updates its summary via a single callback.
-    ///
-    /// See [`try_insert_hash`](Self::try_insert_hash) for the callback contract. Returns `true` if
-    /// a new entry was created, or `false` if the key already existed or the hash was screened
-    /// out by theta.
-    pub fn try_insert<T, F>(&mut self, key: T, f: F) -> bool
-    where
-        T: Hash,
-        F: FnOnce(Option<&mut S>) -> Option<S>,
-    {
+    /// Applies the update only if the key passes theta screening. A new summary is initialized
+    /// and updated before insertion, since insertion can immediately rebuild the table.
+    pub fn update(
+        &mut self,
+        key: impl Hash,
+        create: impl FnOnce() -> S,
+        update: impl FnOnce(&mut S),
+    ) {
         let hash = self.hash(key);
-        self.try_insert_hash(hash, f)
-    }
-
-    /// Inserts or updates the summary slot for a pre-hashed key.
-    ///
-    /// Returns `true` if a new entry was created, or `false` otherwise (existing key, declined
-    /// insertion, or a hash screened out by theta).
-    pub fn try_insert_hash<F>(&mut self, hash: u64, f: F) -> bool
-    where
-        F: FnOnce(Option<&mut S>) -> Option<S>,
-    {
         self.upsert_entry(hash, |existing| match existing {
             Some(entry) => {
-                f(Some(&mut entry.summary));
+                update(&mut entry.summary);
                 None
             }
-            None => f(None).map(|summary| TupleEntry::new(hash, summary)),
-        })
+            None => {
+                let mut summary = create();
+                update(&mut summary);
+                Some(TupleEntry::new(hash, summary))
+            }
+        });
     }
 
     /// Returns an iterator over retained entries.

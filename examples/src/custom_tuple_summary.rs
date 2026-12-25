@@ -24,8 +24,6 @@ use datasketches::codec::BytesWriter;
 use datasketches::codec::Value;
 use datasketches::error::Error;
 use datasketches::tuple::CompactTupleSketch;
-use datasketches::tuple::SummaryPolicy;
-use datasketches::tuple::SummaryUpdatePolicy;
 use datasketches::tuple::TupleSketchBuilder;
 use datasketches::tuple::TupleUnionBuilder;
 
@@ -41,23 +39,11 @@ struct UserEngagement {
     last_channel: String,
 }
 
-struct EngagementPolicy;
-
-impl SummaryPolicy for EngagementPolicy {
-    type Summary = UserEngagement;
-
-    fn create(&self) -> UserEngagement {
-        UserEngagement::default()
-    }
-}
-
-impl SummaryUpdatePolicy<EngagementEvent> for EngagementPolicy {
-    fn update(&self, summary: &mut UserEngagement, event: EngagementEvent) {
-        summary.impressions += 1;
-        summary.clicks += u64::from(event.clicked);
-        if !event.channel.is_empty() {
-            event.channel.clone_into(&mut summary.last_channel);
-        }
+fn update(summary: &mut UserEngagement, event: EngagementEvent) {
+    summary.impressions += 1;
+    summary.clicks += u64::from(event.clicked);
+    if !event.channel.is_empty() {
+        event.channel.clone_into(&mut summary.last_channel);
     }
 }
 
@@ -86,8 +72,8 @@ impl Value for UserEngagement {
 }
 
 fn main() -> Result<(), Error> {
-    let mut web = TupleSketchBuilder::new(EngagementPolicy).build()?;
-    let mut mobile = TupleSketchBuilder::new(EngagementPolicy).build()?;
+    let mut web = TupleSketchBuilder::default().build_with(UserEngagement::default, update)?;
+    let mut mobile = TupleSketchBuilder::default().build_with(UserEngagement::default, update)?;
     for (user, clicked) in [(1, false), (2, true), (2, false)] {
         web.update(
             user,

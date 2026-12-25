@@ -22,8 +22,8 @@
 //! (theta screening, resize, rebuild to the capacity configured by `lg_k`) mirror the Theta sketch,
 //! with the added requirement that colliding keys merge their summaries.
 //!
-//! [`SummaryPolicy`] creates summaries and [`SummaryUpdatePolicy`] folds updates into them.
-//! Summaries that implement `Default` and `AddAssign` can use [`DefaultUpdatePolicy`].
+//! [`TupleSketchBuilder::build`] uses `Default` and `AddAssign` for additive summaries.
+//! Use [`TupleSketchBuilder::build_with`] to choose how to initialize and update each summary.
 //! [`TupleUnion`] and [`TupleIntersection`] each take a function or closure that combines
 //! the incoming summary into the existing summary for a shared key.
 //!
@@ -41,11 +41,9 @@
 //! # Examples
 //!
 //! ```
-//! use datasketches::tuple::DefaultUpdatePolicy;
 //! use datasketches::tuple::TupleSketchBuilder;
 //!
-//! let policy = DefaultUpdatePolicy::<u64>::default();
-//! let mut sketch = TupleSketchBuilder::new(policy).build().unwrap();
+//! let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
 //! sketch.update("apple", 1_u64);
 //! assert!(sketch.estimate() >= 1.0);
 //! ```
@@ -54,7 +52,6 @@ mod a_not_b;
 mod hash_table;
 mod intersection;
 mod jaccard_similarity;
-mod policy;
 mod serialization;
 mod sketch;
 mod union;
@@ -63,9 +60,6 @@ pub use self::a_not_b::TupleANotB;
 pub use self::hash_table::TupleEntry;
 pub use self::intersection::TupleIntersection;
 pub use self::jaccard_similarity::TupleJaccardSimilarity;
-pub use self::policy::DefaultUpdatePolicy;
-pub use self::policy::SummaryPolicy;
-pub use self::policy::SummaryUpdatePolicy;
 pub use self::sketch::CompactTupleSketch;
 pub use self::sketch::TupleSketch;
 pub use self::sketch::TupleSketchBuilder;

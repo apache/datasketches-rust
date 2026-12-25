@@ -36,16 +36,14 @@ use crate::tuple::sketch::TupleSketchView;
 /// # Examples
 ///
 /// ```
-/// use datasketches::tuple::DefaultUpdatePolicy;
 /// use datasketches::tuple::TupleSketchBuilder;
 /// use datasketches::tuple::TupleUnionBuilder;
 ///
-/// let update_policy = DefaultUpdatePolicy::<u64>::default();
-/// let mut a = TupleSketchBuilder::new(update_policy).build().unwrap();
+/// let mut a = TupleSketchBuilder::default().build::<u64>().unwrap();
 /// a.update("apple", 1);
 /// a.update("banana", 1);
 ///
-/// let mut b = TupleSketchBuilder::new(update_policy).build().unwrap();
+/// let mut b = TupleSketchBuilder::default().build::<u64>().unwrap();
 /// b.update("banana", 1);
 /// b.update("cherry", 1);
 ///
@@ -122,13 +120,10 @@ impl<S, C> TupleUnion<S, C> {
     ///
     /// ```
     /// use datasketches::tuple::CompactTupleSketch;
-    /// use datasketches::tuple::DefaultUpdatePolicy;
     /// use datasketches::tuple::TupleSketchBuilder;
     /// use datasketches::tuple::TupleUnionBuilder;
     ///
-    /// let mut sketch = TupleSketchBuilder::new(DefaultUpdatePolicy::<u64>::default())
-    ///     .build()
-    ///     .unwrap();
+    /// let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
     /// sketch.update("apple", 1);
     ///
     /// let mut union = TupleUnionBuilder::new(|a: &mut u64, b| *a += *b)

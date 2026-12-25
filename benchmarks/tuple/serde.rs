@@ -23,17 +23,14 @@ use datasketches::codec::BytesReader;
 use datasketches::codec::BytesWriter;
 use datasketches::codec::Value;
 use datasketches::error::Error;
-use datasketches::tuple::DefaultUpdatePolicy;
-use datasketches::tuple::SummaryPolicy;
-use datasketches::tuple::SummaryUpdatePolicy;
 use datasketches::tuple::TupleSketchBuilder;
 use datasketches::tuple::TupleUnion;
 use datasketches::tuple::TupleUnionBuilder;
 
 fn u64_union(rows: u64, lg_k: u8) -> TupleUnion<u64, impl Fn(&mut u64, &u64)> {
-    let mut sketch = TupleSketchBuilder::new(DefaultUpdatePolicy::<u64>::default())
+    let mut sketch = TupleSketchBuilder::default()
         .lg_k(lg_k)
-        .build()
+        .build::<u64>()
         .unwrap();
     for value in 0..rows {
         sketch.update(value, 1);
@@ -73,29 +70,16 @@ impl Value for Labels {
     }
 }
 
-#[derive(Clone, Copy)]
-struct LabelsPolicy;
-
-impl SummaryPolicy for LabelsPolicy {
-    type Summary = Labels;
-
-    fn create(&self) -> Self::Summary {
-        Labels::default()
-    }
-}
-
-impl SummaryUpdatePolicy<u64> for LabelsPolicy {
-    fn update(&self, summary: &mut Self::Summary, value: u64) {
-        for i in 0..4 {
-            summary.0.push(format!("label-{value:08}-{i}"));
-        }
+fn add_labels(summary: &mut Labels, value: u64) {
+    for i in 0..4 {
+        summary.0.push(format!("label-{value:08}-{i}"));
     }
 }
 
 fn labels_union(rows: u64, lg_k: u8) -> TupleUnion<Labels, impl Fn(&mut Labels, &Labels)> {
-    let mut sketch = TupleSketchBuilder::new(LabelsPolicy)
+    let mut sketch = TupleSketchBuilder::default()
         .lg_k(lg_k)
-        .build()
+        .build_with(Labels::default, add_labels)
         .unwrap();
     for value in 0..rows {
         sketch.update(value, value);

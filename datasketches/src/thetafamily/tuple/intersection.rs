@@ -36,16 +36,14 @@ use crate::tuple::sketch::TupleSketchView;
 /// # Examples
 ///
 /// ```
-/// use datasketches::tuple::DefaultUpdatePolicy;
 /// use datasketches::tuple::TupleIntersection;
 /// use datasketches::tuple::TupleSketchBuilder;
 ///
-/// let update_policy = DefaultUpdatePolicy::<u64>::default();
-/// let mut a = TupleSketchBuilder::new(update_policy).build().unwrap();
+/// let mut a = TupleSketchBuilder::default().build::<u64>().unwrap();
 /// a.update("shared", 3);
 /// a.update("only_a", 1);
 ///
-/// let mut b = TupleSketchBuilder::new(update_policy).build().unwrap();
+/// let mut b = TupleSketchBuilder::default().build::<u64>().unwrap();
 /// b.update("shared", 4);
 /// b.update("only_b", 1);
 ///

@@ -18,13 +18,13 @@
 //! Tuple sketch types.
 //!
 //! This module provides [`TupleSketch`] (mutable) and [`CompactTupleSketch`] (immutable),
-//! the Tuple sketch analogues of the Theta sketch. Each retained key carries a user-defined summary
-//! created by a [`SummaryPolicy`] and updated through one or more [`SummaryUpdatePolicy`]
-//! implementations.
+//! the Tuple sketch analogues of the Theta sketch. Each retained key carries a user-defined
+//! summary.
 
 use std::fmt;
 use std::hash::Hash;
 use std::iter::FusedIterator;
+use std::ops::AddAssign;
 use std::slice;
 
 use crate::codec::BytesReader;
@@ -58,8 +58,6 @@ use crate::thetafamily::entry::sketch_state::CompactSketchState;
 use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
 use crate::tuple::hash_table::TupleEntry;
 use crate::tuple::hash_table::TupleHashTable;
-use crate::tuple::policy::SummaryPolicy;
-use crate::tuple::policy::SummaryUpdatePolicy;
 use crate::tuple::serialization::SERIAL_VERSION;
 use crate::tuple::serialization::SERIAL_VERSION_LEGACY;
 use crate::tuple::serialization::SKETCH_TYPE;
@@ -68,18 +66,15 @@ use crate::tuple::serialization::serialize_compact_uncompressed;
 
 /// Read-only view of a mutable or compact Tuple sketch.
 ///
-/// The view borrows the sketch without exposing its update policy. It can inspect keys without
-/// requiring `S: Clone`; set operations that retain summaries require `S: Clone` when invoked.
+/// Inspecting keys requires no `Clone` bound on `S`. Set operations that retain summaries require
+/// `S: Clone` when invoked.
 ///
 /// # Examples
 ///
 /// ```
-/// use datasketches::tuple::DefaultUpdatePolicy;
 /// use datasketches::tuple::TupleSketchBuilder;
 ///
-/// let mut sketch = TupleSketchBuilder::new(DefaultUpdatePolicy::<u64>::default())
-///     .build()
-///     .unwrap();
+/// let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
 /// sketch.update("apple", 1);
 /// let view = sketch.as_view();
 /// assert_eq!(view.iter().next().unwrap().summary(), &1);
@@ -254,11 +249,8 @@ where
     }
 }
 
-impl<'a, P> From<&'a TupleSketch<P>> for TupleSketchView<'a, P::Summary>
-where
-    P: SummaryPolicy,
-{
-    fn from(sketch: &'a TupleSketch<P>) -> Self {
+impl<'a, S, I, F> From<&'a TupleSketch<S, I, F>> for TupleSketchView<'a, S> {
+    fn from(sketch: &'a TupleSketch<S, I, F>) -> Self {
         Self(TupleSketchViewState::Mutable {
             table: &sketch.table,
             is_empty: sketch.is_empty,
@@ -274,50 +266,33 @@ impl<'a, S> From<&'a CompactTupleSketch<S>> for TupleSketchView<'a, S> {
 
 /// Mutable Tuple sketch for building from input data.
 ///
-/// `P` defines how summaries are created. The summary retained alongside each key is
-/// [`P::Summary`](SummaryPolicy::Summary), while each accepted update type is selected by a
-/// [`SummaryUpdatePolicy<U>`] implementation.
+/// Each retained key has a summary of type `S`. [`TupleSketchBuilder::build`] creates additive
+/// summaries. [`TupleSketchBuilder::build_with`] fixes the initializer and update function for
+/// the lifetime of the sketch, including after [`reset`](Self::reset).
 ///
 /// See the [module level documentation](super) for more.
 ///
 /// # Examples
 ///
 /// ```
-/// use datasketches::tuple::DefaultUpdatePolicy;
 /// use datasketches::tuple::TupleSketchBuilder;
 ///
-/// let policy = DefaultUpdatePolicy::<u64>::default();
-/// let mut sketch = TupleSketchBuilder::new(policy).build().unwrap();
+/// let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
 /// sketch.update("apple", 1);
 /// sketch.update("apple", 1);
 /// assert!(sketch.estimate() >= 1.0);
 /// assert_eq!(sketch.num_retained(), 1);
 /// ```
-pub struct TupleSketch<P>
-where
-    P: SummaryPolicy,
-{
-    table: TupleHashTable<P::Summary>,
+#[derive(Clone)]
+pub struct TupleSketch<S, I = (), F = ()> {
+    table: TupleHashTable<S>,
     // Public emptiness tracks update calls, not retained entries: theta may screen every update.
     is_empty: bool,
-    policy: P,
+    create: I,
+    update: F,
 }
 
-impl<P> Clone for TupleSketch<P>
-where
-    P: SummaryPolicy + Clone,
-    P::Summary: Clone,
-{
-    fn clone(&self) -> Self {
-        Self {
-            table: self.table.clone(),
-            is_empty: self.is_empty,
-            policy: self.policy.clone(),
-        }
-    }
-}
-
-impl<P: SummaryPolicy> fmt::Debug for TupleSketch<P> {
+impl<S, I, F> fmt::Debug for TupleSketch<S, I, F> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TupleSketch")
             .field("lg_k", &self.lg_k())
@@ -331,48 +306,36 @@ impl<P: SummaryPolicy> fmt::Debug for TupleSketch<P> {
     }
 }
 
-impl<P> TupleSketch<P>
-where
-    P: SummaryPolicy,
-{
-    /// Returns a read-only view accepted by Tuple set operations.
-    pub fn as_view(&self) -> TupleSketchView<'_, P::Summary> {
-        self.into()
-    }
-
-    /// Updates the sketch with a key and a value accepted by the policy.
-    ///
-    /// If the key is new, the policy creates a summary and folds in `value`; if the key already
-    /// exists, `value` is folded into the retained summary. Updates screened out by theta do not
-    /// change any summary.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use datasketches::tuple::DefaultUpdatePolicy;
-    /// use datasketches::tuple::TupleSketchBuilder;
-    ///
-    /// let policy = DefaultUpdatePolicy::<u64>::default();
-    /// let mut sketch = TupleSketchBuilder::new(policy).build().unwrap();
-    /// sketch.update(42, 5);
-    /// ```
+impl<S: Default> TupleSketch<S> {
+    /// Adds `value` to the summary for `key`, starting at `S::default()` for a new key.
+    /// Keys screened out by theta leave all summaries unchanged.
     pub fn update<U>(&mut self, key: impl Hash, value: U)
     where
-        P: SummaryUpdatePolicy<U>,
+        S: AddAssign<U>,
     {
+        self.table
+            .update(key, S::default, |summary| *summary += value);
         self.is_empty = false;
-        let policy = &self.policy;
-        self.table.try_insert(key, |existing| match existing {
-            Some(summary) => {
-                policy.update(summary, value);
-                None
-            }
-            None => {
-                let mut summary = policy.create();
-                policy.update(&mut summary, value);
-                Some(summary)
-            }
-        });
+    }
+}
+
+impl<S, I: Fn() -> S, F> TupleSketch<S, I, F> {
+    /// Folds `value` into the summary for `key` using the functions supplied to
+    /// [`TupleSketchBuilder::build_with`]. Keys screened out by theta invoke neither function.
+    pub fn update<U>(&mut self, key: impl Hash, value: U)
+    where
+        F: Fn(&mut S, U),
+    {
+        self.table
+            .update(key, &self.create, |summary| (self.update)(summary, value));
+        self.is_empty = false;
+    }
+}
+
+impl<S, I, F> TupleSketch<S, I, F> {
+    /// Returns a read-only view accepted by Tuple set operations.
+    pub fn as_view(&self) -> TupleSketchView<'_, S> {
+        self.into()
     }
 
     /// Returns the cardinality (distinct key count) estimate.
@@ -439,7 +402,7 @@ where
     }
 
     /// Returns an iterator over retained entries.
-    pub fn iter(&self) -> impl Iterator<Item = &TupleEntry<P::Summary>> + '_ {
+    pub fn iter(&self) -> impl Iterator<Item = &TupleEntry<S>> + '_ {
         self.table.iter()
     }
 
@@ -468,15 +431,9 @@ where
 
     /// Returns an estimate of the sketch's memory usage in bytes.
     pub fn estimated_size(&self) -> usize {
-        size_of::<P>() + self.table.estimated_size()
+        size_of::<I>() + size_of::<F>() + self.table.estimated_size()
     }
-}
 
-impl<P> TupleSketch<P>
-where
-    P: SummaryPolicy,
-    P::Summary: Clone,
-{
     /// Returns this sketch in compact, immutable form.
     ///
     /// If `ordered` is `true`, retained entries are sorted by hash in ascending order.
@@ -484,17 +441,18 @@ where
     /// # Examples
     ///
     /// ```
-    /// use datasketches::tuple::DefaultUpdatePolicy;
     /// use datasketches::tuple::TupleSketchBuilder;
     ///
-    /// let policy = DefaultUpdatePolicy::<u64>::default();
-    /// let mut sketch = TupleSketchBuilder::new(policy).build().unwrap();
+    /// let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
     /// sketch.update("apple", 1);
     /// let compact = sketch.compact(true);
     /// assert_eq!(compact.num_retained(), 1);
     /// ```
     #[must_use = "compact returns a new compact sketch without modifying this sketch"]
-    pub fn compact(&self, ordered: bool) -> CompactTupleSketch<P::Summary> {
+    pub fn compact(&self, ordered: bool) -> CompactTupleSketch<S>
+    where
+        S: Clone,
+    {
         let compact_state = if self.is_empty() {
             debug_assert_eq!(self.num_retained(), 0);
             CompactSketchState::empty(self.seed_hash())
@@ -641,11 +599,9 @@ impl<S> CompactTupleSketch<S> {
     /// # Examples
     ///
     /// ```
-    /// use datasketches::tuple::DefaultUpdatePolicy;
     /// use datasketches::tuple::TupleSketchBuilder;
     ///
-    /// let policy = DefaultUpdatePolicy::<u64>::default();
-    /// let mut sketch = TupleSketchBuilder::new(policy).build().unwrap();
+    /// let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
     /// sketch.update("apple", 1);
     /// let bytes = sketch.compact(true).serialize();
     /// assert!(!bytes.is_empty());
@@ -874,66 +830,27 @@ impl<S: Value> FrameDeserializer<CompactTupleSketch<S>> for SeededDeserializer {
 
 /// Builder for [`TupleSketch`].
 ///
-/// Every builder carries a concrete [`SummaryPolicy`]. Use
-/// [`DefaultUpdatePolicy`](crate::tuple::DefaultUpdatePolicy) for default-constructed additive
-/// summaries, or supply a custom policy.
-///
-/// Configuration is stored without validation and checked when [`build()`](Self::build) is called.
+/// Configuration is checked when [`build`](Self::build) or [`build_with`](Self::build_with) is called.
 #[derive(Debug, Clone)]
-pub struct TupleSketchBuilder<P>
-where
-    P: SummaryPolicy,
-{
+pub struct TupleSketchBuilder {
     lg_k: u8,
     resize_factor: ResizeFactor,
     sampling_probability: f32,
     seed: u64,
-    policy: P,
 }
 
-impl<P> TupleSketchBuilder<P>
-where
-    P: SummaryPolicy,
-{
-    /// Creates a builder with the given summary policy.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use datasketches::tuple::SummaryPolicy;
-    /// use datasketches::tuple::SummaryUpdatePolicy;
-    /// use datasketches::tuple::TupleSketchBuilder;
-    ///
-    /// struct MaxPolicy;
-    ///
-    /// impl SummaryPolicy for MaxPolicy {
-    ///     type Summary = u64;
-    ///
-    ///     fn create(&self) -> Self::Summary {
-    ///         0
-    ///     }
-    /// }
-    ///
-    /// impl SummaryUpdatePolicy<u64> for MaxPolicy {
-    ///     fn update(&self, summary: &mut Self::Summary, value: u64) {
-    ///         *summary = (*summary).max(value);
-    ///     }
-    /// }
-    ///
-    /// let mut sketch = TupleSketchBuilder::new(MaxPolicy).build().unwrap();
-    /// sketch.update("k", 3);
-    /// sketch.update("k", 7);
-    /// ```
-    pub fn new(policy: P) -> Self {
+impl Default for TupleSketchBuilder {
+    fn default() -> Self {
         Self {
             lg_k: DEFAULT_LG_K,
             resize_factor: ResizeFactor::X8,
             sampling_probability: 1.0,
             seed: DEFAULT_UPDATE_SEED,
-            policy,
         }
     }
+}
 
+impl TupleSketchBuilder {
     /// Sets `lg_k`, the base-2 logarithm of the nominal capacity.
     pub fn lg_k(mut self, lg_k: u8) -> Self {
         self.lg_k = lg_k;
@@ -958,13 +875,59 @@ where
         self
     }
 
-    /// Builds a [`TupleSketch`] using the supplied policy.
+    /// Builds an additive sketch. Each new summary starts at `S::default()` and accepts any
+    /// update type `U` for which `S` implements [`AddAssign<U>`].
     ///
     /// # Errors
     ///
     /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside
     /// `[2^-63, 1.0]`, or the computed seed hash is zero.
-    pub fn build(self) -> Result<TupleSketch<P>, Error> {
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use datasketches::tuple::TupleSketchBuilder;
+    ///
+    /// let mut sketch = TupleSketchBuilder::default().build::<String>().unwrap();
+    /// sketch.update("key", "hello");
+    /// sketch.update("key", " world");
+    /// assert_eq!(sketch.iter().next().unwrap().summary(), "hello world");
+    /// ```
+    pub fn build<S: Default>(self) -> Result<TupleSketch<S>, Error> {
+        self.build_inner((), ())
+    }
+
+    /// Builds a sketch that calls `create()` for each new key that passes theta screening and
+    /// `update(summary, value)` for every accepted update, including the first one.
+    /// For several representations of the same input, use a shared type such as `&[f64]`
+    /// for arrays and vectors.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside
+    /// `[2^-63, 1.0]`, or the computed seed hash is zero.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use datasketches::tuple::TupleSketchBuilder;
+    ///
+    /// let mut sketch = TupleSketchBuilder::default()
+    ///     .build_with(|| 0_u64, |max, value| *max = (*max).max(value))
+    ///     .unwrap();
+    /// sketch.update("key", 7);
+    /// sketch.update("key", 3);
+    /// assert_eq!(sketch.iter().next().unwrap().summary(), &7);
+    /// ```
+    pub fn build_with<S, U, I, F>(self, create: I, update: F) -> Result<TupleSketch<S, I, F>, Error>
+    where
+        I: Fn() -> S,
+        F: Fn(&mut S, U),
+    {
+        self.build_inner(create, update)
+    }
+
+    fn build_inner<S, I, F>(self, create: I, update: F) -> Result<TupleSketch<S, I, F>, Error> {
         Ok(TupleSketch {
             table: TupleHashTable::new(
                 self.lg_k,
@@ -973,7 +936,8 @@ where
                 self.seed,
             )?,
             is_empty: true,
-            policy: self.policy,
+            create,
+            update,
         })
     }
 }

@@ -17,6 +17,7 @@
 
 use datasketches::common::NumStdDev;
 use datasketches::error::ErrorKind;
+use datasketches::tuple::TupleSketchBuilder;
 use datasketches::tuple::TupleUnionBuilder;
 use googletest::assert_that;
 use googletest::prelude::all;
@@ -25,7 +26,6 @@ use googletest::prelude::le;
 use tests_integration::MAX_THETA;
 use tests_integration::ZERO_HASH_SEED;
 
-use crate::default_tuple_sketch_builder;
 use crate::sum;
 use crate::tuple_sketch_with_range;
 
@@ -53,10 +53,10 @@ fn builder_validates_configuration_at_build() {
 
 #[test]
 fn union_combines_overlapping_summaries() {
-    let mut a = default_tuple_sketch_builder().build().unwrap();
+    let mut a = TupleSketchBuilder::default().build::<u64>().unwrap();
     a.update("shared", 3u64);
     a.update("only_a", 1u64);
-    let mut b = default_tuple_sketch_builder().build().unwrap();
+    let mut b = TupleSketchBuilder::default().build::<u64>().unwrap();
     b.update("shared", 4u64);
     b.update("only_b", 1u64);
 
@@ -110,7 +110,10 @@ fn reset_restores_the_initial_empty_state() {
 
 #[test]
 fn non_empty_input_requires_the_union_seed() {
-    let mut input = default_tuple_sketch_builder().seed(1).build().unwrap();
+    let mut input = TupleSketchBuilder::default()
+        .seed(1)
+        .build::<u64>()
+        .unwrap();
     input.update("value", 1u64);
     let mut union = TupleUnionBuilder::new(sum).seed(2).build().unwrap();
 
@@ -120,9 +123,9 @@ fn non_empty_input_requires_the_union_seed() {
 
 #[test]
 fn custom_combiner_controls_overlapping_summaries() {
-    let mut a = default_tuple_sketch_builder().build().unwrap();
+    let mut a = TupleSketchBuilder::default().build::<u64>().unwrap();
     a.update("shared", 3u64);
-    let mut b = default_tuple_sketch_builder().build().unwrap();
+    let mut b = TupleSketchBuilder::default().build::<u64>().unwrap();
     b.update("shared", 9u64);
 
     let weight = 2;
@@ -160,8 +163,14 @@ fn result_ordering_follows_the_request() {
 
 #[test]
 fn estimation_bounds_cover_the_true_union() {
-    let mut a = default_tuple_sketch_builder().lg_k(8).build().unwrap();
-    let mut b = default_tuple_sketch_builder().lg_k(8).build().unwrap();
+    let mut a = TupleSketchBuilder::default()
+        .lg_k(8)
+        .build::<u64>()
+        .unwrap();
+    let mut b = TupleSketchBuilder::default()
+        .lg_k(8)
+        .build::<u64>()
+        .unwrap();
     for value in 0..50_000 {
         a.update(value, 1u64);
     }

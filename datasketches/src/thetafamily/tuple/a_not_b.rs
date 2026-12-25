@@ -19,7 +19,7 @@
 //!
 //! [`TupleANotB`] computes the set difference of two Tuple sketches: the keys retained in `A` that
 //! are not present in `B`. Surviving keys keep their summaries from `A` unchanged, so unlike the
-//! union and intersection this operation needs no combine policy. It shares its set-difference
+//! union and intersection this operation needs no combiner. It shares its set-difference
 //! implementation with Theta a-not-B.
 
 use crate::error::Error;
@@ -39,16 +39,14 @@ use crate::tuple::sketch::TupleSketchView;
 /// # Examples
 ///
 /// ```
-/// use datasketches::tuple::DefaultUpdatePolicy;
 /// use datasketches::tuple::TupleANotB;
 /// use datasketches::tuple::TupleSketchBuilder;
 ///
-/// let update_policy = DefaultUpdatePolicy::<u64>::default();
-/// let mut a = TupleSketchBuilder::new(update_policy).build().unwrap();
+/// let mut a = TupleSketchBuilder::default().build::<u64>().unwrap();
 /// a.update("apple", 1);
 /// a.update("banana", 1);
 ///
-/// let mut b = TupleSketchBuilder::new(update_policy).build().unwrap();
+/// let mut b = TupleSketchBuilder::default().build::<u64>().unwrap();
 /// b.update("banana", 1);
 ///
 /// let a_not_b = TupleANotB::default();
