@@ -80,7 +80,6 @@ mod union;
 
 pub use self::a_not_b::ArrayOfNumbersANotB;
 pub use self::intersection::ArrayOfNumbersIntersection;
-pub use self::policy::ArrayOfNumbersCombiner;
 pub use self::policy::ArrayOfNumbersValue;
 pub use self::sketch::ArrayOfNumbersEntry;
 pub use self::sketch::ArrayOfNumbersSketch;

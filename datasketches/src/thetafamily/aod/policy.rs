@@ -38,18 +38,6 @@ impl Sealed for f64 {}
 impl ArrayOfNumbersValue for f32 {}
 impl ArrayOfNumbersValue for f64 {}
 
-/// Combines value arrays of type `T` for keys shared by two ArrayOfNumbers sketches during
-/// intersection.
-///
-/// Implement `ArrayOfNumbersCombiner<f64>` for `ArrayOfDoubles` intersections.
-#[doc(alias = "ArrayOfDoublesCombiner")]
-pub trait ArrayOfNumbersCombiner<T> {
-    /// Combines `incoming` into `existing` in place.
-    ///
-    /// Both slices have length equal to the intersection operator's configured `num_values`.
-    fn combine(&self, existing: &mut [T], incoming: &[T]);
-}
-
 pub fn validate_num_values(num_values: u8) -> Result<(), Error> {
     if num_values == 0 {
         return Err(Error::invalid_argument(

@@ -20,19 +20,14 @@ use std::ops::Range;
 
 use benchmarks::Bencher;
 use benchmarks::Runner;
-use datasketches::aod::ArrayOfNumbersCombiner;
 use datasketches::aod::ArrayOfNumbersIntersection;
 use datasketches::aod::ArrayOfNumbersSketch;
 use datasketches::aod::ArrayOfNumbersSketchBuilder;
 use datasketches::aod::ArrayOfNumbersSketchView;
 
-struct Sum;
-
-impl ArrayOfNumbersCombiner<f64> for Sum {
-    fn combine(&self, existing: &mut [f64], incoming: &[f64]) {
-        for (value, delta) in existing.iter_mut().zip(incoming) {
-            *value += delta;
-        }
+fn sum(existing: &mut [f64], incoming: &[f64]) {
+    for (value, delta) in existing.iter_mut().zip(incoming) {
+        *value += delta;
     }
 }
 
@@ -56,7 +51,7 @@ fn intersect(
     matches: usize,
 ) {
     bencher.bench_local(|| {
-        let mut intersection = ArrayOfNumbersIntersection::new(left.num_values(), Sum).unwrap();
+        let mut intersection = ArrayOfNumbersIntersection::new(left.num_values(), sum).unwrap();
         intersection.update(black_box(left)).unwrap();
         intersection.update(black_box(right)).unwrap();
         let result = intersection.to_sketch(true).unwrap();
