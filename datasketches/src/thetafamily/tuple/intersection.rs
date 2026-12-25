@@ -90,7 +90,8 @@ pub struct TupleIntersection<P>
 where
     P: SummaryCombinePolicy,
 {
-    state: IntersectionState<TupleEntry<P::Summary>, P>,
+    state: IntersectionState<TupleEntry<P::Summary>>,
+    policy: P,
 }
 
 impl<P> Clone for TupleIntersection<P>
@@ -101,6 +102,7 @@ where
     fn clone(&self) -> Self {
         Self {
             state: self.state.clone(),
+            policy: self.policy.clone(),
         }
     }
 }
@@ -127,7 +129,8 @@ where
     /// Returns an error if the computed seed hash is zero.
     pub fn with_seed(policy: P, seed: u64) -> Result<Self, Error> {
         Ok(Self {
-            state: IntersectionState::new(seed, policy)?,
+            state: IntersectionState::new(seed)?,
+            policy,
         })
     }
 
@@ -148,8 +151,10 @@ where
     where
         P::Summary: Clone + 'a,
     {
-        let sketch = sketch.into();
-        self.state.update(sketch)
+        self.state.update(sketch.into(), |existing, incoming| {
+            self.policy
+                .combine(existing.summary_mut(), incoming.summary());
+        })
     }
 
     /// Returns `true` after the first successful [`update`](Self::update).
@@ -159,7 +164,7 @@ where
 
     /// Returns an estimate of the intersection's memory usage in bytes.
     pub fn estimated_size(&self) -> usize {
-        self.state.estimated_size()
+        size_of::<P>() + self.state.estimated_size()
     }
 
     /// Returns the current intersection as a compact Tuple sketch.

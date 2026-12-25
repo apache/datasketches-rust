@@ -20,10 +20,7 @@ use std::num::NonZeroU64;
 
 use crate::thetafamily::entry::SketchEntry;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
-use crate::thetafamily::entry::intersection::IntersectionMergePolicy;
 use crate::thetafamily::entry::sketch_state::sort_niche_by_hash;
-use crate::thetafamily::entry::union::UnionMergePolicy;
-use crate::tuple::SummaryCombinePolicy;
 
 /// A retained entry in a Tuple sketch: a hash key together with its associated summary.
 #[derive(Debug, Clone)]
@@ -55,6 +52,10 @@ impl<S> TupleEntry<S> {
     /// Returns the summary stored in this entry.
     pub fn summary(&self) -> &S {
         &self.summary
+    }
+
+    pub(super) fn summary_mut(&mut self) -> &mut S {
+        &mut self.summary
     }
 }
 
@@ -111,17 +112,5 @@ impl<S> TupleHashTable<S> {
     /// Returns an iterator over retained entries.
     pub fn iter(&self) -> impl Iterator<Item = &TupleEntry<S>> + '_ {
         self.iter_entries()
-    }
-}
-
-impl<P: SummaryCombinePolicy> UnionMergePolicy<TupleEntry<P::Summary>> for P {
-    fn merge(&self, existing: &mut TupleEntry<P::Summary>, incoming: TupleEntry<P::Summary>) {
-        self.combine(&mut existing.summary, &incoming.summary);
-    }
-}
-
-impl<P: SummaryCombinePolicy> IntersectionMergePolicy<TupleEntry<P::Summary>> for P {
-    fn merge(&self, existing: &mut TupleEntry<P::Summary>, incoming: TupleEntry<P::Summary>) {
-        self.combine(&mut existing.summary, &incoming.summary);
     }
 }

@@ -25,26 +25,18 @@ use crate::theta::ThetaSketchView;
 use crate::theta::hash_table::ThetaEntry;
 use crate::theta::serialization;
 use crate::thetafamily::common::constants::DEFAULT_LG_K;
-use crate::thetafamily::entry::union::UnionMergePolicy;
 use crate::thetafamily::entry::union::UnionState;
 
 /// Stateful union operator for Theta sketches.
 #[derive(Clone)]
 pub struct ThetaUnion {
-    state: UnionState<ThetaEntry, NoopUnionPolicy>,
+    state: UnionState<ThetaEntry>,
 }
 
 impl fmt::Debug for ThetaUnion {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.state.fmt_debug(f, "ThetaUnion")
     }
-}
-
-#[derive(Debug, Clone)]
-struct NoopUnionPolicy;
-
-impl UnionMergePolicy<ThetaEntry> for NoopUnionPolicy {
-    fn merge(&self, _existing: &mut ThetaEntry, _incoming: ThetaEntry) {}
 }
 
 impl ThetaUnion {
@@ -55,8 +47,7 @@ impl ThetaUnion {
     /// Returns `InvalidArgument` if a non-empty `sketch` has a different seed hash from this
     /// union.
     pub fn update<'a>(&mut self, sketch: impl Into<ThetaSketchView<'a>>) -> Result<(), Error> {
-        let sketch = sketch.into();
-        self.state.update(sketch)
+        self.state.update(sketch.into(), |_, _| {})
     }
 
     /// Returns this union as a compact sketch.
@@ -220,7 +211,6 @@ impl ThetaUnionBuilder {
                 self.resize_factor,
                 self.sampling_probability,
                 self.seed,
-                NoopUnionPolicy,
             )?,
         })
     }

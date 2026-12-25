@@ -72,7 +72,8 @@ pub struct TupleUnion<P>
 where
     P: SummaryCombinePolicy,
 {
-    state: UnionState<TupleEntry<P::Summary>, P>,
+    state: UnionState<TupleEntry<P::Summary>>,
+    policy: P,
 }
 
 impl<P> Clone for TupleUnion<P>
@@ -83,6 +84,7 @@ where
     fn clone(&self) -> Self {
         Self {
             state: self.state.clone(),
+            policy: self.policy.clone(),
         }
     }
 }
@@ -114,8 +116,10 @@ where
     where
         P::Summary: Clone + 'a,
     {
-        let sketch = sketch.into();
-        self.state.update(sketch)
+        self.state.update(sketch.into(), |existing, incoming| {
+            self.policy
+                .combine(existing.summary_mut(), incoming.summary());
+        })
     }
 
     /// Returns the union as a [`CompactTupleSketch`].
@@ -181,7 +185,7 @@ where
 
     /// Returns an estimate of the union's memory usage in bytes.
     pub fn estimated_size(&self) -> usize {
-        self.state.estimated_size()
+        size_of::<P>() + self.state.estimated_size()
     }
 }
 
@@ -268,8 +272,8 @@ where
                 self.resize_factor,
                 self.sampling_probability,
                 self.seed,
-                self.policy,
             )?,
+            policy: self.policy,
         })
     }
 }
