@@ -65,14 +65,10 @@
 //! # Ok::<(), datasketches::error::Error>(())
 //! ```
 
-mod policy;
 mod serialization;
 mod sketch;
+mod summary;
 
-pub use self::policy::ArrayOfStringsPolicy;
-pub use self::policy::ArrayOfStringsSummary;
-pub use self::policy::MAX_NUM_STRINGS;
-pub use self::policy::string_arr_hash;
 pub use self::sketch::ArrayOfStringsANotB;
 pub use self::sketch::ArrayOfStringsEntry;
 pub use self::sketch::ArrayOfStringsIntersection;
@@ -82,3 +78,6 @@ pub use self::sketch::ArrayOfStringsSketchView;
 pub use self::sketch::ArrayOfStringsUnion;
 pub use self::sketch::ArrayOfStringsUnionBuilder;
 pub use self::sketch::CompactArrayOfStringsSketch;
+pub use self::summary::ArrayOfStringsSummary;
+pub use self::summary::MAX_NUM_STRINGS;
+pub use self::summary::string_arr_hash;

@@ -24,10 +24,10 @@ use datasketches::aod::ArrayOfNumbersSketchBuilder;
 use datasketches::aod::ArrayOfNumbersUnionBuilder;
 
 fn build_sketch(start: u64, count: u64) -> ArrayOfNumbersSketch<f64> {
-    let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let mut sketch = ArrayOfNumbersSketchBuilder::default()
         .lg_k(12)
         .num_values(3)
-        .build()
+        .build::<f64>()
         .unwrap();
     for key in start..start + count {
         sketch.update(key, [1.0, 2.0, 3.0]).unwrap();
@@ -40,10 +40,10 @@ fn union_mutable_overlap(bencher: Bencher) {
     let right = build_sketch(5_000, 10_000);
 
     bencher.bench_local(|| {
-        let mut union = ArrayOfNumbersUnionBuilder::<f64>::default()
+        let mut union = ArrayOfNumbersUnionBuilder::default()
             .lg_k(12)
             .num_values(3)
-            .build()
+            .build::<f64>()
             .unwrap();
         union.update(black_box(&left)).unwrap();
         union.update(black_box(&right)).unwrap();
@@ -56,10 +56,10 @@ fn union_compact_ordered_overlap(bencher: Bencher) {
     let right = build_sketch(5_000, 10_000).compact(true);
 
     bencher.bench_local(|| {
-        let mut union = ArrayOfNumbersUnionBuilder::<f64>::default()
+        let mut union = ArrayOfNumbersUnionBuilder::default()
             .lg_k(12)
             .num_values(3)
-            .build()
+            .build::<f64>()
             .unwrap();
         union.update(black_box(&left)).unwrap();
         union.update(black_box(&right)).unwrap();

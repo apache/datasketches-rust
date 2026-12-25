@@ -29,12 +29,10 @@ use crate::thetafamily::entry::EntrySketch;
 use crate::thetafamily::entry::KeySketch;
 use crate::thetafamily::entry::SketchEntry;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
-use crate::thetafamily::entry::intersection::IntersectionMergePolicy;
 use crate::thetafamily::entry::intersection::IntersectionState;
 use crate::thetafamily::entry::sketch_state::CompactSketchState;
 use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
 use crate::thetafamily::entry::sketch_state::sort_copy_by_hash;
-use crate::thetafamily::entry::union::UnionMergePolicy;
 use crate::thetafamily::entry::union::UnionState;
 
 const NUM_STD_DEVS: f64 = 2.0;
@@ -53,17 +51,6 @@ impl SketchEntry for KeyEntry {
     fn sort_by_hash(entries: &mut Vec<Self>) {
         sort_copy_by_hash(entries);
     }
-}
-
-#[derive(Clone, Copy, Debug)]
-struct NoopMergePolicy;
-
-impl<E: SketchEntry> UnionMergePolicy<E> for NoopMergePolicy {
-    fn merge(&self, _existing: &mut E, _incoming: E) {}
-}
-
-impl<E: SketchEntry> IntersectionMergePolicy<E> for NoopMergePolicy {
-    fn merge(&self, _existing: &mut E, _incoming: E) {}
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -122,9 +109,9 @@ where
         return Ok(JaccardSimilarity::new(0.0, 0.5, 1.0));
     }
 
-    let mut intersection = IntersectionState::new(seed, NoopMergePolicy)?;
-    intersection.update(KeyEntries(sketch_a))?;
-    intersection.update(KeyEntries(sketch_b))?;
+    let mut intersection = IntersectionState::new(seed)?;
+    intersection.update(KeyEntries(sketch_a), |_, _| {})?;
+    intersection.update(KeyEntries(sketch_b), |_, _| {})?;
     let intersection = intersection
         .to_compact_sketch_state(false)
         .expect("two intersection updates must produce a result");
@@ -201,10 +188,9 @@ where
         ResizeFactor::X8,
         1.0,
         seed,
-        NoopMergePolicy,
     )?;
-    union.update(KeyEntries(sketch_a))?;
-    union.update(KeyEntries(sketch_b))?;
+    union.update(KeyEntries(sketch_a), |_, _| {})?;
+    union.update(KeyEntries(sketch_b), |_, _| {})?;
     Ok(union.to_compact_sketch_state(false))
 }
 

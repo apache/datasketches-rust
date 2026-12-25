@@ -18,10 +18,9 @@
 use std::fmt;
 use std::hash::Hash;
 
-use crate::aos::ArrayOfStringsPolicy;
 use crate::aos::ArrayOfStringsSummary;
-use crate::aos::policy::check_num_strings;
-use crate::aos::policy::string_arr_hash;
+use crate::aos::MAX_NUM_STRINGS;
+use crate::aos::string_arr_hash;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
@@ -30,7 +29,6 @@ use crate::common::ResizeFactor;
 use crate::error::Error;
 use crate::hash::DEFAULT_UPDATE_SEED;
 use crate::thetafamily::common::binomial_bounds;
-use crate::thetafamily::common::constants::DEFAULT_LG_K;
 use crate::thetafamily::common::constants::MAX_THETA;
 use crate::tuple::CompactTupleSketch;
 use crate::tuple::TupleANotB;
@@ -41,6 +39,25 @@ use crate::tuple::TupleSketchBuilder;
 use crate::tuple::TupleSketchView;
 use crate::tuple::TupleUnion;
 use crate::tuple::TupleUnionBuilder;
+
+type CreateSummary = fn() -> ArrayOfStringsSummary;
+type UpdateSummary = fn(existing: &mut ArrayOfStringsSummary, incoming: ArrayOfStringsSummary);
+type CombineSummaries = fn(existing: &mut ArrayOfStringsSummary, incoming: &ArrayOfStringsSummary);
+
+const CREATE_EMPTY: CreateSummary = ArrayOfStringsSummary::default;
+const REPLACE: UpdateSummary = |existing, incoming| *existing = incoming;
+const KEEP_FIRST: CombineSummaries = |_, _| {};
+
+fn collect_summary<V: AsRef<str>>(
+    values: impl IntoIterator<Item = V>,
+) -> Result<ArrayOfStringsSummary, Error> {
+    let values = values
+        .into_iter()
+        .take(MAX_NUM_STRINGS + 1)
+        .map(|value| value.as_ref().to_owned())
+        .collect::<Box<[_]>>();
+    ArrayOfStringsSummary::new(values)
+}
 
 /// A retained hash key and its associated array-of-strings summary.
 #[derive(Debug, Clone, Copy)]
@@ -228,7 +245,7 @@ impl<'a> From<&'a CompactArrayOfStringsSketch> for ArrayOfStringsSketchView<'a> 
 /// # Ok::<(), datasketches::error::Error>(())
 /// ```
 #[derive(Clone)]
-pub struct ArrayOfStringsSketch(pub(super) TupleSketch<ArrayOfStringsPolicy>);
+pub struct ArrayOfStringsSketch(TupleSketch<ArrayOfStringsSummary, CreateSummary, UpdateSummary>);
 
 impl fmt::Debug for ArrayOfStringsSketch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -265,9 +282,8 @@ impl ArrayOfStringsSketch {
         key: impl Hash,
         values: impl IntoIterator<Item = V>,
     ) -> Result<(), Error> {
-        let owned: Vec<String> = values.into_iter().map(|v| v.as_ref().to_owned()).collect();
-        check_num_strings(owned.len())?;
-        self.0.update(key, owned);
+        let summary = collect_summary(values)?;
+        self.0.update(key, summary);
         Ok(())
     }
 
@@ -287,10 +303,8 @@ impl ArrayOfStringsSketch {
         key: impl IntoIterator<Item = S>,
         values: impl IntoIterator<Item = V>,
     ) -> Result<(), Error> {
-        let owned: Vec<String> = values.into_iter().map(|v| v.as_ref().to_owned()).collect();
-        check_num_strings(owned.len())?;
-        let key_hash = string_arr_hash(key);
-        self.0.update(key_hash, owned);
+        let summary = collect_summary(values)?;
+        self.0.update(string_arr_hash(key), summary);
         Ok(())
     }
 
@@ -607,48 +621,28 @@ impl FrameDeserializer<CompactArrayOfStringsSketch> for SeededDeserializer {
 /// Builder for [`ArrayOfStringsSketch`].
 ///
 /// Configuration is stored without validation and checked when [`build`](Self::build) is called.
-#[derive(Debug, Clone)]
-pub struct ArrayOfStringsSketchBuilder {
-    lg_k: u8,
-    resize_factor: ResizeFactor,
-    sampling_probability: f32,
-    seed: u64,
-}
-
-impl Default for ArrayOfStringsSketchBuilder {
-    fn default() -> Self {
-        Self {
-            lg_k: DEFAULT_LG_K,
-            resize_factor: ResizeFactor::X8,
-            sampling_probability: 1.0,
-            seed: DEFAULT_UPDATE_SEED,
-        }
-    }
-}
+#[derive(Debug, Clone, Default)]
+pub struct ArrayOfStringsSketchBuilder(TupleSketchBuilder);
 
 impl ArrayOfStringsSketchBuilder {
     /// Sets `lg_k`, the base-2 logarithm of the nominal capacity (`4..=26`).
-    pub fn lg_k(mut self, lg_k: u8) -> Self {
-        self.lg_k = lg_k;
-        self
+    pub fn lg_k(self, lg_k: u8) -> Self {
+        Self(self.0.lg_k(lg_k))
     }
 
     /// Sets the hash-table resize factor.
-    pub fn resize_factor(mut self, factor: ResizeFactor) -> Self {
-        self.resize_factor = factor;
-        self
+    pub fn resize_factor(self, factor: ResizeFactor) -> Self {
+        Self(self.0.resize_factor(factor))
     }
 
-    /// Sets the initial uniform sampling probability in `(0.0, 1.0]`.
-    pub fn sampling_probability(mut self, probability: f32) -> Self {
-        self.sampling_probability = probability;
-        self
+    /// Sets the initial uniform sampling probability in `[2^-63, 1.0]`.
+    pub fn sampling_probability(self, probability: f32) -> Self {
+        Self(self.0.sampling_probability(probability))
     }
 
     /// Sets the hash seed.
-    pub fn seed(mut self, seed: u64) -> Self {
-        self.seed = seed;
-        self
+    pub fn seed(self, seed: u64) -> Self {
+        Self(self.0.seed(seed))
     }
 
     /// Builds an [`ArrayOfStringsSketch`].
@@ -656,15 +650,11 @@ impl ArrayOfStringsSketchBuilder {
     /// # Errors
     ///
     /// Returns `InvalidArgument` if `lg_k` is outside `4..=26`, `sampling_probability` is outside
-    /// `(0.0, 1.0]`, or the computed seed hash is zero.
+    /// `[2^-63, 1.0]`, or the computed seed hash is zero.
     pub fn build(self) -> Result<ArrayOfStringsSketch, Error> {
-        let sketch = TupleSketchBuilder::new(ArrayOfStringsPolicy)
-            .lg_k(self.lg_k)
-            .resize_factor(self.resize_factor)
-            .sampling_probability(self.sampling_probability)
-            .seed(self.seed)
-            .build()?;
-        Ok(ArrayOfStringsSketch(sketch))
+        Ok(ArrayOfStringsSketch(
+            self.0.build_with(CREATE_EMPTY, REPLACE)?,
+        ))
     }
 }
 
@@ -696,7 +686,7 @@ impl ArrayOfStringsSketchBuilder {
 /// # Ok::<(), datasketches::error::Error>(())
 /// ```
 #[derive(Clone)]
-pub struct ArrayOfStringsUnion(pub(super) TupleUnion<ArrayOfStringsPolicy>);
+pub struct ArrayOfStringsUnion(TupleUnion<ArrayOfStringsSummary, CombineSummaries>);
 
 impl fmt::Debug for ArrayOfStringsUnion {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -753,48 +743,28 @@ impl ArrayOfStringsUnion {
 }
 
 /// Builder for [`ArrayOfStringsUnion`].
-#[derive(Debug, Clone)]
-pub struct ArrayOfStringsUnionBuilder {
-    lg_k: u8,
-    resize_factor: ResizeFactor,
-    sampling_probability: f32,
-    seed: u64,
-}
-
-impl Default for ArrayOfStringsUnionBuilder {
-    fn default() -> Self {
-        Self {
-            lg_k: DEFAULT_LG_K,
-            resize_factor: ResizeFactor::X8,
-            sampling_probability: 1.0,
-            seed: DEFAULT_UPDATE_SEED,
-        }
-    }
-}
+#[derive(Debug, Clone, Default)]
+pub struct ArrayOfStringsUnionBuilder(TupleUnionBuilder);
 
 impl ArrayOfStringsUnionBuilder {
     /// Sets `lg_k`, the base-2 logarithm of the nominal capacity (`4..=26`).
-    pub fn lg_k(mut self, lg_k: u8) -> Self {
-        self.lg_k = lg_k;
-        self
+    pub fn lg_k(self, lg_k: u8) -> Self {
+        Self(self.0.lg_k(lg_k))
     }
 
     /// Sets the hash-table resize factor.
-    pub fn resize_factor(mut self, factor: ResizeFactor) -> Self {
-        self.resize_factor = factor;
-        self
+    pub fn resize_factor(self, factor: ResizeFactor) -> Self {
+        Self(self.0.resize_factor(factor))
     }
 
-    /// Sets the initial uniform sampling probability in `(0.0, 1.0]`.
-    pub fn sampling_probability(mut self, probability: f32) -> Self {
-        self.sampling_probability = probability;
-        self
+    /// Sets the initial uniform sampling probability in `[2^-63, 1.0]`.
+    pub fn sampling_probability(self, probability: f32) -> Self {
+        Self(self.0.sampling_probability(probability))
     }
 
     /// Sets the hash seed.
-    pub fn seed(mut self, seed: u64) -> Self {
-        self.seed = seed;
-        self
+    pub fn seed(self, seed: u64) -> Self {
+        Self(self.0.seed(seed))
     }
 
     /// Builds an [`ArrayOfStringsUnion`].
@@ -802,15 +772,9 @@ impl ArrayOfStringsUnionBuilder {
     /// # Errors
     ///
     /// Returns `InvalidArgument` if `lg_k` is outside `4..=26`, `sampling_probability` is outside
-    /// `(0.0, 1.0]`, or the computed seed hash is zero.
+    /// `[2^-63, 1.0]`, or the computed seed hash is zero.
     pub fn build(self) -> Result<ArrayOfStringsUnion, Error> {
-        let union = TupleUnionBuilder::new(ArrayOfStringsPolicy)
-            .lg_k(self.lg_k)
-            .resize_factor(self.resize_factor)
-            .sampling_probability(self.sampling_probability)
-            .seed(self.seed)
-            .build()?;
-        Ok(ArrayOfStringsUnion(union))
+        Ok(ArrayOfStringsUnion(self.0.build_with(KEEP_FIRST)?))
     }
 }
 
@@ -844,7 +808,7 @@ impl ArrayOfStringsUnionBuilder {
 /// # Ok::<(), datasketches::error::Error>(())
 /// ```
 #[derive(Clone)]
-pub struct ArrayOfStringsIntersection(pub(super) TupleIntersection<ArrayOfStringsPolicy>);
+pub struct ArrayOfStringsIntersection(TupleIntersection<ArrayOfStringsSummary, CombineSummaries>);
 
 impl Default for ArrayOfStringsIntersection {
     fn default() -> Self {
@@ -861,7 +825,7 @@ impl fmt::Debug for ArrayOfStringsIntersection {
 impl ArrayOfStringsIntersection {
     /// Creates an intersection operator with the default seed.
     pub fn new() -> Self {
-        Self(TupleIntersection::new(ArrayOfStringsPolicy))
+        Self(TupleIntersection::new(KEEP_FIRST))
     }
 
     /// Creates an intersection operator with the given `seed`.
@@ -870,10 +834,7 @@ impl ArrayOfStringsIntersection {
     ///
     /// Returns `InvalidArgument` if the computed seed hash is zero.
     pub fn with_seed(seed: u64) -> Result<Self, Error> {
-        Ok(Self(TupleIntersection::with_seed(
-            ArrayOfStringsPolicy,
-            seed,
-        )?))
+        Ok(Self(TupleIntersection::with_seed(KEEP_FIRST, seed)?))
     }
 
     /// Updates the intersection with a mutable or compact sketch.

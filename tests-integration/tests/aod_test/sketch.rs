@@ -27,29 +27,29 @@ use crate::sketch_with_range;
 #[test]
 fn builder_validates_configuration_at_build() {
     for error in [
-        ArrayOfNumbersSketchBuilder::<f64>::default()
+        ArrayOfNumbersSketchBuilder::default()
             .num_values(0)
-            .build()
+            .build::<f64>()
             .unwrap_err(),
-        ArrayOfNumbersSketchBuilder::<f64>::default()
+        ArrayOfNumbersSketchBuilder::default()
             .lg_k(3)
-            .build()
+            .build::<f64>()
             .unwrap_err(),
-        ArrayOfNumbersSketchBuilder::<f64>::default()
+        ArrayOfNumbersSketchBuilder::default()
             .sampling_probability(f32::INFINITY)
-            .build()
+            .build::<f64>()
             .unwrap_err(),
-        ArrayOfNumbersSketchBuilder::<f64>::default()
+        ArrayOfNumbersSketchBuilder::default()
             .seed(ZERO_HASH_SEED)
-            .build()
+            .build::<f64>()
             .unwrap_err(),
     ] {
         assert_eq!(error.kind(), ErrorKind::InvalidArgument);
     }
     assert_eq!(
-        ArrayOfNumbersSketchBuilder::<f64>::default()
+        ArrayOfNumbersSketchBuilder::default()
             .lg_k(4)
-            .build()
+            .build::<f64>()
             .unwrap()
             .lg_k(),
         4
@@ -58,9 +58,9 @@ fn builder_validates_configuration_at_build() {
 
 #[test]
 fn updates_accumulate_values_and_validate_length_atomically() {
-    let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let mut sketch = ArrayOfNumbersSketchBuilder::default()
         .num_values(2)
-        .build()
+        .build::<f64>()
         .unwrap();
     sketch.update("shared", [1.0, 2.0]).unwrap();
     sketch.update("shared", vec![3.0, 4.0]).unwrap();
@@ -87,9 +87,9 @@ fn updates_accumulate_values_and_validate_length_atomically() {
         .collect();
     assert_eq!(after, before);
 
-    let mut f32_sketch = ArrayOfNumbersSketchBuilder::<f32>::default()
+    let mut f32_sketch = ArrayOfNumbersSketchBuilder::default()
         .num_values(2)
-        .build()
+        .build::<f32>()
         .unwrap();
     f32_sketch.update("shared", [1.0, 2.0]).unwrap();
     f32_sketch.update("shared", [3.0, 4.0]).unwrap();
@@ -101,9 +101,9 @@ fn updates_accumulate_values_and_validate_length_atomically() {
 
 #[test]
 fn invalid_first_update_leaves_the_sketch_empty() {
-    let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let mut sketch = ArrayOfNumbersSketchBuilder::default()
         .num_values(2)
-        .build()
+        .build::<f64>()
         .unwrap();
     let error = sketch.update("key", [1.0]).unwrap_err();
 
@@ -115,9 +115,9 @@ fn invalid_first_update_leaves_the_sketch_empty() {
 
 #[test]
 fn trim_reset_and_bounds_follow_tuple_semantics() {
-    let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let mut sketch = ArrayOfNumbersSketchBuilder::default()
         .lg_k(4)
-        .build()
+        .build::<f64>()
         .unwrap();
     for key in 0..1_000 {
         sketch.update(key, [key as f64]).unwrap();
@@ -170,17 +170,17 @@ fn compact_and_view_preserve_entries_and_state() {
 fn sampled_non_empty_sketch_without_entries_is_not_empty() {
     let screened_key = (0_u64..)
         .find(|key| {
-            let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
+            let mut sketch = ArrayOfNumbersSketchBuilder::default()
                 .sampling_probability(0.01)
-                .build()
+                .build::<f64>()
                 .unwrap();
             sketch.update(*key, [1.0]).unwrap();
             !sketch.is_empty() && sketch.num_retained() == 0
         })
         .unwrap();
-    let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let mut sketch = ArrayOfNumbersSketchBuilder::default()
         .sampling_probability(0.01)
-        .build()
+        .build::<f64>()
         .unwrap();
     sketch.update(screened_key, [1.0]).unwrap();
 

@@ -18,38 +18,23 @@
 use datasketches::common::NumStdDev;
 use datasketches::error::ErrorKind;
 use datasketches::tuple::CompactTupleSketch;
-use datasketches::tuple::SummaryCombinePolicy;
-use datasketches::tuple::SummaryPolicy;
 use datasketches::tuple::TupleIntersection;
+use datasketches::tuple::TupleSketchBuilder;
 use googletest::assert_that;
 use googletest::prelude::all;
 use googletest::prelude::ge;
 use googletest::prelude::le;
 
-use crate::default_tuple_sketch_builder;
 use crate::tuple_sketch_with_range;
 
-#[derive(Debug, Default, Clone, Copy)]
-struct SumPolicy;
-
-impl SummaryPolicy for SumPolicy {
-    type Summary = u64;
-
-    fn create(&self) -> Self::Summary {
-        0
-    }
-}
-
-impl SummaryCombinePolicy for SumPolicy {
-    fn combine(&self, summary: &mut Self::Summary, other: &Self::Summary) {
-        *summary += *other;
-    }
+fn sum(existing: &mut u64, incoming: &u64) {
+    *existing += *incoming;
 }
 
 #[test]
 fn has_result_tracks_the_first_update() {
     let sketch = tuple_sketch_with_range(0, 10);
-    let mut intersection = TupleIntersection::new(SumPolicy);
+    let mut intersection = TupleIntersection::new(sum);
 
     assert!(!intersection.has_result());
     intersection.update(&sketch).unwrap();
@@ -59,20 +44,20 @@ fn has_result_tracks_the_first_update() {
 
 #[test]
 fn result_before_first_update_returns_none() {
-    let intersection = TupleIntersection::new(SumPolicy);
+    let intersection = TupleIntersection::new(sum);
     assert!(intersection.to_sketch(true).is_none());
 }
 
 #[test]
 fn overlap_combines_summaries() {
-    let mut a = default_tuple_sketch_builder().build().unwrap();
+    let mut a = TupleSketchBuilder::default().build::<u64>().unwrap();
     a.update("shared", 3u64);
     a.update("only_a", 100u64);
-    let mut b = default_tuple_sketch_builder().build().unwrap();
+    let mut b = TupleSketchBuilder::default().build::<u64>().unwrap();
     b.update("shared", 4u64);
     b.update("only_b", 200u64);
 
-    let mut intersection = TupleIntersection::new(SumPolicy);
+    let mut intersection = TupleIntersection::new(sum);
     intersection.update(&a).unwrap();
     intersection.update(&b).unwrap();
     let result = intersection.to_sketch(true).unwrap();
@@ -86,7 +71,7 @@ fn accepts_mutable_and_compact_inputs() {
     let a = tuple_sketch_with_range(0, 1000);
     let b = tuple_sketch_with_range(500, 1000);
 
-    let mut intersection = TupleIntersection::new(SumPolicy);
+    let mut intersection = TupleIntersection::new(sum);
     intersection.update(&a).unwrap();
     intersection.update(&b.compact(true)).unwrap();
 
@@ -99,7 +84,7 @@ fn disjoint_result_is_terminally_empty() {
     let b = tuple_sketch_with_range(100, 100);
     let later = tuple_sketch_with_range(0, 100);
 
-    let mut intersection = TupleIntersection::new(SumPolicy);
+    let mut intersection = TupleIntersection::new(sum);
     intersection.update(&a).unwrap();
     intersection.update(&b).unwrap();
     intersection.update(&later).unwrap();
@@ -113,22 +98,22 @@ fn disjoint_result_is_terminally_empty() {
 fn logically_non_empty_input_without_retained_entries_is_preserved() {
     let screened_value = (0u64..)
         .find(|candidate| {
-            let mut sketch = default_tuple_sketch_builder()
+            let mut sketch = TupleSketchBuilder::default()
                 .sampling_probability(0.001)
-                .build()
+                .build::<u64>()
                 .unwrap();
             sketch.update(*candidate, 1u64);
             !sketch.is_empty() && sketch.num_retained() == 0
         })
         .expect("failed to find a value screened out by the sampling theta");
 
-    let mut sketch = default_tuple_sketch_builder()
+    let mut sketch = TupleSketchBuilder::default()
         .sampling_probability(0.001)
-        .build()
+        .build::<u64>()
         .unwrap();
     sketch.update(screened_value, 1u64);
 
-    let mut intersection = TupleIntersection::new(SumPolicy);
+    let mut intersection = TupleIntersection::new(sum);
     intersection.update(&sketch).unwrap();
     let result = intersection.to_sketch(true).unwrap();
 
@@ -139,11 +124,17 @@ fn logically_non_empty_input_without_retained_entries_is_preserved() {
 
 #[test]
 fn only_non_empty_inputs_require_the_operator_seed() {
-    let empty_other_seed = default_tuple_sketch_builder().seed(2).build().unwrap();
-    let mut non_empty_other_seed = default_tuple_sketch_builder().seed(2).build().unwrap();
+    let empty_other_seed = TupleSketchBuilder::default()
+        .seed(2)
+        .build::<u64>()
+        .unwrap();
+    let mut non_empty_other_seed = TupleSketchBuilder::default()
+        .seed(2)
+        .build::<u64>()
+        .unwrap();
     non_empty_other_seed.update("value", 1u64);
 
-    let mut intersection = TupleIntersection::with_seed(SumPolicy, 1).unwrap();
+    let mut intersection = TupleIntersection::with_seed(sum, 1).unwrap();
     intersection.update(&empty_other_seed).unwrap();
     let err = intersection.update(&non_empty_other_seed).unwrap_err();
     assert_eq!(err.kind(), ErrorKind::InvalidArgument);
@@ -153,9 +144,9 @@ fn only_non_empty_inputs_require_the_operator_seed() {
 #[test]
 fn duplicate_matches_leave_the_intersection_unchanged() {
     let exact = tuple_sketch_with_range(0, 32);
-    let mut sampled = default_tuple_sketch_builder()
+    let mut sampled = TupleSketchBuilder::default()
         .sampling_probability(0.5)
-        .build()
+        .build::<u64>()
         .unwrap();
     for key in 0..32u64 {
         sampled.update(key, 1u64);
@@ -166,7 +157,7 @@ fn duplicate_matches_leave_the_intersection_unchanged() {
     bytes.copy_within(24..32, 40);
     let duplicate = CompactTupleSketch::<u64>::deserialize(&bytes).unwrap();
 
-    let mut intersection = TupleIntersection::new(SumPolicy);
+    let mut intersection = TupleIntersection::new(sum);
     let err = intersection.update(&duplicate).unwrap_err();
     assert_eq!(err.kind(), ErrorKind::InvalidArgument);
     assert!(!intersection.has_result());
@@ -181,7 +172,7 @@ fn duplicate_matches_leave_the_intersection_unchanged() {
 #[test]
 fn result_ordering_follows_the_request() {
     let input = tuple_sketch_with_range(0, 1_000);
-    let mut intersection = TupleIntersection::new(SumPolicy);
+    let mut intersection = TupleIntersection::new(sum);
     intersection.update(&input).unwrap();
 
     let ordered = intersection.to_sketch(true).unwrap();
@@ -203,8 +194,14 @@ fn result_ordering_follows_the_request() {
 
 #[test]
 fn estimation_bounds_cover_the_true_intersection() {
-    let mut a = default_tuple_sketch_builder().lg_k(8).build().unwrap();
-    let mut b = default_tuple_sketch_builder().lg_k(8).build().unwrap();
+    let mut a = TupleSketchBuilder::default()
+        .lg_k(8)
+        .build::<u64>()
+        .unwrap();
+    let mut b = TupleSketchBuilder::default()
+        .lg_k(8)
+        .build::<u64>()
+        .unwrap();
     for value in 0..50_000 {
         a.update(value, 1u64);
     }
@@ -212,7 +209,7 @@ fn estimation_bounds_cover_the_true_intersection() {
         b.update(value, 1u64);
     }
 
-    let mut intersection = TupleIntersection::new(SumPolicy);
+    let mut intersection = TupleIntersection::new(sum);
     intersection.update(&a).unwrap();
     intersection.update(&b).unwrap();
     let result = intersection.to_sketch(true).unwrap();

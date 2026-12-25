@@ -43,12 +43,12 @@ impl<T: ArrayOfNumbersValue> AodSlots<T> {
         Self {
             num_values,
             keys: vec![0; size],
-            values: vec![T::ZERO; size * usize::from(num_values)],
+            values: vec![T::default(); size * usize::from(num_values)],
         }
     }
 
     #[inline]
-    pub fn stride(&self) -> usize {
+    fn stride(&self) -> usize {
         usize::from(self.num_values)
     }
 
@@ -78,7 +78,7 @@ impl<T: ArrayOfNumbersValue> TableSlots for AodSlots<T> {
         self.keys.clear();
         self.keys.resize(size, 0);
         self.values.clear();
-        self.values.resize(size * self.stride(), T::ZERO);
+        self.values.resize(size * self.stride(), T::default());
     }
 
     #[inline]
@@ -131,21 +131,15 @@ impl<T: ArrayOfNumbersValue> AodHashTable<T> {
     }
 
     pub fn for_intersection(
-        lg_cur_size: u8,
-        lg_nom_size: u8,
+        count: usize,
         retention_theta: u64,
         seed: u64,
         seed_hash: u16,
         num_values: u8,
     ) -> Self {
-        Self::for_set_operation_with_slots(
-            lg_cur_size,
-            lg_nom_size,
-            retention_theta,
-            seed,
-            seed_hash,
-            |size| AodSlots::new(size, num_values),
-        )
+        Self::for_intersection_with_slots(count, retention_theta, seed, seed_hash, |size| {
+            AodSlots::new(size, num_values)
+        })
     }
 
     #[inline]
@@ -162,7 +156,7 @@ impl<T: ArrayOfNumbersValue> AodHashTable<T> {
         let dst = &mut slots.values[idx * stride..(idx + 1) * stride];
         if occupied {
             for (value, delta) in dst.iter_mut().zip(incoming) {
-                value.add_assign_value(*delta);
+                *value += *delta;
             }
             return;
         }
@@ -171,22 +165,20 @@ impl<T: ArrayOfNumbersValue> AodHashTable<T> {
         self.finish_insert();
     }
 
-    pub fn insert_unique(&mut self, hash: u64, incoming: &[T]) -> bool {
+    /// Copies one entry into a presized intersection table and returns its summary for merging.
+    pub fn insert_unique(&mut self, hash: u64, values: &[T]) -> Result<&mut [T], Error> {
         let Some((idx, false)) = self.probe_slot(hash) else {
-            return false;
+            return Err(Error::invalid_argument(
+                "invalid or duplicate hash in intersection input",
+            ));
         };
+        self.finish_presized_insert();
         let slots = self.slots_mut();
         let stride = slots.stride();
-        slots.values[idx * stride..(idx + 1) * stride].copy_from_slice(incoming);
         slots.keys[idx] = hash;
-        self.finish_insert();
-        true
-    }
-
-    #[inline]
-    pub fn find_values(&self, hash: u64) -> Option<&[T]> {
-        let slot = self.find_occupied_slot(hash)?;
-        Some(self.slots().slot_values(slot))
+        let dst = &mut slots.values[idx * stride..(idx + 1) * stride];
+        dst.copy_from_slice(values);
+        Ok(dst)
     }
 
     pub fn iter(&self) -> AodIter<'_, T> {

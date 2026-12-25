@@ -606,7 +606,7 @@ fn compute_approx_binomial_lower_bound(
     }
     if num_samples == 1 {
         let delta = num_std_dev.tail_probability();
-        let raw_lb = (1.0 - delta).ln() / (1.0 - theta).ln();
+        let raw_lb = (-delta).ln_1p() / (-theta).ln_1p();
         return raw_lb.floor(); // round down
     }
     if num_samples > 120 {
@@ -644,7 +644,7 @@ fn compute_approx_binomial_upper_bound(
     }
     if num_samples == 0 {
         let delta = num_std_dev.tail_probability();
-        let raw_ub = delta.ln() / (1.0 - theta).ln();
+        let raw_ub = delta.ln() / (-theta).ln_1p();
         return raw_ub.ceil(); // round up
     }
     if num_samples > 120 {
@@ -850,6 +850,14 @@ mod tests {
 
         let result = upper_bound(n, theta, NumStdDev::One, false).unwrap();
         assert_eq!(result, (n + 1) as f64);
+
+        // At this scale (1 - theta)^n is indistinguishable from exp(-n * theta).
+        let theta = 2.0_f64.powi(-60);
+        let delta = NumStdDev::One.tail_probability();
+        let upper = upper_bound(0, theta, NumStdDev::One, false).unwrap();
+        let lower = lower_bound(1, theta, NumStdDev::One).unwrap();
+        assert_that!((-upper * theta).exp(), near(delta, TOL));
+        assert_that!((-lower * theta).exp(), near(1.0 - delta, TOL));
     }
 
     #[test]

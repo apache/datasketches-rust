@@ -24,9 +24,6 @@ use datasketches::codec::BytesWriter;
 use datasketches::codec::Value;
 use datasketches::error::Error;
 use datasketches::tuple::CompactTupleSketch;
-use datasketches::tuple::SummaryCombinePolicy;
-use datasketches::tuple::SummaryPolicy;
-use datasketches::tuple::SummaryUpdatePolicy;
 use datasketches::tuple::TupleSketchBuilder;
 use datasketches::tuple::TupleUnionBuilder;
 
@@ -42,32 +39,20 @@ struct UserEngagement {
     last_channel: String,
 }
 
-struct EngagementPolicy;
-
-impl SummaryPolicy for EngagementPolicy {
-    type Summary = UserEngagement;
-
-    fn create(&self) -> UserEngagement {
-        UserEngagement::default()
-    }
-}
-
-impl SummaryUpdatePolicy<EngagementEvent> for EngagementPolicy {
-    fn update(&self, summary: &mut UserEngagement, event: EngagementEvent) {
-        summary.impressions += 1;
-        summary.clicks += u64::from(event.clicked);
+impl UserEngagement {
+    fn record_event(&mut self, event: EngagementEvent) {
+        self.impressions += 1;
+        self.clicks += u64::from(event.clicked);
         if !event.channel.is_empty() {
-            event.channel.clone_into(&mut summary.last_channel);
+            event.channel.clone_into(&mut self.last_channel);
         }
     }
-}
 
-impl SummaryCombinePolicy for EngagementPolicy {
-    fn combine(&self, summary: &mut UserEngagement, other: &UserEngagement) {
-        summary.impressions += other.impressions;
-        summary.clicks += other.clicks;
-        if !other.last_channel.is_empty() {
-            summary.last_channel.clone_from(&other.last_channel);
+    fn merge_later_batch(&mut self, later: &Self) {
+        self.impressions += later.impressions;
+        self.clicks += later.clicks;
+        if !later.last_channel.is_empty() {
+            self.last_channel.clone_from(&later.last_channel);
         }
     }
 }
@@ -89,8 +74,10 @@ impl Value for UserEngagement {
 }
 
 fn main() -> Result<(), Error> {
-    let mut web = TupleSketchBuilder::new(EngagementPolicy).build()?;
-    let mut mobile = TupleSketchBuilder::new(EngagementPolicy).build()?;
+    let mut web = TupleSketchBuilder::default()
+        .build_with(UserEngagement::default, UserEngagement::record_event)?;
+    let mut mobile = TupleSketchBuilder::default()
+        .build_with(UserEngagement::default, UserEngagement::record_event)?;
     for (user, clicked) in [(1, false), (2, true), (2, false)] {
         web.update(
             user,
@@ -114,7 +101,7 @@ fn main() -> Result<(), Error> {
     let (mobile_batch, rest) = CompactTupleSketch::<UserEngagement>::deserialize_frame(rest)?;
     assert!(rest.is_empty());
 
-    let mut union = TupleUnionBuilder::new(EngagementPolicy).build()?;
+    let mut union = TupleUnionBuilder::default().build_with(UserEngagement::merge_later_batch)?;
     union.update(&web_batch)?;
     union.update(&mobile_batch)?;
     let merged = union.to_sketch(true);

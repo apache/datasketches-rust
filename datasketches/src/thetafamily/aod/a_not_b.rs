@@ -42,10 +42,10 @@ use crate::thetafamily::common::fold_hash::FoldHashState;
 /// use datasketches::aod::ArrayOfNumbersANotB;
 /// use datasketches::aod::ArrayOfNumbersSketchBuilder;
 ///
-/// let mut a = ArrayOfNumbersSketchBuilder::<f64>::default().build()?;
+/// let mut a = ArrayOfNumbersSketchBuilder::default().build::<f64>()?;
 /// a.update("apple", [1.0])?;
 /// a.update("banana", [2.0])?;
-/// let mut b = ArrayOfNumbersSketchBuilder::<f64>::default().build()?;
+/// let mut b = ArrayOfNumbersSketchBuilder::default().build::<f64>()?;
 /// b.update("banana", [20.0])?;
 ///
 /// let diff = ArrayOfNumbersANotB::default().compute(&a, &b, true)?;
@@ -135,7 +135,7 @@ impl ArrayOfNumbersANotB {
         let (hashes, values) = if b.num_retained() == 0 {
             retain_not_in_b(a, theta, |_| false)
         } else if let Some(b_table) = b.table {
-            retain_not_in_b(a, theta, |hash| b_table.find_values(hash).is_some())
+            retain_not_in_b(a, theta, |hash| b_table.find_occupied_slot(hash).is_some())
         } else if a.is_ordered() && b.is_ordered() {
             let mut remaining = b.keys.iter().copied().peekable();
             retain_not_in_b(a, theta, |hash| {

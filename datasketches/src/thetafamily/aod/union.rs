@@ -16,7 +16,6 @@
 // under the License.
 
 use std::fmt;
-use std::marker::PhantomData;
 
 use crate::aod::ArrayOfNumbersSketchView;
 use crate::aod::CompactArrayOfNumbersSketch;
@@ -37,8 +36,7 @@ use crate::thetafamily::common::sort::sort_by_hash_key;
 ///
 /// Values associated with a key present in multiple inputs are added element by element.
 ///
-/// Use `ArrayOfNumbersUnion<f64>` (built via `ArrayOfNumbersUnionBuilder::<f64>`) for
-/// `ArrayOfDoubles` unions.
+/// Use `ArrayOfNumbersUnion<f64>` for `ArrayOfDoubles` unions.
 ///
 /// # Examples
 ///
@@ -46,18 +44,18 @@ use crate::thetafamily::common::sort::sort_by_hash_key;
 /// use datasketches::aod::ArrayOfNumbersSketchBuilder;
 /// use datasketches::aod::ArrayOfNumbersUnionBuilder;
 ///
-/// let mut a = ArrayOfNumbersSketchBuilder::<f64>::default()
+/// let mut a = ArrayOfNumbersSketchBuilder::default()
 ///     .num_values(2)
-///     .build()?;
+///     .build::<f64>()?;
 /// a.update("shared", [1.0, 2.0])?;
-/// let mut b = ArrayOfNumbersSketchBuilder::<f64>::default()
+/// let mut b = ArrayOfNumbersSketchBuilder::default()
 ///     .num_values(2)
-///     .build()?;
+///     .build::<f64>()?;
 /// b.update("shared", [10.0, 20.0])?;
 ///
-/// let mut union = ArrayOfNumbersUnionBuilder::<f64>::default()
+/// let mut union = ArrayOfNumbersUnionBuilder::default()
 ///     .num_values(2)
-///     .build()?;
+///     .build::<f64>()?;
 /// union.update(&a)?;
 /// union.update(&b)?;
 ///
@@ -209,10 +207,10 @@ impl<T: ArrayOfNumbersValue> ArrayOfNumbersUnion<T> {
     /// use datasketches::aod::ArrayOfNumbersUnionBuilder;
     /// use datasketches::aod::CompactArrayOfNumbersSketch;
     ///
-    /// let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default().build()?;
+    /// let mut sketch = ArrayOfNumbersSketchBuilder::default().build::<f64>()?;
     /// sketch.update("apple", [1.0])?;
     ///
-    /// let mut union = ArrayOfNumbersUnionBuilder::<f64>::default().build()?;
+    /// let mut union = ArrayOfNumbersUnionBuilder::default().build::<f64>()?;
     /// union.update(&sketch)?;
     ///
     /// let bytes = union.serialize(true);
@@ -240,43 +238,18 @@ impl<T: ArrayOfNumbersValue> ArrayOfNumbersUnion<T> {
 ///
 /// Configuration is stored without validation and checked when [`build`](Self::build) is called.
 ///
-/// Use `ArrayOfNumbersUnionBuilder::<f64>` to build an `ArrayOfDoubles` union.
+/// Use `build::<f64>()` to build an `ArrayOfDoubles` union.
 #[doc(alias = "ArrayOfDoublesUnionBuilder")]
-pub struct ArrayOfNumbersUnionBuilder<T> {
+#[derive(Debug, Clone)]
+pub struct ArrayOfNumbersUnionBuilder {
     lg_k: u8,
     resize_factor: ResizeFactor,
     sampling_probability: f32,
     seed: u64,
     num_values: u8,
-    marker: PhantomData<fn() -> T>,
 }
 
-impl<T> fmt::Debug for ArrayOfNumbersUnionBuilder<T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ArrayOfNumbersUnionBuilder")
-            .field("lg_k", &self.lg_k)
-            .field("resize_factor", &self.resize_factor)
-            .field("sampling_probability", &self.sampling_probability)
-            .field("seed", &self.seed)
-            .field("num_values", &self.num_values)
-            .finish()
-    }
-}
-
-impl<T> Clone for ArrayOfNumbersUnionBuilder<T> {
-    fn clone(&self) -> Self {
-        Self {
-            lg_k: self.lg_k,
-            resize_factor: self.resize_factor,
-            sampling_probability: self.sampling_probability,
-            seed: self.seed,
-            num_values: self.num_values,
-            marker: PhantomData,
-        }
-    }
-}
-
-impl<T> Default for ArrayOfNumbersUnionBuilder<T> {
+impl Default for ArrayOfNumbersUnionBuilder {
     fn default() -> Self {
         Self {
             lg_k: DEFAULT_LG_K,
@@ -284,12 +257,11 @@ impl<T> Default for ArrayOfNumbersUnionBuilder<T> {
             sampling_probability: 1.0,
             seed: DEFAULT_UPDATE_SEED,
             num_values: 1,
-            marker: PhantomData,
         }
     }
 }
 
-impl<T: ArrayOfNumbersValue> ArrayOfNumbersUnionBuilder<T> {
+impl ArrayOfNumbersUnionBuilder {
     /// Sets `lg_k`, the base-2 logarithm of the nominal capacity (`4..=26`).
     pub fn lg_k(mut self, lg_k: u8) -> Self {
         self.lg_k = lg_k;
@@ -302,7 +274,7 @@ impl<T: ArrayOfNumbersValue> ArrayOfNumbersUnionBuilder<T> {
         self
     }
 
-    /// Sets the initial uniform sampling probability in `(0.0, 1.0]`.
+    /// Sets the initial uniform sampling probability in `[2^-63, 1.0]`.
     pub fn sampling_probability(mut self, probability: f32) -> Self {
         self.sampling_probability = probability;
         self
@@ -320,13 +292,13 @@ impl<T: ArrayOfNumbersValue> ArrayOfNumbersUnionBuilder<T> {
         self
     }
 
-    /// Builds an [`ArrayOfNumbersUnion`].
+    /// Builds an [`ArrayOfNumbersUnion`] with element type `T`.
     ///
     /// # Errors
     ///
     /// Returns `InvalidArgument` if `num_values` is zero, `lg_k` is outside `4..=26`,
-    /// `sampling_probability` is outside `(0.0, 1.0]`, or the computed seed hash is zero.
-    pub fn build(self) -> Result<ArrayOfNumbersUnion<T>, Error> {
+    /// `sampling_probability` is outside `[2^-63, 1.0]`, or the computed seed hash is zero.
+    pub fn build<T: ArrayOfNumbersValue>(self) -> Result<ArrayOfNumbersUnion<T>, Error> {
         let table = AodHashTable::new_aod(
             self.lg_k,
             self.resize_factor,

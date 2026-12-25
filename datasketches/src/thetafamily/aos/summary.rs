@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Summary type, combination policy, and multi-string key hashing for ArrayOfStrings sketches.
+//! Summary values and multi-string key hashing for ArrayOfStrings sketches.
 
 use std::fmt;
 use std::hash::Hasher;
@@ -25,15 +25,12 @@ use crate::codec::BytesWriter;
 use crate::codec::Value;
 use crate::error::Error;
 use crate::hash::XxHash64;
-use crate::tuple::SummaryCombinePolicy;
-use crate::tuple::SummaryPolicy;
-use crate::tuple::SummaryUpdatePolicy;
 
 /// The fixed UTF-16 seed used by DataSketches Java's `Util.stringArrHash` for multi-string keys.
 ///
 /// Cross-language key hashing for ArrayOfStrings shares this seed regardless of the sketch's own
 /// update seed, matching DataSketches Java, C++, and Go.
-pub(crate) const STRING_ARR_HASH_SEED: u64 = 0x7A3CCA71;
+const STRING_ARR_HASH_SEED: u64 = 0x7A3CCA71;
 
 /// Maximum number of strings (`num_nodes`) retained by a single summary.
 ///
@@ -62,11 +59,15 @@ impl ArrayOfStringsSummary {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` without allocating a summary if `values.len()` exceeds
+    /// Returns `InvalidArgument` if `values.len()` exceeds
     /// [`MAX_NUM_STRINGS`](crate::aos::MAX_NUM_STRINGS).
     pub fn new(values: impl Into<Box<[String]>>) -> Result<Self, Error> {
         let values = values.into();
-        check_num_strings(values.len())?;
+        if values.len() > MAX_NUM_STRINGS {
+            return Err(Error::invalid_argument(format!(
+                "ArrayOfStrings summaries support at most {MAX_NUM_STRINGS} strings"
+            )));
+        }
         Ok(Self { values })
     }
 
@@ -106,10 +107,7 @@ impl From<Vec<String>> for ArrayOfStringsSummary {
     /// [`MAX_NUM_STRINGS`](crate::aos::MAX_NUM_STRINGS). Use [`ArrayOfStringsSummary::new`] for a
     /// fallible constructor.
     fn from(values: Vec<String>) -> Self {
-        check_num_strings(values.len()).expect("summary length within MAX_NUM_STRINGS");
-        Self {
-            values: values.into_boxed_slice(),
-        }
+        Self::new(values).expect("summary length within MAX_NUM_STRINGS")
     }
 }
 
@@ -176,16 +174,6 @@ impl Value for ArrayOfStringsSummary {
     }
 }
 
-/// Validates that a summary length fits the cross-language `0..=127` node limit.
-pub(crate) fn check_num_strings(len: usize) -> Result<(), Error> {
-    if len > MAX_NUM_STRINGS {
-        return Err(Error::invalid_argument(format!(
-            "ArrayOfStrings summary length {len} exceeds the maximum of {MAX_NUM_STRINGS}"
-        )));
-    }
-    Ok(())
-}
-
 /// Hashes a multi-string key the way DataSketches Java's `Util.stringArrHash` does.
 ///
 /// The strings are joined with `,` (no escaping) and the joined string is hashed with XXH64 seeded
@@ -217,51 +205,6 @@ where
         }
     }
     hasher.finish()
-}
-
-/// Summary policy for ArrayOfStrings sketches.
-///
-/// Repeated updates of the same key replace the retained summary in full. Union and intersection
-/// keep the left-hand (first-seen) summary unchanged, so [`SummaryCombinePolicy::combine`] is a
-/// no-op.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct ArrayOfStringsPolicy;
-
-impl SummaryPolicy for ArrayOfStringsPolicy {
-    type Summary = ArrayOfStringsSummary;
-
-    fn create(&self) -> Self::Summary {
-        ArrayOfStringsSummary::default()
-    }
-}
-
-impl SummaryUpdatePolicy<Vec<String>> for ArrayOfStringsPolicy {
-    fn validate_update(&self, value: &Vec<String>) {
-        // Validate before the sketch hashes, screens, or flips is_empty so a rejected update
-        // leaves every observable field unchanged (atomic across catch_unwind).
-        check_num_strings(value.len()).expect("summary length within MAX_NUM_STRINGS");
-    }
-
-    /// Replaces the retained summary with `value`.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `value.len()` exceeds
-    /// [`MAX_NUM_STRINGS`](crate::aos::MAX_NUM_STRINGS). The check runs in
-    /// [`SummaryUpdatePolicy::validate_update`] before this method is reached, and
-    /// [`ArrayOfStringsSummary::from`] re-checks it before `summary` is modified, so an overflow
-    /// leaves the retained summary unchanged. The
-    /// [`ArrayOfStringsSketch`](crate::aos::ArrayOfStringsSketch) wrapper validates the length
-    /// and returns `InvalidArgument` instead of reaching this path.
-    fn update(&self, summary: &mut Self::Summary, value: Vec<String>) {
-        *summary = ArrayOfStringsSummary::from(value);
-    }
-}
-
-impl SummaryCombinePolicy for ArrayOfStringsPolicy {
-    fn combine(&self, _summary: &mut Self::Summary, _other: &Self::Summary) {
-        // Keep the left-hand summary unchanged.
-    }
 }
 
 #[cfg(test)]

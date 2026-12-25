@@ -20,10 +20,7 @@ use std::num::NonZeroU64;
 
 use crate::thetafamily::entry::SketchEntry;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
-use crate::thetafamily::entry::intersection::IntersectionMergePolicy;
 use crate::thetafamily::entry::sketch_state::sort_niche_by_hash;
-use crate::thetafamily::entry::union::UnionMergePolicy;
-use crate::tuple::SummaryCombinePolicy;
 
 /// A retained entry in a Tuple sketch: a hash key together with its associated summary.
 #[derive(Debug, Clone)]
@@ -56,6 +53,10 @@ impl<S> TupleEntry<S> {
     pub fn summary(&self) -> &S {
         &self.summary
     }
+
+    pub(super) fn summary_mut(&mut self) -> &mut S {
+        &mut self.summary
+    }
 }
 
 /// Specific hash table for tuple sketch.
@@ -77,51 +78,30 @@ impl<S> SketchEntry for TupleEntry<S> {
 }
 
 impl<S> TupleHashTable<S> {
-    /// Hashes a key and inserts or updates its summary via a single callback.
-    ///
-    /// See [`try_insert_hash`](Self::try_insert_hash) for the callback contract. Returns `true` if
-    /// a new entry was created, or `false` if the key already existed or the hash was screened
-    /// out by theta.
-    pub fn try_insert<T, F>(&mut self, key: T, f: F) -> bool
-    where
-        T: Hash,
-        F: FnOnce(Option<&mut S>) -> Option<S>,
-    {
+    /// Applies the update only if the key passes theta screening. A new summary is initialized
+    /// and updated before insertion, since insertion can immediately rebuild the table.
+    pub fn update(
+        &mut self,
+        key: impl Hash,
+        create_summary: impl FnOnce() -> S,
+        apply_update: impl FnOnce(&mut S),
+    ) {
         let hash = self.hash(key);
-        self.try_insert_hash(hash, f)
-    }
-
-    /// Inserts or updates the summary slot for a pre-hashed key.
-    ///
-    /// Returns `true` if a new entry was created, or `false` otherwise (existing key, declined
-    /// insertion, or a hash screened out by theta).
-    pub fn try_insert_hash<F>(&mut self, hash: u64, f: F) -> bool
-    where
-        F: FnOnce(Option<&mut S>) -> Option<S>,
-    {
         self.upsert_entry(hash, |existing| match existing {
             Some(entry) => {
-                f(Some(&mut entry.summary));
+                apply_update(&mut entry.summary);
                 None
             }
-            None => f(None).map(|summary| TupleEntry::new(hash, summary)),
-        })
+            None => {
+                let mut summary = create_summary();
+                apply_update(&mut summary);
+                Some(TupleEntry::new(hash, summary))
+            }
+        });
     }
 
     /// Returns an iterator over retained entries.
     pub fn iter(&self) -> impl Iterator<Item = &TupleEntry<S>> + '_ {
         self.iter_entries()
-    }
-}
-
-impl<P: SummaryCombinePolicy> UnionMergePolicy<TupleEntry<P::Summary>> for P {
-    fn merge(&self, existing: &mut TupleEntry<P::Summary>, incoming: TupleEntry<P::Summary>) {
-        self.combine(&mut existing.summary, &incoming.summary);
-    }
-}
-
-impl<P: SummaryCombinePolicy> IntersectionMergePolicy<TupleEntry<P::Summary>> for P {
-    fn merge(&self, existing: &mut TupleEntry<P::Summary>, incoming: TupleEntry<P::Summary>) {
-        self.combine(&mut existing.summary, &incoming.summary);
     }
 }

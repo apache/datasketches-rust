@@ -27,37 +27,11 @@ use crate::thetafamily::entry::hash_table::SketchHashTable;
 use crate::thetafamily::entry::sketch_state::CompactSketchState;
 use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
 
-/// Merges an incoming entry into an existing entry with the same hash.
-///
-/// For plain Theta entries there is nothing to merge (the entry is only a hash); tuple entries
-/// combine their summaries.
-pub trait IntersectionMergePolicy<E> {
-    fn merge(&self, existing: &mut E, incoming: E);
-}
-
-/// Generic state machine shared by Theta and Tuple intersections.
-///
-/// `E` is the retained entry type. `P` defines how equal-hash entries are combined; it is only
-/// exercised for keys present in both the running intersection and the incoming sketch.
-#[derive(Debug)]
-pub struct IntersectionState<E, P> {
+/// Shared state for Theta and Tuple intersections.
+#[derive(Debug, Clone)]
+pub struct IntersectionState<E> {
     table: SketchHashTable<E>,
-    policy: P,
     result_state: IntersectionResultState,
-}
-
-impl<E, P> Clone for IntersectionState<E, P>
-where
-    E: Clone,
-    P: Clone,
-{
-    fn clone(&self) -> Self {
-        Self {
-            table: self.table.clone(),
-            policy: self.policy.clone(),
-            result_state: self.result_state,
-        }
-    }
 }
 
 /// State of the value currently represented by an intersection operator.
@@ -68,17 +42,13 @@ enum IntersectionResultState {
     NonEmpty,
 }
 
-impl<E, P> IntersectionState<E, P>
-where
-    E: SketchEntry,
-{
-    /// Creates a new intersection operator for the given `seed` and entry-merge `policy`.
-    pub fn new(seed: u64, policy: P) -> Result<Self, Error> {
+impl<E: SketchEntry> IntersectionState<E> {
+    /// Creates a new intersection operator for the given `seed`.
+    pub fn new(seed: u64) -> Result<Self, Error> {
         let seed_hash = compute_seed_hash(seed, ErrorKind::InvalidArgument)?;
         Ok(Self {
             result_state: IntersectionResultState::Uninitialized,
             table: SketchHashTable::for_intersection(0, MAX_THETA, seed, seed_hash),
-            policy,
         })
     }
 
@@ -86,11 +56,13 @@ where
     ///
     /// The intersection can be viewed as starting from the "universe" set, and every update
     /// reduces the current set to the keys it shares with `sketch`.
-    pub fn update<S>(&mut self, sketch: S) -> Result<(), Error>
+    pub fn update(
+        &mut self,
+        sketch: impl EntrySketch<Entry = E>,
+        merge: impl Fn(&mut E, &E),
+    ) -> Result<(), Error>
     where
-        S: EntrySketch<Entry = E>,
         E: Clone,
-        P: IntersectionMergePolicy<E>,
     {
         let metadata = sketch.checked_metadata(self.table.seed_hash(), "intersection update")?;
         if self.result_state == IntersectionResultState::Empty {
@@ -146,7 +118,7 @@ where
                     ));
                 }
                 let mut merged = existing.clone();
-                self.policy.merge(&mut merged, entry);
+                merge(&mut merged, &entry);
                 matches.push(merged);
             }
         }
@@ -191,12 +163,12 @@ where
 
     /// Returns an estimate of memory usage in bytes.
     pub fn estimated_size(&self) -> usize {
-        size_of::<P>() + self.table.estimated_size()
+        self.table.estimated_size()
     }
 
     /// Iterates over the retained entries by reference.
-    #[allow(dead_code)] // exercised by AOS `estimated_size`; available for other tuple sketches.
-    pub(crate) fn iter_entries(&self) -> impl Iterator<Item = &E> {
+    #[cfg(feature = "aos")]
+    pub fn iter_entries(&self) -> impl Iterator<Item = &E> {
         self.table.iter_entries()
     }
 
