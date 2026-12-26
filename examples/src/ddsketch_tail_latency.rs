@@ -82,7 +82,7 @@ fn main() {
         global.num_retained(),
     );
     for (&rank, &estimate) in ranks.iter().zip(&estimates) {
-        let idx = ((rank * (exact.len() - 1) as f64).floor()) as usize;
+        let idx = (rank * (exact.len() - 1) as f64).floor() as usize;
         let truth = exact[idx];
         let rel_err = (estimate - truth).abs() / truth;
         println!(

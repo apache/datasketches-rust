@@ -215,12 +215,12 @@ fn weight_overflow_preserves_state() {
     let before = sketch.serialize();
 
     assert!(catch_unwind(AssertUnwindSafe(|| sketch.update(1))).is_err());
-    assert!(sketch.serialize() == before, "overflow changed the sketch");
+    assert_eq!(sketch.serialize(), before, "overflow changed the sketch");
     assert_eq!(
         sketch.merge(&one).unwrap_err().kind(),
         ErrorKind::InvalidArgument
     );
-    assert!(sketch.serialize() == before, "overflow changed the sketch");
+    assert_eq!(sketch.serialize(), before, "overflow changed the sketch");
 }
 
 #[test]

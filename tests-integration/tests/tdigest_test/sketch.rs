@@ -353,7 +353,7 @@ fn test_from_iter_uses_one_result_with_the_smallest_nonempty_k() {
 
 #[test]
 fn test_from_iter_handles_mixed_compressed_and_buffered_inputs() {
-    let partials = (0..4)
+    let mut merged = (0..4)
         .map(|run| {
             let mut digest = TDigestMut::new(100).unwrap();
             for row in 0..60 {
@@ -368,8 +368,7 @@ fn test_from_iter_handles_mixed_compressed_and_buffered_inputs() {
             }
             digest
         })
-        .collect::<Vec<_>>();
-    let mut merged = partials.into_iter().collect::<TDigestMut>();
+        .collect::<TDigestMut>();
 
     assert_eq!(merged.total_weight(), 240);
     assert_eq!(merged.min_value(), Some(0.0));

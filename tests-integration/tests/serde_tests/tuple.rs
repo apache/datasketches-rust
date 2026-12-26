@@ -364,7 +364,7 @@ thread_local! {
 
 impl Clone for Tags {
     fn clone(&self) -> Self {
-        SUMMARY_CLONES.with(|count| count.set(count.get() + 1));
+        SUMMARY_CLONES.set(SUMMARY_CLONES.get() + 1);
         Self(self.0.clone())
     }
 }

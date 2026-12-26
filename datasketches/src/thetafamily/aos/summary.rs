@@ -92,7 +92,7 @@ impl ArrayOfStringsSummary {
     /// [`ArrayOfStringsSummary`] itself, which callers account for via the enclosing sketch's
     /// per-entry overhead.
     pub fn heap_size(&self) -> usize {
-        self.values.len() * std::mem::size_of::<String>()
+        self.values.len() * size_of::<String>()
             + self.values.iter().map(|s| s.capacity()).sum::<usize>()
     }
 }

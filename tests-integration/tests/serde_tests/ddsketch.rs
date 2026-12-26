@@ -221,7 +221,7 @@ fn native_strict_prefixes_and_trailing_bytes_are_rejected() {
                 bytes.len()
             );
         }
-        let mut with_trailing = bytes.clone();
+        let mut with_trailing = bytes;
         with_trailing.push(0x00);
         assert_eq!(
             DdSketch::<u64>::deserialize(&with_trailing)
@@ -334,7 +334,7 @@ fn native_malformed_headers_and_body_invariants_are_rejected() {
     );
 
     // Zero weight in NATIVE_STORE_DELTAS_AND_COUNTS.
-    let mut zero_bin = empty_bytes.clone();
+    let mut zero_bin = empty_bytes;
     zero_bin[3] &= !(1 << 4);
     zero_bin.extend_from_slice(&[
         0x00, // zero_weight = 0

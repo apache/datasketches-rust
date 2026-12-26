@@ -746,7 +746,7 @@ mod tests {
                 let tol = if (c as f64) <= threshold_factor * kf {
                     3e-7
                 } else {
-                    (2.5e-6_f64).max(1.0 / (80.0 * kf))
+                    2.5e-6_f64.max(1.0 / (80.0 * kf))
                 };
                 assert_that!(rel_err, lt(tol));
 

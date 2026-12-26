@@ -821,7 +821,6 @@ version = "0.0.0"
 dependencies = [
  "datasketches",
  "googletest",
- "insta",
  "quickcheck",
 ]
 
