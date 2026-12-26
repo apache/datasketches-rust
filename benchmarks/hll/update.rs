@@ -24,6 +24,7 @@ use datasketches::hash::value::raw_bytes;
 use datasketches::hll::Coupon;
 use datasketches::hll::HllSketch;
 use datasketches::hll::HllType;
+use datasketches::hll::HllUnion;
 use simple_hll::FrozenAHash;
 use simple_hll::Hasher as _;
 
@@ -130,6 +131,33 @@ fn distinct<T: Hash>(
     );
 }
 
+fn raw_str(bencher: Bencher, update: impl Fn(&mut HllSketch, &[String])) {
+    let values: Vec<_> = (0..100_000).map(|i| format!("user-{i:012}")).collect();
+    bench_estimate(bencher, values.len(), || {
+        let mut sketch = hll8();
+        update(&mut sketch, black_box(&values));
+        sketch.estimate()
+    });
+}
+
+fn post_union_coupons(bencher: Bencher, update: impl Fn(&mut HllSketch, &[Coupon])) {
+    let mut union = HllUnion::new(LG_K).unwrap();
+    for range in [0..3_000_u64, 3_000..6_000] {
+        let mut part = hll8();
+        for value in range {
+            part.update(value);
+        }
+        union.update(&part);
+    }
+    let base = union.to_sketch(HllType::Hll8);
+    let coupons: Vec<_> = (10_000..110_000_u64).map(Coupon::from_value).collect();
+    bench_estimate(bencher, 106_000, || {
+        let mut sketch = base.clone();
+        update(&mut sketch, black_box(&coupons));
+        sketch.estimate()
+    });
+}
+
 // Amortize each library's hash over repeated builds from its own reusable inputs.
 fn precomputed_coupons(bencher: Bencher, update: impl Fn(&mut HllSketch, &[Coupon])) {
     let coupons: Vec<_> = (0..1_000_000_u64).map(Coupon::from_value).collect();
@@ -216,6 +244,59 @@ pub fn register(runner: &mut Runner) {
         400,
         || (0..100_000).map(|i| format!("user-{i:012}")).collect(),
         1,
+    );
+
+    runner.compare(
+        "hll::update::raw_str/100000",
+        400,
+        &[
+            ("scalar", &|b| {
+                raw_str(b, |sketch, values| {
+                    for v in values {
+                        sketch.update(raw_bytes::from_str(v));
+                    }
+                })
+            }),
+            ("batch", &|b| {
+                raw_str(b, |sketch, values| {
+                    sketch.update_with_coupons(
+                        values
+                            .iter()
+                            .map(|v| Coupon::from_value(raw_bytes::from_str(v))),
+                    );
+                })
+            }),
+            ("buffered", &|b| {
+                raw_str(b, |sketch, values| {
+                    let mut buf = [Coupon::from_value(0_u64); 256];
+                    for chunk in values.chunks(buf.len()) {
+                        for (coupon, v) in buf.iter_mut().zip(chunk) {
+                            *coupon = Coupon::from_value(raw_bytes::from_str(v));
+                        }
+                        sketch.update_with_coupons(buf[..chunk.len()].iter().copied());
+                    }
+                })
+            }),
+        ],
+    );
+
+    runner.compare(
+        "hll::update::post_union_coupons/100000",
+        1_500,
+        &[
+            ("scalar", &|b| {
+                post_union_coupons(b, |sketch, coupons| {
+                    for &coupon in coupons {
+                        sketch.update_with_coupon(coupon);
+                    }
+                })
+            }),
+            ("batch", &|b| {
+                post_union_coupons(b, |sketch, coupons| {
+                    sketch.update_with_coupons(coupons.iter().copied());
+                })
+            }),
+        ],
     );
 
     runner.compare_peers(

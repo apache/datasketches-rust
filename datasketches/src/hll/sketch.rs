@@ -211,6 +211,10 @@ impl HllSketch {
     /// This has the same effect on the sketch and its estimates as calling
     /// [`update_with_coupon`](Self::update_with_coupon) for each coupon.
     ///
+    /// For values that cost more to hash, such as strings, computing coupons into a small reusable
+    /// buffer before calling `update_with_coupons` keeps hashing separate from register updates.
+    /// See [`raw_bytes`](crate::hash::value::raw_bytes) for string and byte-slice inputs.
+    ///
     /// # Examples
     ///
     /// ```
@@ -598,6 +602,7 @@ fn promote_container_to_array<S: AsRef<[Coupon]>>(
     match hll_type {
         HllType::Hll4 => {
             let mut array = Array4::new(lg_config_k);
+            array.restore_estimate_state(EstimateState::Composite);
             for coupon in container.iter() {
                 array.update(coupon);
             }
@@ -606,6 +611,7 @@ fn promote_container_to_array<S: AsRef<[Coupon]>>(
         }
         HllType::Hll6 => {
             let mut array = Array6::new(lg_config_k);
+            array.restore_estimate_state(EstimateState::Composite);
             for coupon in container.iter() {
                 array.update(coupon);
             }
@@ -614,6 +620,7 @@ fn promote_container_to_array<S: AsRef<[Coupon]>>(
         }
         HllType::Hll8 => {
             let mut array = Array8::new(lg_config_k);
+            array.restore_estimate_state(EstimateState::Composite);
             for coupon in container.iter() {
                 array.update(coupon);
             }
