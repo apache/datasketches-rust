@@ -325,3 +325,61 @@ impl<T: Clone + Ord> SortedView<T> {
         Ok(self.cdf(split_points, criteria)?.map(pmf_from_cdf))
     }
 }
+
+fn matches_search_criteria<T: Ord>(retained: &T, item: &T, criteria: SearchCriteria) -> bool {
+    match criteria {
+        SearchCriteria::Inclusive => retained <= item,
+        SearchCriteria::Exclusive => retained < item,
+    }
+}
+
+fn count_rank_linear<T: Ord>(items: &[T], item: &T, criteria: SearchCriteria) -> usize {
+    items
+        .iter()
+        .filter(|retained| matches_search_criteria(*retained, item, criteria))
+        .count()
+}
+
+pub fn rank<T: Ord>(
+    levels: &[Vec<T>],
+    extrema: Option<(&T, &T)>,
+    total_weight: u64,
+    item: &T,
+    criteria: SearchCriteria,
+) -> Option<f64> {
+    if total_weight == 0 {
+        return None;
+    }
+    let mut rank_weight = if let [items] = levels {
+        // Keep a direct scan to preserve query latency for small exact sketches.
+        count_rank_linear(items, item, criteria) as u64
+    } else {
+        let mut weight = 0u64;
+        for (level, items) in levels.iter().enumerate() {
+            // Only level zero can hold an unsorted update buffer.
+            let count = if level == 0 {
+                count_rank_linear(items, item, criteria)
+            } else {
+                items.partition_point(|retained| matches_search_criteria(retained, item, criteria))
+            };
+            weight += (count as u64) << level;
+        }
+        weight
+    };
+
+    // Transferring weight to an extremum changes the rank weight only if exactly one of its two
+    // items qualifies. Each donor is the nearest retained item, so the minimum can add one unit
+    // only when no retained items qualify, and the maximum can remove one only when all qualify.
+    if let Some((min_item, max_item)) = extrema {
+        if rank_weight == 0 {
+            if matches_search_criteria(min_item, item, criteria) {
+                rank_weight = 1;
+            }
+        } else if rank_weight == total_weight && !matches_search_criteria(max_item, item, criteria)
+        {
+            rank_weight = total_weight - 1;
+        }
+    }
+
+    Some(rank_weight as f64 / total_weight as f64)
+}

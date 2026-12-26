@@ -18,7 +18,6 @@
 use std::convert::identity;
 use std::fmt;
 
-use crate::common::quantile::update_extrema;
 use crate::common::random::SplitMix64;
 use crate::error::Error;
 
@@ -226,6 +225,15 @@ impl<T> Default for QuantilesSketch<T> {
 }
 
 impl<T: Clone + Ord> QuantilesSketch<T> {
+    fn update_extrema(&mut self, min: &T, max: &T) {
+        if self.min_item.as_ref().is_none_or(|current| min < current) {
+            self.min_item = Some(min.clone());
+        }
+        if self.max_item.as_ref().is_none_or(|current| max > current) {
+            self.max_item = Some(max.clone());
+        }
+    }
+
     fn propagate_level(&mut self, mut level: usize, mut items: Vec<T>) {
         if self.levels.len() <= level {
             self.levels.resize_with(level + 1, Vec::new);
@@ -295,7 +303,7 @@ impl<T: Clone + Ord> QuantilesSketch<T> {
             .checked_add(1)
             .expect("total stream weight overflow");
 
-        update_extrema(&mut self.min_item, &mut self.max_item, &item, &item);
+        self.update_extrema(&item, &item);
         self.insert_base(item);
         self.total_weight = total_weight;
     }
@@ -323,7 +331,7 @@ impl<T: Clone + Ord> QuantilesSketch<T> {
             .checked_add(other.total_weight)
             .expect("total stream weight overflow");
 
-        update_extrema(&mut self.min_item, &mut self.max_item, min, max);
+        self.update_extrema(min, max);
         if other.is_estimation_mode() && other.k < self.k {
             let source_k = std::mem::replace(&mut self.k, other.k);
             let source_levels = std::mem::replace(&mut self.levels, vec![Vec::new()]);

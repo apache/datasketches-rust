@@ -15,8 +15,6 @@
 // specific language governing permissions and limitations
 // under the License.
 
-#[cfg(any(feature = "kll", feature = "quantiles"))]
-use crate::common::SearchCriteria;
 use crate::error::Error;
 
 #[cfg(any(feature = "kll", feature = "quantiles"))]
@@ -36,68 +34,6 @@ pub fn accumulate_weights<T>(entries: &mut [SortedViewEntry<T>]) -> u64 {
         entry.cumulative_weight = total_weight;
     }
     total_weight
-}
-
-#[cfg(any(feature = "kll", feature = "quantiles"))]
-pub fn update_extrema<T: Clone + Ord>(
-    min_item: &mut Option<T>,
-    max_item: &mut Option<T>,
-    min: &T,
-    max: &T,
-) {
-    if min_item.as_ref().is_none_or(|current| min < current) {
-        *min_item = Some(min.clone());
-    }
-    if max_item.as_ref().is_none_or(|current| max > current) {
-        *max_item = Some(max.clone());
-    }
-}
-
-/// Counts items in power-of-two weighted levels, including the unit-weight extrema of the sorted
-/// view.
-#[cfg(any(feature = "kll", feature = "quantiles"))]
-#[inline]
-pub fn rank_from_levels<T: Ord>(
-    levels: &[Vec<T>],
-    is_level_zero_sorted: bool,
-    extrema: Option<(&T, &T)>,
-    total_weight: u64,
-    item: &T,
-    criteria: SearchCriteria,
-) -> Option<f64> {
-    let (min, max) = extrema?;
-    let qualifies = |retained: &T| match criteria {
-        SearchCriteria::Inclusive => retained <= item,
-        SearchCriteria::Exclusive => retained < item,
-    };
-    let scan = |items: &[T]| items.iter().filter(|retained| qualifies(retained)).count();
-
-    let mut weight = if let [items] = levels {
-        // A direct scan is faster for small exact sketches.
-        scan(items) as u64
-    } else {
-        let mut weight = 0;
-        for (level, items) in levels.iter().enumerate() {
-            // Only level zero can hold an unsorted update buffer.
-            let count = if level > 0 || is_level_zero_sorted {
-                items.partition_point(qualifies)
-            } else {
-                scan(items)
-            };
-            weight += (count as u64) << level;
-        }
-        weight
-    };
-
-    // The sorted view transfers one unit from the nearest retained item to each extremum.
-    // Only the two boundary ranks can change when a donor and its extremum straddle the query.
-    if weight == 0 && qualifies(min) {
-        weight = 1;
-    } else if weight == total_weight && !qualifies(max) {
-        weight -= 1;
-    }
-
-    Some(weight as f64 / total_weight as f64)
 }
 
 #[inline]

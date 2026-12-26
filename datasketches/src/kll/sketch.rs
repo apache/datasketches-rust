@@ -27,8 +27,6 @@ use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
 use crate::common::SearchCriteria;
 use crate::common::quantile::pmf_from_cdf;
-use crate::common::quantile::rank_from_levels;
-use crate::common::quantile::update_extrema;
 use crate::common::quantile::validate_rank;
 use crate::common::quantile::validate_split_points;
 use crate::common::random::SplitMix64;
@@ -198,7 +196,7 @@ impl<T: Clone + Ord> KllSketch<T> {
     /// Panics without modifying the sketch if the stream weight would exceed [`u64::MAX`].
     pub fn update(&mut self, item: T) {
         assert!(self.n < u64::MAX, "total stream weight overflow");
-        update_extrema(&mut self.min_item, &mut self.max_item, &item, &item);
+        self.update_min_max(&item);
         self.internal_update(item);
     }
 
@@ -253,7 +251,7 @@ impl<T: Clone + Ord> KllSketch<T> {
         if weight <= free_capacity as u64 {
             let count = weight as usize;
             self.levels[0].reserve(count);
-            update_extrema(&mut self.min_item, &mut self.max_item, &item, &item);
+            self.update_min_max(&item);
             for _ in 1..count {
                 self.levels[0].push(item.clone());
             }
@@ -285,15 +283,15 @@ impl<T: Clone + Ord> KllSketch<T> {
     ///
     /// Panics without modifying the sketch if the combined stream weight would exceed [`u64::MAX`].
     pub fn merge(&mut self, other: &KllSketch<T>) {
-        let Some((min, max)) = other.min_item().zip(other.max_item()) else {
+        if other.is_empty() {
             return;
-        };
+        }
         let final_n = self
             .n
             .checked_add(other.n)
             .expect("total stream weight overflow");
 
-        update_extrema(&mut self.min_item, &mut self.max_item, min, max);
+        self.update_min_max_from_other(other);
 
         // Peers scan levels[0]..levels[1] in reverse insertion order for unsorted
         // level zero. Match the reversal used in serialization and deserialization.
@@ -327,14 +325,40 @@ impl<T: Clone + Ord> KllSketch<T> {
     ///
     /// Returns `None` if the sketch is empty.
     pub fn rank(&self, item: &T, criteria: SearchCriteria) -> Option<f64> {
-        rank_from_levels(
-            &self.levels,
-            self.is_level_zero_sorted,
-            self.min_item().zip(self.max_item()),
-            self.total_weight(),
-            item,
-            criteria,
-        )
+        if self.is_empty() {
+            return None;
+        }
+        let mut rank_weight = if let [items] = self.levels.as_slice() {
+            // Keep a direct scan to preserve query latency for small exact sketches.
+            count_rank_linear(items, item, criteria) as u64
+        } else {
+            let mut weight = 0u64;
+            for (level, items) in self.levels.iter().enumerate() {
+                // Higher levels are always sorted; level zero may be an unsorted update buffer.
+                let is_sorted = level > 0 || self.is_level_zero_sorted;
+                let count = if is_sorted {
+                    count_rank_sorted(items, item, criteria)
+                } else {
+                    count_rank_linear(items, item, criteria)
+                };
+                weight += (count as u64) << level;
+            }
+            weight
+        };
+
+        // Reconcile with the unit-weight extrema included in `SortedView`: interior weights cancel
+        // out, so only the all-above (`0`) and all-below (`self.n`) boundaries can change by 1.
+        if rank_weight == 0 {
+            if matches_search_criteria(self.min_item.as_ref().unwrap(), item, criteria) {
+                rank_weight = 1;
+            }
+        } else if rank_weight == self.n
+            && !matches_search_criteria(self.max_item.as_ref().unwrap(), item, criteria)
+        {
+            rank_weight = self.n - 1;
+        }
+
+        Some(rank_weight as f64 / self.n as f64)
     }
 
     /// Returns the quantile for the given normalized rank.
@@ -762,6 +786,50 @@ impl<T: Clone + Ord> KllSketch<T> {
         }
     }
 
+    fn update_min_max(&mut self, item: &T) {
+        match self.min_item.as_ref() {
+            None => {
+                self.min_item = Some(item.clone());
+                self.max_item = Some(item.clone());
+            }
+            Some(min) => {
+                if item.cmp(min) == Ordering::Less {
+                    self.min_item = Some(item.clone());
+                }
+                if let Some(max) = &self.max_item {
+                    if max.cmp(item) == Ordering::Less {
+                        self.max_item = Some(item.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    fn update_min_max_from_other(&mut self, other: &KllSketch<T>) {
+        match (&self.min_item, &self.max_item) {
+            (None, None) => {
+                self.min_item = other.min_item.clone();
+                self.max_item = other.max_item.clone();
+            }
+            (Some(min), Some(max)) => {
+                if let Some(other_min) = &other.min_item {
+                    if other_min.cmp(min) == Ordering::Less {
+                        self.min_item = Some(other_min.clone());
+                    }
+                }
+                if let Some(other_max) = &other.max_item {
+                    if max.cmp(other_max) == Ordering::Less {
+                        self.max_item = Some(other_max.clone());
+                    }
+                }
+            }
+            _ => {
+                self.min_item = other.min_item.clone();
+                self.max_item = other.max_item.clone();
+            }
+        }
+    }
+
     fn internal_update(&mut self, item: T) {
         if self.num_retained >= self.capacity {
             self.compress_while_updating();
@@ -848,7 +916,7 @@ impl<T: Clone + Ord> KllSketch<T> {
 
     fn merge_weighted(&mut self, item: T, weight: u64, final_n: u64) {
         debug_assert!(weight >= 2);
-        update_extrema(&mut self.min_item, &mut self.max_item, &item, &item);
+        self.update_min_max(&item);
         if weight & 1 != 0 {
             self.internal_update(item.clone());
         }
@@ -1011,6 +1079,24 @@ impl<T: Clone + Ord> KllSketch<T> {
     }
 }
 
+fn matches_search_criteria<T: Ord>(retained: &T, item: &T, criteria: SearchCriteria) -> bool {
+    match criteria {
+        SearchCriteria::Inclusive => retained <= item,
+        SearchCriteria::Exclusive => retained < item,
+    }
+}
+
+fn count_rank_linear<T: Ord>(items: &[T], item: &T, criteria: SearchCriteria) -> usize {
+    items
+        .iter()
+        .filter(|retained| matches_search_criteria(*retained, item, criteria))
+        .count()
+}
+
+fn count_rank_sorted<T: Ord>(items: &[T], item: &T, criteria: SearchCriteria) -> usize {
+    items.partition_point(|retained| matches_search_criteria(retained, item, criteria))
+}
+
 fn normalized_rank_error(k: u16, pmf: bool) -> f64 {
     let k = k as f64;
     if pmf {
@@ -1121,7 +1207,7 @@ fn general_compress<T: Ord>(
     rng: &mut SplitMix64,
 ) -> Vec<Vec<T>> {
     let mut current_num_levels = levels_in.len();
-    let mut current_item_count: usize = levels_in.iter().map(Vec::len).sum();
+    let mut current_item_count: usize = levels_in.iter().map(|level| level.len()).sum();
     let mut target_item_count = total_capacity(k, current_num_levels) as usize;
     let mut levels_out = Vec::with_capacity(current_num_levels + 1);
 
