@@ -18,8 +18,9 @@
 use std::cmp::Ordering;
 use std::fmt;
 
-use crate::common::QuantileEntry as Entry;
 use crate::common::SearchCriteria;
+use crate::common::quantile::SortedViewEntry as Entry;
+use crate::common::quantile::accumulate_weights;
 use crate::common::quantile::pmf_from_cdf;
 use crate::common::quantile::validate_rank;
 use crate::common::quantile::validate_split_points;
@@ -52,11 +53,7 @@ impl<T: Clone + Ord> SortedView<T> {
             Some((min_item, max_item)) => include_extrema(entries, min_item, max_item),
             None => entries,
         };
-        let mut total_weight = 0u64;
-        for entry in &mut entries {
-            total_weight += entry.cumulative_weight;
-            entry.cumulative_weight = total_weight;
-        }
+        let total_weight = accumulate_weights(&mut entries);
         Self {
             entries,
             total_weight,

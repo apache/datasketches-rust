@@ -45,7 +45,7 @@
 
 use std::fmt;
 
-use crate::common::QuantileEntry;
+use crate::common::quantile::SortedViewEntry;
 use crate::error::Error;
 #[cfg(feature = "kll")]
 use crate::kll::KllSketch;
@@ -112,7 +112,7 @@ impl<T: Clone + Ord> SketchView<'_, T> {
         }
     }
 
-    fn sorted_entries(&self) -> Vec<QuantileEntry<T>> {
+    fn sorted_entries(&self) -> Vec<SortedViewEntry<T>> {
         match self.0 {
             #[cfg(feature = "kll")]
             Source::Kll(s) => s.sorted_view().into_entries(),
