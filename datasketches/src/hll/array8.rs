@@ -96,15 +96,17 @@ impl Array8 {
             return;
         }
 
-        *register = new_value;
         if let Some(estimation) = self.estimation.get_mut() {
             estimation
                 .estimator
                 .update(self.lg_config_k, old_value, new_value);
             estimation.num_zeros -= u32::from(old_value == 0);
         }
+        *register = new_value;
     }
 
+    // Keep the dense loop separate from the caller's list and set promotion code.
+    #[inline(never)]
     pub fn update_coupons(&mut self, coupons: impl Iterator<Item = Coupon>) {
         for coupon in coupons {
             self.update(coupon);
