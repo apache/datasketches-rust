@@ -156,6 +156,7 @@ impl HllSketch {
     /// sketch.update(raw_bytes::from_str("apple"));
     /// assert!(sketch.estimate() >= 1.0);
     /// ```
+    #[inline(always)]
     pub fn update<T: Hash>(&mut self, value: T) {
         self.update_with_coupon(Coupon::from_value(value));
     }
@@ -174,7 +175,17 @@ impl HllSketch {
     /// sketch.update_with_coupon(coupon);
     /// assert!(sketch.estimate() >= 1.0);
     /// ```
+    #[inline(always)]
     pub fn update_with_coupon(&mut self, coupon: Coupon) {
+        if let Mode::Array8(array) = &mut self.mode {
+            array.update(coupon);
+        } else {
+            self.update_non_hll8(coupon);
+        }
+    }
+
+    // Keep sparse promotion and the packed register formats out of the HLL8 update loop.
+    fn update_non_hll8(&mut self, coupon: Coupon) {
         match &mut self.mode {
             Mode::List { list, hll_type } => {
                 list.update(coupon);
@@ -201,7 +212,7 @@ impl HllSketch {
             }
             Mode::Array4(arr) => arr.update(coupon),
             Mode::Array6(arr) => arr.update(coupon),
-            Mode::Array8(arr) => arr.update(coupon),
+            Mode::Array8(_) => unreachable!(),
         }
     }
 
@@ -227,7 +238,7 @@ impl HllSketch {
         loop {
             match &mut self.mode {
                 Mode::List { .. } | Mode::Set { .. } => match coupons.next() {
-                    Some(coupon) => self.update_with_coupon(coupon),
+                    Some(coupon) => self.update_non_hll8(coupon),
                     None => return,
                 },
                 Mode::Array4(array) => return array.update_coupons(coupons),

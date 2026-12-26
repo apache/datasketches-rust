@@ -70,6 +70,7 @@ impl Estimator {
     }
 
     /// Applies a register increase; requires `new_value > old_value`.
+    #[inline]
     pub fn update(&mut self, lg_config_k: u8, old_value: u8, new_value: u8) {
         let k = (1 << lg_config_k) as f64;
 
@@ -83,15 +84,16 @@ impl Estimator {
     }
 
     fn update_kxq(&mut self, old_value: u8, new_value: u8) {
-        if old_value < 32 {
-            self.kxq0 -= inv_pow2(old_value);
-        } else {
-            self.kxq1 -= inv_pow2(old_value);
-        }
-
+        // Registers only increase, so a new value below 32 keeps both terms in KxQ0.
         if new_value < 32 {
+            self.kxq0 -= inv_pow2(old_value);
             self.kxq0 += inv_pow2(new_value);
         } else {
+            if old_value < 32 {
+                self.kxq0 -= inv_pow2(old_value);
+            } else {
+                self.kxq1 -= inv_pow2(old_value);
+            }
             self.kxq1 += inv_pow2(new_value);
         }
     }
