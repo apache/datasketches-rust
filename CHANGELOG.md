@@ -18,6 +18,7 @@ All significant changes to this project will be documented in this file.
 
 ### New features
 
+* Add `aos` (`ArrayOfStringsSketch`, `ArrayOfStringsUnion`, `ArrayOfStringsIntersection`, `ArrayOfStringsANotB`, `ArrayOfStringsSummary`, and `CompactArrayOfStringsSketch`) for Theta distinct-count estimation with a variable-size array of UTF-8 string summaries attached to each retained key, sharing the compact Tuple binary format with DataSketches Java, C++, and Go, including cross-language multi-string key hashing.
 * Add `kll::SortedView::iter` to read items in sorted order with their individual integer weights.
 * Add `UddSketch::serialize_compressed` to reduce the size of sketches with many nearby weighted buckets. Upgrade readers to support version 2 before enabling compression. `UddSketch::serialize` continues to write version 1.
 * Add `UddSketch::merge_all` to combine an iterator of owned partial sketches.
@@ -59,6 +60,7 @@ All significant changes to this project will be documented in this file.
 * `KllSketch::merge` now traverses unsorted level 0 in reverse insertion order to match serialization and peer implementations.
 * `CpcSketch::deserialize` now initializes `kxp` to `2^lg_k` when HIP fields are absent, fixing `+inf` cardinality estimates after updating a deserialized empty sketch.
 * `ThetaSketchBuilder`, `ThetaUnionBuilder`, `TupleSketchBuilder`, `TupleUnionBuilder`, `ArrayOfNumbersSketchBuilder`, and `ArrayOfNumbersUnionBuilder` now accept `lg_k = 4` (16 nominal entries), the minimum used by DataSketches Java, C++, and Go. `lg_k` below 4 is still rejected. Sketches with `lg_k` of 5 or more are unchanged.
+* `CompactTupleSketch` rejects malformed empty images with `InvalidData`. Empty sketches require a single-word preamble, and version 3 also checks the unused byte and flags while allowing either ordering and any seed hash.
 
 ## v0.7.1 (2026-12-04)
 

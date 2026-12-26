@@ -124,6 +124,9 @@ pub fn serialization_test_data(sub_dir: &str, name: &str) -> PathBuf {
 #[path = "serde_tests/aod.rs"]
 mod aod;
 
+#[path = "serde_tests/aos.rs"]
+mod aos;
+
 #[path = "serde_tests/bloom.rs"]
 mod bloom;
 

@@ -45,6 +45,21 @@ pub const SKETCH_TYPE_LEGACY: u8 = 5;
 /// Canonical empty compact image, independent of the configured seed and summary type.
 pub const EMPTY_SKETCH_BYTES: [u8; 8] = [1, 3, 9, 1, 0, 0x1e, 0, 0];
 
+/// Mask selecting the examined bits of the first 8 bytes of a canonical empty serial-version-3
+/// compact Tuple image.
+///
+/// Examined: `pre_longs = 1`, `serial_version = 3`, family `9`, `sketch_type = 1`, byte 4 unused
+/// `0`; flags `READ_ONLY`, `EMPTY`, `COMPACT` set; the reserved, single-item, and high two flag
+/// bits clear. The `ORDERED` flag and the seed hash are ignored.
+///
+/// These match DataSketches C++ `compact_tuple_sketch::EMPTY_SKETCH_MASK` and Java
+/// `EmptyCompactSketch.EMPTY_SKETCH_MASK` (modulo the family and sketch-type bytes).
+pub const EMPTY_SKETCH_MASK: u64 = 0x0000_EFFF_FFFF_FFFF;
+
+/// Required values of the examined bits of a canonical empty serial-version-3 compact Tuple
+/// image. See [`EMPTY_SKETCH_MASK`].
+pub const EMPTY_SKETCH_TEST: u64 = 0x0000_0E00_0109_0301;
+
 /// Serializes compact Tuple state whose retained entries are owned or borrowed.
 pub(super) fn serialize_compact_uncompressed<S, E>(compact_state: &CompactSketchState<E>) -> Vec<u8>
 where

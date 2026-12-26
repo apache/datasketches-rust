@@ -25,6 +25,7 @@ rust-version.workspace = true
 [dev-dependencies]
 datasketches = { workspace = true, features = [
   "aod",
+  "aos",
   "bloom",
   "countmin",
   "cpc",

@@ -48,8 +48,9 @@
 //!   * `tdigest` emphasizes the tails.
 //!   * `uddsketch` bounds relative value error reproducibly via uniform bucket collapsing.
 //! * Use `aod` when retained Theta keys need fixed-size `f32` or `f64` vector summaries (known as
-//!   `ArrayOfDoubles` in other DataSketches implementations when using `f64`), or `tuple` for
-//!   application-defined summary types and combination policies.
+//!   `ArrayOfDoubles` in other DataSketches implementations when using `f64`), `tuple` for
+//!   application-defined summaries and merge functions, or `aos` when retained keys carry
+//!   variable-size arrays of UTF-8 strings.
 //!
 //! See each module's documentation for accuracy, memory, serialization, and update examples.
 //!
@@ -102,6 +103,8 @@ pub mod tdigest;
 mod thetafamily;
 #[cfg(feature = "aod")]
 pub use self::thetafamily::aod;
+#[cfg(feature = "aos")]
+pub use self::thetafamily::aos;
 #[cfg(feature = "theta")]
 pub use self::thetafamily::theta;
 #[cfg(feature = "tuple")]

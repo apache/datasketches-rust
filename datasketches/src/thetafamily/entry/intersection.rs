@@ -166,6 +166,12 @@ impl<E: SketchEntry> IntersectionState<E> {
         self.table.estimated_size()
     }
 
+    /// Iterates over the retained entries by reference.
+    #[cfg(feature = "aos")]
+    pub fn iter_entries(&self) -> impl Iterator<Item = &E> {
+        self.table.iter_entries()
+    }
+
     /// Formats a concise diagnostic summary for Theta-family intersection operators.
     pub fn fmt_debug(&self, f: &mut fmt::Formatter<'_>, name: &str) -> fmt::Result {
         let mut debug = f.debug_struct(name);

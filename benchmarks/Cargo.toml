@@ -29,6 +29,7 @@ clap = { workspace = true }
 xorf = { version = "=0.13.0", default-features = false }
 datasketches = { workspace = true, features = [
   "aod",
+  "aos",
   "bloom",
   "countmin",
   "cpc",

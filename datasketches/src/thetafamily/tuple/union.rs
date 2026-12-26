@@ -167,6 +167,12 @@ impl<S, Combine> TupleUnion<S, Combine> {
     pub fn estimated_size(&self) -> usize {
         size_of::<Combine>() + self.state.estimated_size()
     }
+
+    /// Iterates over the retained entries by reference.
+    #[cfg(feature = "aos")]
+    pub(crate) fn iter_entries(&self) -> impl Iterator<Item = &TupleEntry<S>> {
+        self.state.iter_entries()
+    }
 }
 
 /// Builder for [`TupleUnion`].
