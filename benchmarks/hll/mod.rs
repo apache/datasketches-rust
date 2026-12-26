@@ -15,10 +15,36 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use benchmarks::Bencher;
+use datasketches::hll::HllSketch;
+use datasketches::hll::HllType;
+use simple_hll::HyperLogLog;
+
 mod aggregation;
 mod serde;
 mod union;
 mod update;
+
+// Both peers use 16,384 one-byte dense registers and their own hash and estimator.
+const LG_K: u8 = 14;
+type SimpleHll = HyperLogLog<{ LG_K as usize }>;
+
+fn hll8() -> HllSketch {
+    HllSketch::new(LG_K, HllType::Hll8).unwrap()
+}
+
+fn bench_estimate(bencher: Bencher, expected: usize, operation: impl Fn() -> f64) {
+    let expected = expected as f64;
+    bencher.bench_local(|| {
+        let estimate = operation();
+        // Catch missing inputs or partials without requiring the two estimators to agree.
+        assert!(
+            (estimate - expected).abs() < 0.06 * expected,
+            "{estimate} vs {expected}"
+        );
+        estimate
+    });
+}
 
 pub fn register(runner: &mut benchmarks::Runner) {
     aggregation::register(runner);
