@@ -531,7 +531,10 @@ fn validate_summary_against_stores<W: DdSketchWeight>(
             )));
         }
     }
-    if sum.is_finite() {
+    // Preserve non-finite sums in existing populated images. With only a summary, overflow
+    // must agree with the bounds, but NaN from compensated summation has no meaningful sign.
+    let summary_only = !neg_non_empty && !zero_non_empty && !pos_non_empty;
+    if sum.is_finite() || (summary_only && sum.is_infinite()) {
         let sum_consistent = if min == 0.0 && max == 0.0 {
             sum == 0.0
         } else if min >= 0.0 {
@@ -1181,34 +1184,23 @@ fn scan_datadog_stream<W: DdSketchWeight>(
         }
     }
 
-    let saw_any_summary = saw_count || saw_sum || saw_min || saw_max;
-    let summary = if total_weight.is_zero() {
-        if !saw_any_summary
-            || (summary_count.is_zero() && !saw_min && !saw_max && (!saw_sum || summary_sum == 0.0))
-        {
-            SummaryState::Empty
-        } else if W::ALLOWS_UNDERFLOW {
-            if !saw_min || !saw_max || summary_min > summary_max {
-                return Err(Error::deserial(format!(
-                    "invalid reference DDSketch exact min/max summary statistics: min={summary_min}, max={summary_max}"
-                )));
-            }
-            let active = SummaryState::Active {
-                min: summary_min,
-                max: summary_max,
-                sum: canonical_zero(summary_sum),
-            };
-            validate_summary_against_stores::<W>(active, false, false, false)?;
-            active
-        } else {
+    let has_bounds = saw_min || saw_max;
+    let summary = if total_weight.is_zero()
+        && !has_bounds
+        && summary_count.is_zero()
+        && summary_sum == 0.0
+    {
+        SummaryState::Empty
+    } else if !saw_count && !saw_sum && !has_bounds {
+        SummaryState::Missing
+    } else {
+        if !total_weight.is_zero() {
+            W::validate_compat_summary_count(saw_count, summary_count, total_weight)?;
+        } else if !W::ALLOWS_UNDERFLOW {
             return Err(Error::deserial(
                 "non-empty exact summary statistics on an empty reference DDSketch",
             ));
         }
-    } else if !saw_any_summary {
-        SummaryState::Missing
-    } else {
-        W::validate_compat_summary_count(saw_count, summary_count, total_weight)?;
         if !saw_min || !saw_max || summary_min > summary_max {
             return Err(Error::deserial(format!(
                 "invalid reference DDSketch exact min/max summary statistics: min={summary_min}, max={summary_max}"

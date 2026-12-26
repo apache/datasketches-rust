@@ -1426,38 +1426,49 @@ fn fractional_native_and_compat_round_trips_and_validation() {
     bare.merge(&rounded).unwrap();
     assert_eq!(bare.min_value(), None);
 
-    // Corrupted zero-weight `f64` images (missing max, count without bounds, sign-inconsistent
-    // sum, or native non-empty header without summary flag) are still rejected with `InvalidData`.
-    let empty_f64_compat = DdSketch::<f64>::new(0.01)
+    // A zero-weight image still needs both bounds when it carries a non-empty summary.
+    let mut count_without_bounds = DdSketch::<f64>::new(0.01)
         .unwrap()
         .serialize_datadog_binary()
         .unwrap();
-    let mut only_min = empty_f64_compat.clone();
+    let mut only_min = count_without_bounds.clone();
+    count_without_bounds.extend_from_slice(&[0xa0, 0x02]);
     only_min.push(0x88);
     only_min.extend_from_slice(&10.0_f64.to_le_bytes());
-
-    let mut count_without_bounds = empty_f64_compat.clone();
-    count_without_bounds.extend_from_slice(&[0xa0, 0x02]);
-
-    let mut bad_zero_sum = empty_f64_compat;
-    bad_zero_sum.push(0x88);
-    bad_zero_sum.extend_from_slice(&10.0_f64.to_le_bytes());
-    bad_zero_sum.push(0x8c);
-    bad_zero_sum.extend_from_slice(&10.0_f64.to_le_bytes());
-    bad_zero_sum.push(0x84);
-    bad_zero_sum.extend_from_slice(&(-1.0_f64).to_le_bytes());
-
-    for corrupt in [&only_min, &count_without_bounds, &bad_zero_sum] {
+    for corrupt in [&only_min, &count_without_bounds] {
         assert_eq!(
-            DdSketch::<f64>::deserialize_with(
-                corrupt,
-                DatadogDeserializer::binary(StoreKind::default())
-            )
-            .unwrap_err()
-            .kind(),
+            DdSketch::<f64>::deserialize_with(corrupt, decoder.clone())
+                .unwrap_err()
+                .kind(),
             ErrorKind::InvalidData
         );
     }
+
+    // Overflow can produce an infinite sum, but positive observations cannot sum to -infinity.
+    let mut with_sum = only_min;
+    with_sum.push(0x8c);
+    with_sum.extend_from_slice(&10.0_f64.to_le_bytes());
+    with_sum.push(0x84);
+    for sum in [-1.0, f64::NEG_INFINITY] {
+        let mut corrupt = with_sum.clone();
+        corrupt.extend_from_slice(&sum.to_le_bytes());
+        assert_eq!(
+            DdSketch::<f64>::deserialize_with(&corrupt, decoder.clone())
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+        let mut native = rounded.serialize();
+        native[40..48].copy_from_slice(&sum.to_le_bytes());
+        assert_eq!(
+            DdSketch::<f64>::deserialize(&native).unwrap_err().kind(),
+            ErrorKind::InvalidData
+        );
+    }
+    with_sum.extend_from_slice(&f64::INFINITY.to_le_bytes());
+    let overflow = DdSketch::<f64>::deserialize_with(&with_sum, decoder).unwrap();
+    let restored = DdSketch::<f64>::deserialize(&overflow.serialize()).unwrap();
+    assert_eq!(restored.sum(), Some(f64::INFINITY));
 
     let mut native_zero_no_summary = DdSketch::<f64>::new(0.01).unwrap().serialize();
     native_zero_no_summary[3] &= !(1 << 4);

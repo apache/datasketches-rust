@@ -54,31 +54,39 @@ impl DatadogDeserializer {
     /// `DdSketch::<u64>::deserialize_with` to enforce exact integer counts.
     ///
     /// The compact binary format has no end-of-sketch delimiter and merges repeated compatible
-    /// blocks. Callers must supply an externally framed slice containing one sketch.
+    /// blocks. Supply one externally framed sketch. Truncation at a block boundary can leave a
+    /// valid image with missing buckets.
     ///
     /// # Errors
     ///
     /// Decoding returns [`ErrorKind::InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if
     /// `store` has an invalid `max_num_bins` bound, or
     /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is empty,
-    /// truncated, missing an index mapping, encodes a mapping that cannot index up to [`f64::MAX`]
-    /// within 32-bit bucket bounds, contains unsupported flags or invalid counts (non-integer or
-    /// `>= 2^64` for `u64`, negative or non-finite for `f64`), overflows index or weight bounds, or
-    /// spans more than `67_108_864` total bins across negative and positive stores when `store` is
-    /// [`StoreKind::UnboundedDense`].
+    /// ends partway through a block, lacks an index mapping, encodes a mapping that cannot index up
+    /// to [`f64::MAX`] within 32-bit bucket bounds, contains unsupported flags or invalid summary
+    /// statistics or counts (non-integer or `>= 2^64` for `u64`, negative or non-finite for `f64`),
+    /// overflows index or weight bounds, or spans more than `67_108_864` total bins across negative
+    /// and positive stores when `store` is [`StoreKind::UnboundedDense`].
     ///
     /// # Cross-language compatibility
     ///
-    /// Preserves optional exact summary-statistic blocks (`count`, `sum`, `min`, `max`) emitted by
-    /// `DDSketchWithExactSummaryStatistics` in Java and Go; bare `DDSketch` images without summary
-    /// blocks decode with [`min_value`](DdSketch::min_value), [`max_value`](DdSketch::max_value),
-    /// and [`sum`](DdSketch::sum) set to `None` and re-encode without summary blocks. Exact summary
-    /// extrema and finite sums must be sign-consistent with occupied buckets. Custom
-    /// `minIndexedValue` thresholds are not stored in Datadog's compact binary format, so non-empty
-    /// zero buckets accept any sign-consistent summary bounds while subsequent updates use the
-    /// mapping-derived [`zero_threshold`](DdSketch::zero_threshold). Extreme bucket index bounds
-    /// allow `0.25` bins of slack before flooring to accept `sketches-go` `1 / math.Log2(gamma)`
-    /// rounding near domain limits.
+    /// Reads the optional exact summary statistics emitted by `DDSketchWithExactSummaryStatistics`
+    /// in Java and Go. Bare `DDSketch` images without summary blocks decode with
+    /// [`min_value`](DdSketch::min_value), [`max_value`](DdSketch::max_value), and
+    /// [`sum`](DdSketch::sum) set to `None` and re-encode without summary blocks.
+    ///
+    /// [`total_weight`](DdSketch::total_weight) is computed from decoded buckets. The summary
+    /// `count` is not stored separately. For `f64` weights, all buckets can round to zero even if
+    /// `count` is positive. In that case the sketch retains the exact bounds and sum when present,
+    /// and re-encodes without a count block.
+    ///
+    /// Exact bounds must agree with occupied buckets. Finite sums must agree with the bounds, as
+    /// must infinite sums when all bucket weights are zero. Custom `minIndexedValue` thresholds are
+    /// not stored in Datadog's compact binary format, so non-empty zero buckets accept any
+    /// sign-consistent summary bounds while subsequent updates use the mapping-derived
+    /// [`zero_threshold`](DdSketch::zero_threshold). Extreme bucket index bounds allow `0.25` bins
+    /// of slack before flooring to accept `sketches-go` `1 / math.Log2(gamma)` rounding near domain
+    /// limits.
     ///
     /// Datadog's compact binary format omits [`StoreKind`] and encodes sparse bins as compact index
     /// deltas. A small image can therefore span up to `67_108_864` bins (`512 MiB` of counters)
