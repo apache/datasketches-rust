@@ -93,6 +93,8 @@ pub mod frequencies;
 pub mod hll;
 #[cfg(feature = "kll")]
 pub mod kll;
+#[cfg(any(feature = "kll", feature = "quantiles"))]
+pub mod kolmogorov_smirnov;
 #[cfg(feature = "quantiles")]
 pub mod quantiles;
 #[cfg(feature = "req")]

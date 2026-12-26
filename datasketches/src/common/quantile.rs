@@ -17,6 +17,25 @@
 
 use crate::error::Error;
 
+#[cfg(any(feature = "kll", feature = "quantiles"))]
+#[derive(Debug, Clone)]
+pub struct SortedViewEntry<T> {
+    pub item: T,
+    // Holds the individual weight until the view has accounted for both stream extrema.
+    pub cumulative_weight: u64,
+}
+
+/// Replaces individual weights with inclusive prefix sums and returns the total weight.
+#[cfg(any(feature = "kll", feature = "quantiles"))]
+pub fn accumulate_weights<T>(entries: &mut [SortedViewEntry<T>]) -> u64 {
+    let mut total_weight = 0;
+    for entry in entries {
+        total_weight += entry.cumulative_weight;
+        entry.cumulative_weight = total_weight;
+    }
+    total_weight
+}
+
 #[inline]
 pub fn validate_rank(rank: f64) -> Result<(), Error> {
     if !(0.0..=1.0).contains(&rank) {

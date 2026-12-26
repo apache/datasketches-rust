@@ -18,17 +18,12 @@
 use std::fmt;
 
 use crate::common::SearchCriteria;
+use crate::common::quantile::SortedViewEntry as Entry;
+use crate::common::quantile::accumulate_weights;
 use crate::common::quantile::pmf_from_cdf;
 use crate::common::quantile::validate_rank;
 use crate::common::quantile::validate_split_points;
 use crate::error::Error;
-
-#[derive(Debug, Clone)]
-struct Entry<T> {
-    item: T,
-    // Starts as this item's weight. The finished view stores the sum through this entry.
-    cumulative_weight: u64,
-}
 
 impl<T: Clone + Ord> Entry<T> {
     // A missing endpoint takes one unit of weight from its nearest retained neighbor.
@@ -146,11 +141,7 @@ impl<T: Clone + Ord> SortedView<T> {
                 entries.push(max);
             }
         }
-        let mut total_weight = 0;
-        for entry in &mut entries {
-            total_weight += entry.cumulative_weight;
-            entry.cumulative_weight = total_weight;
-        }
+        let total_weight = accumulate_weights(&mut entries);
         Self {
             entries,
             total_weight,
@@ -174,6 +165,10 @@ impl<T: Clone + Ord> SortedView<T> {
     /// Returns the total stream weight represented by the view.
     pub fn total_weight(&self) -> u64 {
         self.total_weight
+    }
+
+    pub(crate) fn into_entries(self) -> Vec<Entry<T>> {
+        self.entries
     }
 
     /// Returns the approximate normalized rank of `item`.

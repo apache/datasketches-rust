@@ -19,6 +19,8 @@ use std::cmp::Ordering;
 use std::fmt;
 
 use crate::common::SearchCriteria;
+use crate::common::quantile::SortedViewEntry as Entry;
+use crate::common::quantile::accumulate_weights;
 use crate::common::quantile::pmf_from_cdf;
 use crate::common::quantile::validate_rank;
 use crate::common::quantile::validate_split_points;
@@ -45,23 +47,13 @@ impl<T: fmt::Debug> fmt::Debug for SortedView<T> {
     }
 }
 
-#[derive(Debug, Clone)]
-struct Entry<T> {
-    item: T,
-    cumulative_weight: u64,
-}
-
 impl<T: Clone + Ord> SortedView<T> {
     fn from_weighted_sorted(entries: Vec<Entry<T>>, extrema: Option<(&T, &T)>) -> Self {
         let mut entries = match extrema {
             Some((min_item, max_item)) => include_extrema(entries, min_item, max_item),
             None => entries,
         };
-        let mut total_weight = 0u64;
-        for entry in &mut entries {
-            total_weight += entry.cumulative_weight;
-            entry.cumulative_weight = total_weight;
-        }
+        let total_weight = accumulate_weights(&mut entries);
         Self {
             entries,
             total_weight,
@@ -99,6 +91,10 @@ impl<T: Clone + Ord> SortedView<T> {
             previous = entry.cumulative_weight;
             (&entry.item, weight)
         })
+    }
+
+    pub(crate) fn into_entries(self) -> Vec<Entry<T>> {
+        self.entries
     }
 
     /// Returns the approximate normalized rank of `item`.
