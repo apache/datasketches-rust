@@ -54,8 +54,8 @@ simple_hll = { version = "0.0.6", default-features = false, features = [
 xorf = { version = "0.13.0", default-features = false }
 
 [lib]
-path = "harness.rs"
 bench = false
+path = "harness.rs"
 
 [[bench]]
 harness = false
