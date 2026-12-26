@@ -47,10 +47,6 @@ datasketches = { workspace = true, features = [
 ] }
 rand = { workspace = true }
 
-borsh = { version = "1.9.0" }
-simple_hll = { version = "0.0.6", default-features = false, features = [
-  "serde_borsh",
-] }
 xorf = { version = "0.13.0", default-features = false }
 
 [lib]

@@ -148,7 +148,7 @@ impl HashSet {
 
         bytes.write_u8(0); // Unused state byte in Set mode.
 
-        bytes.write_u8(encode_mode_byte(CUR_MODE_SET, hll_type as u8));
+        bytes.write_u8(encode_mode_byte(CUR_MODE_SET, hll_type));
 
         bytes.write_u32_le(coupon_count as u32);
 
