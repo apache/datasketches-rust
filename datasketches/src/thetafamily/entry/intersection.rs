@@ -57,12 +57,10 @@ impl<E: SketchEntry> IntersectionState<E> {
     ///
     /// The intersection can be viewed as starting from the "universe" set, and every update
     /// reduces the current set to the keys it shares with `sketch`.
-    pub fn update(
-        &mut self,
-        sketch: impl SketchView<Entry: Borrow<E>>,
-        merge: impl Fn(&mut E, &E),
-    ) -> Result<(), Error>
+    pub fn update<S, Merge>(&mut self, sketch: S, merge: Merge) -> Result<(), Error>
     where
+        S: SketchView<Entry = E>,
+        Merge: Fn(&mut E, &E),
         E: Clone,
     {
         let metadata = sketch.checked_metadata(self.table.seed_hash(), "intersection update")?;
@@ -107,6 +105,7 @@ impl<E: SketchEntry> IntersectionState<E> {
         let max_matches = self.table.num_retained().min(num_retained);
         let mut matches = Vec::with_capacity(max_matches);
         for entry in sketch.entries() {
+            let entry = entry.borrow();
             let hash = entry.hash();
             if hash >= theta {
                 if ordered {
@@ -123,7 +122,7 @@ impl<E: SketchEntry> IntersectionState<E> {
                     ));
                 }
                 let mut merged = existing.clone();
-                merge(&mut merged, entry.borrow());
+                merge(&mut merged, entry);
                 matches.push(merged);
             }
         }
