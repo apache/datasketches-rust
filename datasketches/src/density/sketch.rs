@@ -17,8 +17,8 @@
 
 use std::fmt;
 
-use crate::common::random::random_below;
-use crate::common::random::random_bit;
+use crate::codec::Deserializer;
+use crate::common::random::SplitMix64;
 use crate::density::MAX_LEVELS;
 use crate::density::MIN_K;
 use crate::density::iter::DensitySketchIter;
@@ -46,11 +46,50 @@ impl<T> Default for Level<T> {
 #[derive(Clone)]
 pub struct DensitySketch<T, K = GaussianKernel> {
     k: u16,
+    rng: SplitMix64,
     dim: u32,
     kernel: K,
     num_retained: usize,
     n: u64,
     levels: Vec<Level<T>>,
+}
+
+impl<T, K> DensitySketch<T, K> {
+    /// Sets the seed for this sketch's compaction random number generator.
+    ///
+    /// By default, each sketch draws its seed from a thread-local stream. With the same crate
+    /// version, toolchain, and platform, identically configured sketches with the same seed replay
+    /// the same compaction choices for the same sequence of operations and inputs. During `merge`,
+    /// the generator belongs to `self`.
+    ///
+    /// `Clone` copies the generator state. Reseed independent clones to avoid correlated compaction
+    /// choices. Derive a distinct seed for each partition you plan to merge. Avoid predictable
+    /// seeds for adversarial inputs.
+    ///
+    /// The generator state is not serialized. Reproducibility also requires a deterministic
+    /// [`Kernel`] and consistent floating-point evaluation, including operations such as
+    /// `f64::exp`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use datasketches::density::DensitySketch;
+    ///
+    /// let make = || {
+    ///     let sketch = DensitySketch::<f64>::new(16, 1).unwrap();
+    ///     sketch.with_random_seed(42)
+    /// };
+    /// let (mut a, mut b) = (make(), make());
+    /// for i in 0..128 {
+    ///     a.update(&[f64::from(i)]).unwrap();
+    ///     b.update(&[f64::from(i)]).unwrap();
+    /// }
+    /// assert_eq!(a.serialize(), b.serialize());
+    /// ```
+    pub fn with_random_seed(mut self, seed: u64) -> Self {
+        self.rng = SplitMix64::from_seed(seed);
+        self
+    }
 }
 
 impl<T, K: fmt::Debug> fmt::Debug for DensitySketch<T, K> {
@@ -97,15 +136,20 @@ impl<T: DensityValue> DensitySketch<T, GaussianKernel> {
 
     /// Deserializes a sketch from bytes using [`GaussianKernel`].
     ///
-    /// Also accepts data serialized by other DataSketches implementations when both sides use the
-    /// same coordinate type and [`GaussianKernel`]. Use [`Self::deserialize_with_kernel`] for
-    /// sketches built with a custom [`Kernel`]. See the
+    /// The input slice must contain exactly one serialized image; frame decoding is not supported
+    /// because legacy DataSketches C++ images can contain trailing empty top levels. Use
+    /// [`Self::deserialize_with`] with [`DensityDeserializer`] for sketches built with a custom
+    /// [`Kernel`].
+    ///
+    /// Also accepts data serialized by other DataSketches implementations when
+    /// both sides use the same coordinate type and [`GaussianKernel`]. See the
     /// [module documentation](crate::density#cross-language-compatibility) for compatibility notes.
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
-    /// malformed, or contains non-finite coordinates.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes.
+    /// Coordinates must be finite.
     ///
     /// # Examples
     ///
@@ -125,6 +169,53 @@ impl<T: DensityValue> DensitySketch<T, GaussianKernel> {
 }
 
 impl<T: DensityValue, K> DensitySketch<T, K> {
+    /// Deserializes a complete sketch from `bytes` using the supplied [`Deserializer`].
+    ///
+    /// # Deserializers
+    ///
+    /// * [`DensityDeserializer`] decodes a complete image using the caller-supplied kernel and
+    ///   rejects trailing bytes.
+    ///
+    /// Frame decoding is unsupported because legacy DataSketches C++ images can contain trailing
+    /// empty top levels, so the end of an image cannot be determined from a concatenated slice.
+    ///
+    /// # Errors
+    ///
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
+    /// malformed, violates the sketch's invariants, or contains trailing bytes. Coordinates must be
+    /// finite.
+    ///
+    /// # Cross-language compatibility
+    ///
+    /// Also accepts data serialized by other DataSketches implementations when
+    /// both sides use the same coordinate type and an equivalent kernel. See the
+    /// [module documentation](crate::density#cross-language-compatibility) for compatibility notes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use datasketches::density::DensityDeserializer;
+    /// use datasketches::density::DensitySketch;
+    /// use datasketches::density::GaussianKernel;
+    ///
+    /// let mut sketch = DensitySketch::<f64, _>::with_kernel(8, 2, GaussianKernel)?;
+    /// sketch.update(&[0.0, 1.0])?;
+    /// let bytes = sketch.serialize();
+    /// let decoded = DensitySketch::<f64, _>::deserialize_with(
+    ///     &bytes,
+    ///     DensityDeserializer::new(GaussianKernel),
+    /// )?;
+    /// assert_eq!(decoded.total_weight(), 1);
+    /// # Ok::<(), datasketches::error::Error>(())
+    /// ```
+    pub fn deserialize_with<D: Deserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
+    ) -> Result<Self, Error> {
+        deserializer.deserialize(bytes)
+    }
+
     fn make_with_kernel(k: u16, dim: u32, kernel: K) -> Result<Self, Error> {
         if k < MIN_K {
             return Err(Error::invalid_argument(format!(
@@ -143,6 +234,7 @@ impl<T: DensityValue, K> DensitySketch<T, K> {
         }
         Ok(Self {
             k,
+            rng: SplitMix64::from_thread_rng(),
             dim,
             kernel,
             num_retained: 0,
@@ -167,6 +259,7 @@ impl<T: DensityValue, K> DensitySketch<T, K> {
     }
 
     /// Returns the total stream weight.
+    #[doc(alias = "get_n")]
     pub fn total_weight(&self) -> u64 {
         self.n
     }
@@ -227,6 +320,7 @@ impl<T: DensityValue, K> DensitySketch<T, K> {
     ) -> Self {
         Self {
             k,
+            rng: SplitMix64::from_thread_rng(),
             dim,
             kernel,
             num_retained,
@@ -247,6 +341,29 @@ impl<T: DensityValue, K> DensitySketch<T, K> {
             return Err(Error::invalid_argument("point coordinates must be finite"));
         }
         Ok(())
+    }
+}
+
+/// A deserializer for [`DensitySketch`] images with a caller-supplied [`Kernel`].
+///
+/// It implements [`Deserializer`] for a complete, externally framed image. Legacy DataSketches C++
+/// images can contain trailing empty top levels, so it does not implement
+/// [`FrameDeserializer`](crate::codec::FrameDeserializer).
+#[derive(Debug, Clone)]
+pub struct DensityDeserializer<K> {
+    kernel: K,
+}
+
+impl<K> DensityDeserializer<K> {
+    /// Creates a deserializer that uses `kernel` to restore the sketch.
+    pub fn new(kernel: K) -> Self {
+        Self { kernel }
+    }
+}
+
+impl<T: DensityValue, K: Kernel<T>> Deserializer<DensitySketch<T, K>> for DensityDeserializer<K> {
+    fn deserialize(self, bytes: &[u8]) -> Result<DensitySketch<T, K>, Error> {
+        deserialize_sketch(bytes, self.kernel)
     }
 }
 
@@ -286,8 +403,8 @@ impl<T: DensityValue, K: Kernel<T>> DensitySketch<T, K> {
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) without modifying
-    /// the sketch if `point.len() != self.dim() as usize` or any coordinate is non-finite.
+    /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) without modifying the
+    /// sketch if `point.len() != self.dim() as usize` or any coordinate is non-finite.
     ///
     /// # Panics
     ///
@@ -324,9 +441,9 @@ impl<T: DensityValue, K: Kernel<T>> DensitySketch<T, K> {
     /// # Errors
     ///
     /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) without modifying
-    /// `self` if `self.dim() != other.dim()`, if `self.kernel() != other.kernel()`, if the
-    /// combined stream weight would exceed [`u64::MAX`], or if the combined retained count would
-    /// exceed [`usize::MAX`].
+    /// `self` if `self.dim() != other.dim()`, if `self.kernel() != other.kernel()`, if the combined
+    /// stream weight would exceed [`u64::MAX`], or if the combined retained count would exceed
+    /// [`usize::MAX`].
     ///
     /// # Panics
     ///
@@ -404,8 +521,8 @@ impl<T: DensityValue, K: Kernel<T>> DensitySketch<T, K> {
     /// # Errors
     ///
     /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if
-    /// `point.len() != self.dim() as usize` or any coordinate is non-finite, even if the sketch is
-    /// empty.
+    /// `point.len() != self.dim() as usize` or any coordinate is non-finite,
+    /// even if the sketch is empty.
     ///
     /// # Examples
     ///
@@ -441,40 +558,12 @@ impl<T: DensityValue, K: Kernel<T>> DensitySketch<T, K> {
         Ok(Some(weighted_sum / (self.n as f64)))
     }
 
-    /// Serializes this sketch to bytes.
+    /// Serializes this sketch into bytes.
     ///
     /// The serialized data can be read by other DataSketches implementations when both sides use
     /// the same coordinate type and kernel. Kernel configuration is not stored in the image.
     pub fn serialize(&self) -> Vec<u8> {
         serialize_sketch(self)
-    }
-
-    /// Deserializes a sketch from bytes using `kernel`.
-    ///
-    /// Also accepts data serialized by other DataSketches implementations when both sides use the
-    /// same coordinate type and an equivalent `kernel`. See the
-    /// [module documentation](crate::density#cross-language-compatibility) for compatibility notes.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
-    /// malformed, or contains non-finite coordinates.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use datasketches::density::DensitySketch;
-    /// use datasketches::density::GaussianKernel;
-    ///
-    /// let mut sketch = DensitySketch::<f64, _>::with_kernel(8, 2, GaussianKernel)?;
-    /// sketch.update(&[0.0, 1.0])?;
-    /// let bytes = sketch.serialize();
-    /// let decoded = DensitySketch::<f64, _>::deserialize_with_kernel(&bytes, GaussianKernel)?;
-    /// assert_eq!(decoded.total_weight(), 1);
-    /// # Ok::<(), datasketches::error::Error>(())
-    /// ```
-    pub fn deserialize_with_kernel(bytes: &[u8], kernel: K) -> Result<Self, Error> {
-        deserialize_sketch(bytes, kernel)
     }
 
     fn compact(&mut self) {
@@ -505,7 +594,7 @@ impl<T: DensityValue, K: Kernel<T>> DensitySketch<T, K> {
         debug_assert!(m >= usize::from(self.k));
 
         for i in (1..m).rev() {
-            let j = random_below(i + 1);
+            let j = self.rng.random_below(i + 1);
             if i != j {
                 let (left, right) = level_coords.split_at_mut(i * dim);
                 left[j * dim..j * dim + dim].swap_with_slice(&mut right[..dim]);
@@ -513,7 +602,7 @@ impl<T: DensityValue, K: Kernel<T>> DensitySketch<T, K> {
         }
 
         let mut keep = vec![false; m];
-        keep[0] = random_bit();
+        keep[0] = self.rng.random_bit();
         for i in 1..m {
             let pi = &level_coords[i * dim..(i + 1) * dim];
             let mut delta = 0.0_f64;
@@ -523,7 +612,7 @@ impl<T: DensityValue, K: Kernel<T>> DensitySketch<T, K> {
                 delta += sign * self.kernel.evaluate(pi, pj);
             }
             keep[i] = if delta == 0.0 {
-                random_bit()
+                self.rng.random_bit()
             } else {
                 delta < 0.0
             };
@@ -589,9 +678,10 @@ mod tests {
             }];
             let mut sketch = DensitySketch::from_parts(4, 1, ZeroKernel, 4, 4, levels);
             sketch.compact();
-            let kept = sketch.levels[1].coords.len();
+            let kept = sketch.num_retained();
             assert!((1..=3).contains(&kept), "unexpected kept={kept}");
-            assert_eq!(sketch.num_retained(), kept);
+            assert_eq!(sketch.iter().count(), kept);
+            assert!(sketch.iter().all(|(_, weight)| weight == 2));
             total_kept += kept;
         }
         let mean_kept = total_kept as f64 / TRIALS as f64;

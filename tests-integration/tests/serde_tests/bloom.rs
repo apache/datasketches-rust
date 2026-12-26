@@ -20,25 +20,16 @@ use std::path::PathBuf;
 
 use datasketches::bloom::BloomFilter;
 use datasketches::bloom::BloomFilterBuilder;
-use datasketches::codec::SketchSlice;
 use datasketches::error::ErrorKind;
 use datasketches::hash::value::canonical_float;
 use datasketches::hash::value::raw_bytes;
 use googletest::assert_that;
 use googletest::prelude::gt;
+use tests_integration::bloom_snapshot;
 
-use crate::assert_deserialize_from_frames;
+use crate::assert_deserialize_frames;
+use crate::decode_hex;
 use crate::serialization_test_data;
-
-fn filter_snapshot(filter: &BloomFilter) -> (u64, u16, u64, u64, Vec<u8>) {
-    (
-        filter.capacity(),
-        filter.num_hashes(),
-        filter.seed(),
-        filter.bits_used(),
-        filter.serialize(),
-    )
-}
 
 fn test_bloom_filter_file(path: PathBuf, expected_num_items: u64, expected_num_hashes: u16) {
     let mut bytes = fs::read(&path).unwrap();
@@ -83,8 +74,8 @@ fn test_bloom_filter_file(path: PathBuf, expected_num_items: u64, expected_num_h
     });
 
     assert_eq!(
-        filter_snapshot(&filter1),
-        filter_snapshot(&filter2),
+        bloom_snapshot(&filter1),
+        bloom_snapshot(&filter2),
         "Filter changed after round-trip for {}",
         path.display()
     );
@@ -318,18 +309,6 @@ fn test_invalid_bit_array_lengths_are_rejected() {
     );
 }
 
-fn decode_hex(input: &str) -> Vec<u8> {
-    assert_eq!(input.len() % 2, 0);
-    input
-        .as_bytes()
-        .chunks_exact(2)
-        .map(|digits| {
-            let digits = std::str::from_utf8(digits).unwrap();
-            u8::from_str_radix(digits, 16).unwrap()
-        })
-        .collect()
-}
-
 #[test]
 fn serialized_bit_layout_matches_cross_language_vector() {
     let expected = decode_hex(concat!(
@@ -348,12 +327,12 @@ fn serialized_bit_layout_matches_cross_language_vector() {
     assert_eq!(filter.serialize(), expected);
 
     let restored = BloomFilter::deserialize(&expected).unwrap();
-    assert_eq!(filter_snapshot(&restored), filter_snapshot(&filter));
+    assert_eq!(bloom_snapshot(&restored), bloom_snapshot(&filter));
     assert!(restored.contains(0_u64));
 }
 
 #[test]
-fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
     let mut filter = BloomFilterBuilder::with_size(192, 3)
         .seed(123)
         .build()
@@ -361,17 +340,17 @@ fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
     let first = filter.serialize();
     filter.insert(7);
     let mut second = filter.serialize();
-    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+    let (decoded_first, decoded_second) = assert_deserialize_frames(
         &first,
         &second,
-        BloomFilter::deserialize_from,
-        BloomFilter::deserialize_from,
+        BloomFilter::deserialize_frame,
+        BloomFilter::deserialize_frame,
     );
     assert!(decoded_first.is_empty());
     assert!(decoded_second.contains(7));
 
     second[3] |= 1 << 2;
-    let mut cursor = SketchSlice::new(&second);
-    let err = BloomFilter::deserialize_from(&mut cursor).unwrap_err();
-    assert_eq!((err.kind(), cursor.position()), (ErrorKind::InvalidData, 0));
+
+    let err = BloomFilter::deserialize_frame(&second).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
 }

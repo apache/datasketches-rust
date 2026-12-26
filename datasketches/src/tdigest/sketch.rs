@@ -19,13 +19,16 @@ use std::cmp::Ordering;
 use std::fmt;
 use std::num::NonZeroU64;
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
-use crate::codec::assert::ensure_consumed;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
+use crate::codec::Deserializer;
+use crate::codec::FrameDeserializer;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
+use crate::common::quantile::pmf_from_cdf;
+use crate::common::quantile::validate_rank;
 use crate::error::Error;
 
 /// The default value of K if one is not specified.
@@ -186,9 +189,9 @@ impl TDigestMut {
 
     /// Merges the given t-digest into this one.
     ///
-    /// Retains this digest's `k`, even if the other digest uses a different value.
-    /// The borrowed input remains available for reuse. Collecting owned inputs into a
-    /// [`TDigestMut`] with [`Iterator::collect`] combines a batch with one compression pass.
+    /// Retains this digest's `k`, even if the other digest uses a different value. The borrowed
+    /// input remains available for reuse. Collecting owned inputs into a [`TDigestMut`] with
+    /// [`Iterator::collect`] combines a batch with one compression pass.
     ///
     /// # Panics
     ///
@@ -258,8 +261,8 @@ impl TDigestMut {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing, even
-    /// if this t-digest is empty.
+    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing,
+    /// even if this t-digest is empty.
     ///
     /// # Examples
     ///
@@ -289,8 +292,8 @@ impl TDigestMut {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing, even
-    /// if this t-digest is empty.
+    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing,
+    /// even if this t-digest is empty.
     ///
     /// # Examples
     ///
@@ -305,13 +308,7 @@ impl TDigestMut {
     /// assert_eq!(pmf.len(), 2);
     /// ```
     pub fn pmf(&mut self, split_points: &[f64]) -> Result<Option<Vec<f64>>, Error> {
-        check_split_points(split_points)?;
-
-        if self.is_empty() {
-            return Ok(None);
-        }
-
-        Ok(self.view().pmf(split_points))
+        Ok(self.cdf(split_points)?.map(pmf_from_cdf))
     }
 
     /// Returns the normalized rank described by [`TDigest::rank`].
@@ -362,8 +359,8 @@ impl TDigestMut {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`, even if this t-digest is
-    /// empty.
+    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`,
+    /// even if this t-digest is empty.
     ///
     /// # Examples
     ///
@@ -379,7 +376,7 @@ impl TDigestMut {
     /// ```
     #[inline]
     pub fn quantile(&mut self, rank: f64) -> Result<Option<f64>, Error> {
-        check_rank(rank)?;
+        validate_rank(rank)?;
 
         if self.is_empty() {
             return Ok(None);
@@ -395,10 +392,10 @@ impl TDigestMut {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`, even if this t-digest
-    /// is empty.
+    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`,
+    /// even if this t-digest is empty.
     pub fn quantiles(&mut self, ranks: &[f64]) -> Result<Option<Vec<f64>>, Error> {
-        check_ranks(ranks)?;
+        ranks.iter().copied().try_for_each(validate_rank)?;
 
         if self.is_empty() {
             return Ok(None);
@@ -407,7 +404,9 @@ impl TDigestMut {
         Ok(self.view().quantiles(ranks))
     }
 
-    /// Serializes this mutable t-digest to bytes in double precision.
+    /// Serializes this t-digest into bytes in double precision.
+    ///
+    /// Compresses any buffered samples in place before encoding.
     ///
     /// The serialized data can be read by other DataSketches implementations.
     ///
@@ -436,16 +435,19 @@ impl TDigestMut {
 
     /// Deserializes a mutable t-digest from the standard double-precision format.
     ///
-    /// Also accepts data serialized by other DataSketches implementations.
+    /// The input slice must contain exactly one serialized image in double precision or the
+    /// auto-detected [reference implementation](https://github.com/tdunning/t-digest) format. Use
+    /// [`Self::deserialize_frame`] to decode a single frame from a concatenated or padded buffer,
+    /// or [`Self::deserialize_with`] and [`Self::deserialize_frame_with`] with
+    /// [`TDigestDeserializer::f32`] for compact DataSketches C++ `tdigest<float>` images.
     ///
-    /// The format of the [reference implementation](https://github.com/tdunning/t-digest) is
-    /// auto-detected. Use [`deserialize_f32()`](Self::deserialize_f32) for the compact
-    /// DataSketches C++ `tdigest<float>` format.
+    /// Also accepts data serialized by other DataSketches implementations.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is truncated, has an unsupported format, or contains
-    /// invalid extrema, centroids, or weights.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the digest's invariants, or contains trailing bytes. The
+    /// format must be supported and the extrema, centroids, and weights must be valid.
     ///
     /// # Examples
     ///
@@ -460,51 +462,66 @@ impl TDigestMut {
     /// assert_eq!(decoded.max_value(), Some(2.0));
     /// ```
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_from(&mut cursor)?;
-        ensure_consumed(&cursor, "TDigest")?;
-        Ok(sketch)
+        Self::deserialize_with(bytes, TDigestDeserializer::f64())
     }
 
-    /// Deserializes one t-digest from `input`, advancing past it on success.
+    /// Deserializes a complete t-digest from `bytes` using the supplied [`Deserializer`].
+    ///
+    /// # Deserializers
+    ///
+    /// * [`TDigestDeserializer`] decodes the whole slice and rejects trailing bytes.
+    ///   [`TDigestDeserializer::f64`] reads double-precision or auto-detected reference images.
+    ///   [`TDigestDeserializer::f32`] reads compact DataSketches C++ `tdigest<float>` images.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let mut cursor = *input;
-        let sketch = Self::deserialize_impl(&mut cursor, false)?;
-        *input = cursor;
-        Ok(sketch)
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
+    /// malformed, violates the digest's invariants, or contains trailing bytes. The format must be
+    /// supported and the extrema, centroids, and weights must be valid.
+    pub fn deserialize_with<D: Deserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
+    ) -> Result<Self, Error> {
+        deserializer.deserialize(bytes)
     }
 
-    /// Deserializes a mutable t-digest from the compact single-precision DataSketches format.
+    /// Deserializes one self-delimiting t-digest frame from the front of `bytes` in double
+    /// precision or the auto-detected reference format, returning the decoded digest and the
+    /// remaining unread bytes.
     ///
-    /// Accepts data serialized by `tdigest<float>` in DataSketches C++. This format stores centroid
-    /// means and weights as `(f32, u32)`. Its header does not identify the scalar width, so callers
-    /// must select this entry point explicitly.
+    /// Use [`Self::deserialize_frame_with`] with [`TDigestDeserializer::f32`] for compact
+    /// DataSketches C++ `tdigest<float>` frames.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is truncated, has an unsupported format, or contains
-    /// invalid extrema, centroids, or weights.
-    pub fn deserialize_f32(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_f32_from(&mut cursor)?;
-        ensure_consumed(&cursor, "TDigest")?;
-        Ok(sketch)
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the digest's invariants. The format must be
+    /// supported and the extrema, centroids, and weights must be valid.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        Self::deserialize_frame_with(bytes, TDigestDeserializer::f64())
     }
 
-    /// Deserializes one single-precision t-digest from `input`, advancing past it on success.
+    /// Deserializes one self-delimiting t-digest frame from the front of `bytes` using the supplied
+    /// [`FrameDeserializer`], returning the decoded digest and the remaining unread bytes.
+    ///
+    /// # Deserializers
+    ///
+    /// * [`TDigestDeserializer`] returns `(digest, remaining)` after decoding one leading frame.
+    ///   [`TDigestDeserializer::f64`] reads double-precision or auto-detected reference images.
+    ///   [`TDigestDeserializer::f32`] reads compact DataSketches C++ `tdigest<float>` images.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_f32_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let mut cursor = *input;
-        let sketch = Self::deserialize_impl(&mut cursor, true)?;
-        *input = cursor;
-        Ok(sketch)
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
+    /// truncated, malformed, or violates the digest's invariants. The format must be supported and
+    /// the extrema, centroids, and weights must be valid.
+    pub fn deserialize_frame_with<D: FrameDeserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
+    ) -> Result<(Self, &[u8]), Error> {
+        deserializer.deserialize_frame(bytes)
     }
 
     /// Returns an estimate of the sketch's memory usage in bytes.
@@ -572,8 +589,8 @@ impl TDigestMut {
 
     /// Compresses nonempty, sorted centroids whose combined weight is `total_weight`.
     ///
-    /// Includes all retained and incoming values, with finite means and nonzero weights.
-    /// Callers ensure the total fits in `u64` before taking the buffer.
+    /// Includes all retained and incoming values, with finite means and nonzero weights. Callers
+    /// ensure the total fits in `u64` before taking the buffer.
     fn compress_sorted_centroids(&mut self, mut centroids: Vec<Centroid>, total_weight: u64) {
         debug_assert!(!centroids.is_empty());
         debug_assert!(centroids_are_sorted(&centroids));
@@ -708,7 +725,7 @@ impl TDigest {
         self.centroids.len()
     }
 
-    /// Serializes this immutable t-digest to bytes in double precision.
+    /// Serializes this t-digest into bytes in double precision.
     ///
     /// The serialized data can be read by other DataSketches implementations.
     ///
@@ -738,47 +755,82 @@ impl TDigest {
 
     /// Deserializes an immutable t-digest from the standard double-precision format.
     ///
+    /// The input slice must contain exactly one serialized image in double precision or the
+    /// auto-detected [reference implementation](https://github.com/tdunning/t-digest) format. Use
+    /// [`Self::deserialize_frame`] to decode a single frame from a concatenated or padded buffer,
+    /// or [`Self::deserialize_with`] and [`Self::deserialize_frame_with`] with
+    /// [`TDigestDeserializer::f32`] for compact DataSketches C++ `tdigest<float>` images.
+    ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
-    /// The format of the [reference implementation](https://github.com/tdunning/t-digest) is
-    /// auto-detected. Use [`deserialize_f32()`](Self::deserialize_f32) for the compact
-    /// DataSketches C++ `tdigest<float>` format.
-    ///
     /// # Errors
     ///
-    /// Returns `InvalidData` under the same conditions as [`TDigestMut::deserialize`].
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the digest's invariants, or contains trailing bytes. The
+    /// format must be supported and the extrema, centroids, and weights must be valid.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        Ok(TDigestMut::deserialize(bytes)?.freeze())
+        Self::deserialize_with(bytes, TDigestDeserializer::f64())
     }
 
-    /// Deserializes one t-digest from `input`, advancing past it on success.
+    /// Deserializes a complete t-digest from `bytes` using the supplied [`Deserializer`].
+    ///
+    /// The built-in deserializer freezes the decoded image into an immutable [`TDigest`].
+    ///
+    /// # Deserializers
+    ///
+    /// * [`TDigestDeserializer`] decodes the whole slice and rejects trailing bytes.
+    ///   [`TDigestDeserializer::f64`] reads double-precision or auto-detected reference images.
+    ///   [`TDigestDeserializer::f32`] reads compact DataSketches C++ `tdigest<float>` images.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        TDigestMut::deserialize_from(input).map(TDigestMut::freeze)
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
+    /// malformed, violates the digest's invariants, or contains trailing bytes. The format must be
+    /// supported and the extrema, centroids, and weights must be valid.
+    pub fn deserialize_with<D: Deserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
+    ) -> Result<Self, Error> {
+        deserializer.deserialize(bytes)
     }
 
-    /// Deserializes an immutable t-digest from the compact single-precision DataSketches format.
+    /// Deserializes one self-delimiting t-digest frame from the front of `bytes` in double
+    /// precision or the auto-detected reference format, returning the decoded digest and the
+    /// remaining unread bytes.
     ///
-    /// Accepts data serialized by `tdigest<float>` in DataSketches C++; see
-    /// [`TDigestMut::deserialize_f32`] for the encoding details.
+    /// Use [`Self::deserialize_frame_with`] with [`TDigestDeserializer::f32`] for compact
+    /// DataSketches C++ `tdigest<float>` frames.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` under the same conditions as [`TDigestMut::deserialize_f32`].
-    pub fn deserialize_f32(bytes: &[u8]) -> Result<Self, Error> {
-        Ok(TDigestMut::deserialize_f32(bytes)?.freeze())
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the digest's invariants. The format must be
+    /// supported and the extrema, centroids, and weights must be valid.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        Self::deserialize_frame_with(bytes, TDigestDeserializer::f64())
     }
 
-    /// Deserializes one single-precision t-digest from `input`, advancing past it on success.
+    /// Deserializes one self-delimiting t-digest frame from the front of `bytes` using the supplied
+    /// [`FrameDeserializer`], returning the decoded digest and the remaining unread bytes.
+    ///
+    /// # Deserializers
+    ///
+    /// * [`TDigestDeserializer`] returns `(digest, remaining)` after decoding one leading frame.
+    ///   [`TDigestDeserializer::f64`] reads double-precision or auto-detected reference images.
+    ///   [`TDigestDeserializer::f32`] reads compact DataSketches C++ `tdigest<float>` images.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_f32_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        TDigestMut::deserialize_f32_from(input).map(TDigestMut::freeze)
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
+    /// truncated, malformed, or violates the digest's invariants. The format must be supported and
+    /// the extrema, centroids, and weights must be valid.
+    pub fn deserialize_frame_with<D: FrameDeserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
+    ) -> Result<(Self, &[u8]), Error> {
+        deserializer.deserialize_frame(bytes)
     }
 
     /// Returns an approximation to the Cumulative Distribution Function (CDF), which is the
@@ -792,18 +844,17 @@ impl TDigest {
     /// # Returns
     ///
     /// An array of m+1 doubles, which are a consecutive approximation to the CDF of the input
-    /// stream given the split points. The value at array position j of the returned CDF array
-    /// is the sum of the returned values in positions 0 through j of the returned PMF array.
-    /// This can be viewed as array of ranks of the given split points plus one more value that
-    /// is always 1. For a non-empty t-digest, an empty `split_points` slice returns
-    /// `Ok(Some(vec![1.0]))`.
+    /// stream given the split points. The value at array position j of the returned CDF array is
+    /// the sum of the returned values in positions 0 through j of the returned PMF array. This can
+    /// be viewed as array of ranks of the given split points plus one more value that is always 1.
+    /// For a non-empty t-digest, an empty `split_points` slice returns `Ok(Some(vec![1.0]))`.
     ///
     /// Returns `Ok(None)` if this t-digest is empty.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing, even
-    /// if this t-digest is empty.
+    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing,
+    /// even if this t-digest is empty.
     ///
     /// # Examples
     ///
@@ -823,8 +874,8 @@ impl TDigest {
         Ok(self.view().cdf(split_points))
     }
 
-    /// Returns an approximation to the Probability Mass Function (PMF) of the input stream
-    /// given a set of split points.
+    /// Returns an approximation to the Probability Mass Function (PMF) of the input stream given a
+    /// set of split points.
     ///
     /// # Arguments
     ///
@@ -834,15 +885,15 @@ impl TDigest {
     /// # Returns
     ///
     /// An array of m+1 doubles each of which is an approximation to the fraction of the input
-    /// stream values (the mass) that fall into one of those intervals.
-    /// For a non-empty t-digest, an empty `split_points` slice returns `Ok(Some(vec![1.0]))`.
+    /// stream values (the mass) that fall into one of those intervals. For a non-empty t-digest, an
+    /// empty `split_points` slice returns `Ok(Some(vec![1.0]))`.
     ///
     /// Returns `Ok(None)` if this t-digest is empty.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing, even
-    /// if this t-digest is empty.
+    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing,
+    /// even if this t-digest is empty.
     ///
     /// # Examples
     ///
@@ -858,8 +909,7 @@ impl TDigest {
     /// assert_eq!(pmf.len(), 2);
     /// ```
     pub fn pmf(&self, split_points: &[f64]) -> Result<Option<Vec<f64>>, Error> {
-        check_split_points(split_points)?;
-        Ok(self.view().pmf(split_points))
+        Ok(self.cdf(split_points)?.map(pmf_from_cdf))
     }
 
     /// Returns the approximate normalized rank in `[0.0, 1.0]` of the given value.
@@ -899,8 +949,8 @@ impl TDigest {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`, even if this t-digest is
-    /// empty.
+    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`,
+    /// even if this t-digest is empty.
     ///
     /// # Examples
     ///
@@ -917,7 +967,7 @@ impl TDigest {
     /// ```
     #[inline]
     pub fn quantile(&self, rank: f64) -> Result<Option<f64>, Error> {
-        check_rank(rank)?;
+        validate_rank(rank)?;
         Ok(self.view().quantile(rank))
     }
 
@@ -931,8 +981,8 @@ impl TDigest {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`, even if this t-digest
-    /// is empty.
+    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`,
+    /// even if this t-digest is empty.
     ///
     /// # Examples
     ///
@@ -948,7 +998,7 @@ impl TDigest {
     /// assert_eq!(quantiles.len(), 3);
     /// ```
     pub fn quantiles(&self, ranks: &[f64]) -> Result<Option<Vec<f64>>, Error> {
-        check_ranks(ranks)?;
+        ranks.iter().copied().try_for_each(validate_rank)?;
         Ok(self.view().quantiles(ranks))
     }
 
@@ -998,13 +1048,13 @@ impl TDigest {
 /// uses the smallest `k` among the non-empty inputs. A single non-empty input is returned
 /// unchanged.
 ///
-/// Collecting consumes each digest without cloning it. Callers that need to retain their inputs
-/// can use [`TDigestMut::merge`] or explicitly clone them before collection.
+/// Collecting consumes each digest without cloning it. Callers that need to retain their inputs can
+/// use [`TDigestMut::merge`] or explicitly clone them before collection.
 ///
-/// Batch collection can save repeated compression work when combining many small partials, but
-/// is not always faster than repeated [`TDigestMut::merge`] calls. Larger compressed inputs can
-/// favor incremental merging. Input count, retained centroid count, and value distribution all
-/// affect performance; the number of original samples alone does not determine the cost.
+/// Batch collection can save repeated compression work when combining many small partials, but is
+/// not always faster than repeated [`TDigestMut::merge`] calls. Larger compressed inputs can favor
+/// incremental merging. Input count, retained centroid count, and value distribution all affect
+/// performance; the number of original samples alone does not determine the cost.
 ///
 /// Collection retains all non-empty input buffers before compression, even with a lazy iterator.
 /// Fully compressed inputs are merged directly into the result; inputs with buffered updates also
@@ -1361,17 +1411,6 @@ struct TDigestView<'a> {
 }
 
 impl TDigestView<'_> {
-    fn pmf(&self, split_points: &[f64]) -> Option<Vec<f64>> {
-        let mut buckets = self.cdf(split_points)?;
-        let mut previous = buckets[0];
-        for bucket in &mut buckets[1..] {
-            let rank = *bucket;
-            *bucket -= previous;
-            previous = rank;
-        }
-        Some(buckets)
-    }
-
     fn cdf(&self, split_points: &[f64]) -> Option<Vec<f64>> {
         if self.centroids.is_empty() {
             return None;
@@ -1708,8 +1747,8 @@ impl TDigestView<'_> {
     }
 }
 
-/// Checks the sequential validity of the given array of double values.
-/// They must be unique, monotonically increasing and not NaN.
+/// Checks the sequential validity of the given array of double values. They must be unique,
+/// monotonically increasing and not NaN.
 fn check_split_points(split_points: &[f64]) -> Result<(), Error> {
     if split_points.iter().any(|split_point| split_point.is_nan()) {
         return Err(Error::invalid_argument(
@@ -1720,22 +1759,6 @@ fn check_split_points(split_points: &[f64]) -> Result<(), Error> {
         return Err(Error::invalid_argument(
             "split_points must be unique and monotonically increasing",
         ));
-    }
-    Ok(())
-}
-
-fn check_rank(rank: f64) -> Result<(), Error> {
-    if !(0.0..=1.0).contains(&rank) {
-        return Err(Error::invalid_argument(format!(
-            "rank must be in [0.0, 1.0], got {rank}"
-        )));
-    }
-    Ok(())
-}
-
-fn check_ranks(ranks: &[f64]) -> Result<(), Error> {
-    for &rank in ranks {
-        check_rank(rank)?;
     }
     Ok(())
 }
@@ -1755,17 +1778,17 @@ fn centroids_are_sorted(centroids: &[Centroid]) -> bool {
 
 /// Whether the last output centroid can absorb the next input under the K_2 weight limit.
 ///
-/// `input_index` (zero-based) and `input_len` count input centroids in scan order.
-/// `weight_before` sums the finalized output weights, excluding the last output centroid;
-/// `proposed_weight` combines that centroid and the next input. `total_weight` sums all
-/// input weights, and `normalizer` is the K_2 normalizer for compression `2 * sketch.k`.
+/// `input_index` (zero-based) and `input_len` count input centroids in scan order. `weight_before`
+/// sums the finalized output weights, excluding the last output centroid; `proposed_weight`
+/// combines that centroid and the next input. `total_weight` sums all input weights, and
+/// `normalizer` is the K_2 normalizer for compression `2 * sketch.k`.
 ///
-/// The [paper] limits a centroid with weight > 1 to a scale span of at most one (Section 2.3,
-/// Eq. 4). As in the [reference implementation], we use a conservative weight limit instead of
-/// evaluating that span: K_2's reciprocal slope, `q * (1 - q) / normalizer`, bounds the
-/// allowed fraction of total weight. Both ends of the proposed rank interval must allow
-/// the merge, so we take the smaller limit. This keeps centroids finer near the tails;
-/// symmetry under `q -> 1 - q` also permits scanning in reverse. See Section 2.8, Eq. 8 for K_2.
+/// The [paper] limits a centroid with weight > 1 to a scale span of at most one (Section 2.3, Eq.
+/// 4). As in the [reference implementation], we use a conservative weight limit instead of
+/// evaluating that span: K_2's reciprocal slope, `q * (1 - q) / normalizer`, bounds the allowed
+/// fraction of total weight. Both ends of the proposed rank interval must allow the merge, so we
+/// take the smaller limit. This keeps centroids finer near the tails; symmetry under `q -> 1 - q`
+/// also permits scanning in reverse. See Section 2.8, Eq. 8 for K_2.
 ///
 /// [paper]: https://arxiv.org/abs/1902.04023
 /// [reference implementation]: https://github.com/tdunning/t-digest/blob/eca1125a39c13e918d7054105dc89bcda11cfa44/core/src/main/java/com/tdunning/math/stats/MergingDigest.java#L421-L436
@@ -1868,8 +1891,8 @@ impl Centroid {
 
 /// Generates cluster sizes proportional to `q*(1-q)`.
 ///
-/// The use of a normalizing function results in a strictly bounded number of clusters no matter
-/// how many samples.
+/// The use of a normalizing function results in a strictly bounded number of clusters no matter how
+/// many samples.
 ///
 /// Corresponds to K_2 in the reference implementation
 mod scale_function {
@@ -1902,8 +1925,8 @@ fn interpolate_weight(value: f64, interval: &[Centroid], weight_below: u64) -> f
     )
 }
 
-/// Keeps cumulative counts exact until a centroid's midpoint is needed for interpolation.
-/// All intervals and tails use this same center to avoid inconsistent boundary rounding.
+/// Keeps cumulative counts exact until a centroid's midpoint is needed for interpolation. All
+/// intervals and tails use this same center to avoid inconsistent boundary rounding.
 fn centroid_weight_center(weight_before: u64, weight: u64) -> f64 {
     (weight_before + weight / 2) as f64 + (weight % 2) as f64 * 0.5
 }
@@ -1982,7 +2005,7 @@ fn serialize_compressed(
         total_size += centroids.len() * (size_of::<f64>() + size_of::<u64>());
     }
 
-    let mut bytes = SketchBytes::with_capacity(total_size);
+    let mut bytes = BytesWriter::with_capacity(total_size);
     bytes.write_u8(if is_empty || is_single_value {
         PREAMBLE_LONGS_EMPTY_OR_SINGLE
     } else {
@@ -2024,7 +2047,7 @@ fn serialize_compressed(
 }
 
 impl TDigestMut {
-    fn deserialize_impl(cursor: &mut SketchSlice<'_>, is_f32: bool) -> Result<Self, Error> {
+    fn deserialize_impl(cursor: &mut BytesReader<'_>, is_f32: bool) -> Result<Self, Error> {
         let preamble_longs = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_longs"))?;
@@ -2133,14 +2156,9 @@ impl TDigestMut {
             .checked_add(buffered_payload_bytes)
             .ok_or_else(|| Error::deserial("TDigest payload size exceeds the supported size"))?;
         // Check the whole payload once so fixed-width records can be decoded without per-field I/O.
-        let available_bytes = cursor.remaining().len();
-        if available_bytes < required_payload_bytes {
-            return Err(Error::insufficient_data_of(
-                "TDigest payload",
-                format_args!("expected {required_payload_bytes} bytes, got {available_bytes}"),
-            ));
-        }
-        let payload = &cursor.remaining()[..required_payload_bytes];
+        let payload = cursor
+            .read_slice(required_payload_bytes)
+            .map_err(insufficient_data("TDigest payload"))?;
         let (centroid_payload, buffered_payload) = payload.split_at(centroid_payload_bytes);
         let stored_centroids = num_centroids.checked_add(num_buffered).ok_or_else(|| {
             Error::deserial("num_centroids and num_buffered exceed the supported size")
@@ -2197,7 +2215,6 @@ impl TDigestMut {
                 "malformed data: buffered values must be finite and within extrema",
             ));
         }
-        cursor.advance(required_payload_bytes);
         Ok(TDigestMut::from_parts(
             k,
             reverse_merge,
@@ -2210,8 +2227,8 @@ impl TDigestMut {
 
     // compatibility with the format of the reference implementation
     // default byte order of ByteBuffer is used there, which is big endian
-    fn deserialize_compat(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        fn make_error(tag: &'static str) -> impl FnOnce(std::io::Error) -> Error {
+    fn deserialize_compat(cursor: &mut BytesReader<'_>) -> Result<Self, Error> {
+        fn make_error(tag: &'static str) -> impl FnOnce(Error) -> Error {
             move |_| Error::insufficient_data_of("compat format", tag)
         }
 
@@ -2219,7 +2236,7 @@ impl TDigestMut {
         let ty = u32::from(cursor.read_u8().map_err(make_error("type"))?);
         match ty {
             COMPAT_DOUBLE => {
-                fn make_error(tag: &'static str) -> impl FnOnce(std::io::Error) -> Error {
+                fn make_error(tag: &'static str) -> impl FnOnce(Error) -> Error {
                     move |_| Error::insufficient_data_of("compat double format", tag)
                 }
                 // compatibility with asBytes()
@@ -2248,20 +2265,16 @@ impl TDigestMut {
                                 "payload length overflows usize",
                             )
                         })?;
-                let available_bytes = cursor.remaining().len();
-                if available_bytes < required_bytes {
-                    return Err(Error::insufficient_data_of(
-                        "compat centroids",
-                        format_args!("expected {required_bytes} bytes, got {available_bytes}"),
-                    ));
-                }
+                let payload = cursor
+                    .read_slice(required_bytes)
+                    .map_err(insufficient_data("compat centroids"))?;
                 let mut total_weight = 0u64;
                 let mut centroids = Vec::with_capacity(num_centroids);
                 let mut previous_mean = min;
                 let mut centroid_means_valid = true;
-                for _ in 0..num_centroids {
-                    let weight = cursor.read_f64_be().map_err(make_error("weight"))?;
-                    let mean = cursor.read_f64_be().map_err(make_error("mean"))?;
+                for chunk in payload.chunks_exact(2 * size_of::<f64>()) {
+                    let weight = f64::from_be_bytes(chunk[..8].try_into().unwrap());
+                    let mean = f64::from_be_bytes(chunk[8..16].try_into().unwrap());
                     let weight =
                         check_compat_weight(weight, "centroid weight in compat double format")?;
                     centroid_means_valid &=
@@ -2286,7 +2299,7 @@ impl TDigestMut {
                 ))
             }
             COMPAT_FLOAT => {
-                fn make_error(tag: &'static str) -> impl FnOnce(std::io::Error) -> Error {
+                fn make_error(tag: &'static str) -> impl FnOnce(Error) -> Error {
                     move |_| Error::insufficient_data_of("compat float format", tag)
                 }
                 // COMPAT_FLOAT: compatibility with asSmallBytes()
@@ -2319,20 +2332,16 @@ impl TDigestMut {
                                 "payload length overflows usize",
                             )
                         })?;
-                let available_bytes = cursor.remaining().len();
-                if available_bytes < required_bytes {
-                    return Err(Error::insufficient_data_of(
-                        "compat centroids",
-                        format_args!("expected {required_bytes} bytes, got {available_bytes}"),
-                    ));
-                }
+                let payload = cursor
+                    .read_slice(required_bytes)
+                    .map_err(insufficient_data("compat centroids"))?;
                 let mut total_weight = 0u64;
                 let mut centroids = Vec::with_capacity(num_centroids);
                 let mut previous_mean = min;
                 let mut centroid_means_valid = true;
-                for _ in 0..num_centroids {
-                    let weight = cursor.read_f32_be().map_err(make_error("weight"))? as f64;
-                    let mean = cursor.read_f32_be().map_err(make_error("mean"))? as f64;
+                for chunk in payload.chunks_exact(2 * size_of::<f32>()) {
+                    let weight = f32::from_be_bytes(chunk[..4].try_into().unwrap()) as f64;
+                    let mean = f32::from_be_bytes(chunk[4..8].try_into().unwrap()) as f64;
                     let weight =
                         check_compat_weight(weight, "centroid weight in compat float format")?;
                     centroid_means_valid &=
@@ -2358,6 +2367,57 @@ impl TDigestMut {
             }
             ty => Err(Error::deserial(format!("unknown TDigest compat type {ty}"))),
         }
+    }
+}
+
+/// A deserializer for DataSketches and reference implementation t-digest images.
+///
+/// It implements [`Deserializer`] and [`FrameDeserializer`] for [`TDigest`] and [`TDigestMut`].
+#[derive(Debug, Clone)]
+pub struct TDigestDeserializer {
+    is_f32: bool,
+}
+
+impl TDigestDeserializer {
+    /// Creates a deserializer for double-precision DataSketches images and auto-detected reference
+    /// images.
+    pub fn f64() -> Self {
+        Self { is_f32: false }
+    }
+
+    /// Creates a deserializer for compact DataSketches C++ `tdigest<float>` images, which encode
+    /// centroid means and weights as `(f32, u32)`.
+    pub fn f32() -> Self {
+        Self { is_f32: true }
+    }
+}
+
+impl Deserializer<TDigestMut> for TDigestDeserializer {
+    fn deserialize(self, bytes: &[u8]) -> Result<TDigestMut, Error> {
+        BytesReader::decode_complete(bytes, "TDigest", |cursor| {
+            TDigestMut::deserialize_impl(cursor, self.is_f32)
+        })
+    }
+}
+
+impl FrameDeserializer<TDigestMut> for TDigestDeserializer {
+    fn deserialize_frame(self, bytes: &[u8]) -> Result<(TDigestMut, &[u8]), Error> {
+        BytesReader::decode_frame(bytes, |cursor| {
+            TDigestMut::deserialize_impl(cursor, self.is_f32)
+        })
+    }
+}
+
+impl Deserializer<TDigest> for TDigestDeserializer {
+    fn deserialize(self, bytes: &[u8]) -> Result<TDigest, Error> {
+        TDigestMut::deserialize_with(bytes, self).map(TDigestMut::freeze)
+    }
+}
+
+impl FrameDeserializer<TDigest> for TDigestDeserializer {
+    fn deserialize_frame(self, bytes: &[u8]) -> Result<(TDigest, &[u8]), Error> {
+        let (digest, remaining) = TDigestMut::deserialize_frame_with(bytes, self)?;
+        Ok((digest.freeze(), remaining))
     }
 }
 

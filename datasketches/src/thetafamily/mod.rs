@@ -17,8 +17,10 @@
 
 #[cfg(feature = "aod")]
 pub mod aod;
+#[cfg(feature = "aos")]
+pub mod aos;
 mod common;
-#[cfg(any(feature = "theta", feature = "tuple"))]
+#[cfg(any(feature = "aos", feature = "theta", feature = "tuple"))]
 mod entry;
 #[cfg(feature = "theta")]
 pub mod theta;

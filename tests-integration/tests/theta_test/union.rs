@@ -31,8 +31,12 @@ use tests_integration::ZERO_HASH_SEED;
 
 #[test]
 fn builder_validates_configuration_at_build() {
+    let error = ThetaUnionBuilder::default().lg_k(3).build().unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+
     let error = ThetaUnionBuilder::default().lg_k(27).build().unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+    ThetaUnionBuilder::default().lg_k(4).build().unwrap();
 
     let error = ThetaUnionBuilder::default()
         .sampling_probability(0.0)
@@ -458,24 +462,11 @@ fn test_trim_to_k() {
     let result = union.to_sketch(true);
 
     assert_eq!(result.num_retained(), 1024);
-}
 
-#[test]
-fn test_mixed_lg_k_union_compacts_result_storage() {
-    let large_exact = sketch_with_range(16, 0, 50_000);
-    let small_estimated = sketch_with_range(5, 0, 100_000);
-
-    let mut union = ThetaUnionBuilder::default().lg_k(16).build().unwrap();
-    union.update(&large_exact).unwrap();
-    union.update(&small_estimated).unwrap();
-
-    for ordered in [false, true] {
-        let result = union.to_sketch(ordered);
-        assert_that!(
-            result.estimated_size(),
-            le(result.num_retained().next_power_of_two().max(4) * size_of::<u64>()),
-        );
-    }
+    let mut small = ThetaUnionBuilder::default().lg_k(4).build().unwrap();
+    small.update(&hi_sketch).unwrap();
+    small.update(&lo_sketch).unwrap();
+    assert_eq!(small.to_sketch(true).num_retained(), 16);
 }
 
 #[derive(Clone, Copy, Debug)]

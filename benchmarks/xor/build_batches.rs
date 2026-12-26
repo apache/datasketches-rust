@@ -39,7 +39,7 @@ fn build<F>(bencher: Bencher, cardinality: usize, build: impl Fn(&[u64]) -> F) {
 pub fn register(runner: &mut Runner) {
     // Use xorf's initial seed for each constructor.
     for (cardinality, rounds) in [(128, 10_000), (16_384, 40), (50_000, 12)] {
-        runner.compare(
+        runner.compare_peers(
             &format!("xor::build_batches::8/{cardinality}"),
             rounds,
             &[

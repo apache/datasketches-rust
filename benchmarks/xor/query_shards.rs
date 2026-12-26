@@ -96,7 +96,7 @@ pub fn register(runner: &mut Runner) {
     ] {
         for cardinality in [128, 16_384] {
             for (name, present) in [("present", true), ("absent", false)] {
-                runner.compare(
+                runner.compare_peers(
                     &format!("xor::query_shards::{bits}_{name}/{cardinality}"),
                     20_000,
                     &[

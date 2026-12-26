@@ -23,8 +23,8 @@ use crate::req::compactor::Compactor;
 
 /// Iterator over (item, weight) pairs in a REQ sketch.
 ///
-/// Provides access to all items in the sketch along with their weights,
-/// which depend on the level of the compactor they're stored in.
+/// Provides access to all items in the sketch along with their weights, which depend on the level
+/// of the compactor they're stored in.
 ///
 /// Items are borrowed from the sketch, so iteration does not clone or allocate.
 #[must_use = "iterators are lazy and do nothing unless consumed"]
@@ -33,6 +33,17 @@ pub struct ReqSketchIterator<'a, T> {
     current_level: usize,
     current_level_iter: Option<std::slice::Iter<'a, T>>,
     current_weight: u64,
+}
+
+impl<T> Clone for ReqSketchIterator<'_, T> {
+    fn clone(&self) -> Self {
+        Self {
+            compactors: self.compactors,
+            current_level: self.current_level,
+            current_level_iter: self.current_level_iter.clone(),
+            current_weight: self.current_weight,
+        }
+    }
 }
 
 impl<T> fmt::Debug for ReqSketchIterator<'_, T> {

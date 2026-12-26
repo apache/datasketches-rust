@@ -27,9 +27,8 @@ use googletest::assert_that;
 use googletest::prelude::all;
 use googletest::prelude::ge;
 use googletest::prelude::le;
-
-use super::ReqF64;
-use super::req_f64;
+use tests_integration::ReqF64;
+use tests_integration::req_f64;
 
 #[test]
 fn bounds_are_nested_and_in_unit_interval() -> Result<(), Error> {

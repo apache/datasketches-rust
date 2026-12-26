@@ -22,7 +22,6 @@ use crate::common::ResizeFactor;
 use crate::error::Error;
 use crate::thetafamily::common::hash_table::RawHashTable;
 use crate::thetafamily::common::hash_table::TableSlots;
-use crate::thetafamily::common::hash_table::lg_size_from_count_for_rebuild;
 use crate::thetafamily::entry::SketchEntry;
 use crate::thetafamily::entry::sketch_state::CompactSketchState;
 
@@ -108,21 +107,10 @@ impl<E: SketchEntry> SketchHashTable<E> {
         )
     }
 
-    pub fn for_set_operation(
-        lg_cur_size: u8,
-        lg_nom_size: u8,
-        retention_theta: u64,
-        seed: u64,
-        seed_hash: u16,
-    ) -> Self {
-        Self::for_set_operation_with_slots(
-            lg_cur_size,
-            lg_nom_size,
-            retention_theta,
-            seed,
-            seed_hash,
-            |n| std::iter::repeat_with(|| None).take(n).collect(),
-        )
+    pub fn for_intersection(count: usize, retention_theta: u64, seed: u64, seed_hash: u16) -> Self {
+        Self::for_intersection_with_slots(count, retention_theta, seed, seed_hash, |n| {
+            std::iter::repeat_with(|| None).take(n).collect()
+        })
     }
 
     pub fn upsert_entry<F>(&mut self, hash: u64, f: F) -> bool
@@ -199,9 +187,5 @@ impl<E: SketchEntry> SketchHashTable<E> {
         debug_assert_eq!(len, self.num_retained());
         hashes.truncate(len);
         hashes
-    }
-
-    pub fn lg_size_from_count_for_rebuild(count: usize, load_factor: f64) -> u8 {
-        lg_size_from_count_for_rebuild(count, load_factor)
     }
 }

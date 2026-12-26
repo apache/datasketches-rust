@@ -22,7 +22,6 @@ use crate::hash::DEFAULT_UPDATE_SEED;
 use crate::theta::CompactThetaSketch;
 use crate::theta::ThetaSketchView;
 use crate::theta::hash_table::ThetaEntry;
-use crate::thetafamily::entry::intersection::IntersectionMergePolicy;
 use crate::thetafamily::entry::intersection::IntersectionState;
 
 /// Stateful intersection operator for Theta sketches.
@@ -30,8 +29,9 @@ use crate::thetafamily::entry::intersection::IntersectionState;
 /// A newly created operator has no result. [`has_result`](Self::has_result) returns `false` and
 /// [`to_sketch`](Self::to_sketch) returns `None` until the first successful
 /// [`update`](Self::update).
+#[derive(Clone)]
 pub struct ThetaIntersection {
-    state: IntersectionState<ThetaEntry, NoopIntersectionPolicy>,
+    state: IntersectionState<ThetaEntry>,
 }
 
 impl fmt::Debug for ThetaIntersection {
@@ -46,13 +46,6 @@ impl Default for ThetaIntersection {
     }
 }
 
-#[derive(Debug)]
-struct NoopIntersectionPolicy;
-
-impl IntersectionMergePolicy<ThetaEntry> for NoopIntersectionPolicy {
-    fn merge(&self, _existing: &mut ThetaEntry, _incoming: ThetaEntry) {}
-}
-
 impl ThetaIntersection {
     /// Creates a new intersection operator for the given `seed`.
     ///
@@ -61,23 +54,21 @@ impl ThetaIntersection {
     /// Returns an error if the computed seed hash is zero.
     pub fn with_seed(seed: u64) -> Result<Self, Error> {
         Ok(Self {
-            state: IntersectionState::new(seed, NoopIntersectionPolicy)?,
+            state: IntersectionState::new(seed)?,
         })
     }
 
     /// Updates the intersection with a given sketch.
     ///
-    /// The intersection can be viewed as starting from the "universe" set,
-    /// and every update can reduce the current set to leave the overlapping
-    /// subset only.
+    /// The intersection can be viewed as starting from the "universe" set, and every update can
+    /// reduce the current set to leave the overlapping subset only.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if a non-empty `sketch` has a different seed hash or its retained
-    /// entries are inconsistent with its metadata.
+    /// Returns `InvalidArgument` if a non-empty input has a different seed hash or a duplicate hash
+    /// is encountered while building the result. An error leaves the intersection unchanged.
     pub fn update<'a>(&mut self, sketch: impl Into<ThetaSketchView<'a>>) -> Result<(), Error> {
-        let sketch = sketch.into();
-        self.state.update(sketch)
+        self.state.update(sketch.into(), |_, _| {})
     }
 
     /// Returns `true` after the first successful [`update`](Self::update).

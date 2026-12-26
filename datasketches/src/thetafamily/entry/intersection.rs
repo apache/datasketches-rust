@@ -15,36 +15,23 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use std::borrow::Borrow;
 use std::fmt;
 
 use crate::error::Error;
 use crate::error::ErrorKind;
-use crate::hash::check_seed_hash;
 use crate::hash::compute_seed_hash;
-use crate::thetafamily::common::constants::HASH_TABLE_REBUILD_THRESHOLD;
 use crate::thetafamily::common::constants::MAX_THETA;
-use crate::thetafamily::entry::EntrySketch;
 use crate::thetafamily::entry::SketchEntry;
+use crate::thetafamily::entry::SketchView;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
 use crate::thetafamily::entry::sketch_state::CompactSketchState;
 use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
 
-/// Merges an incoming entry into an existing entry with the same hash.
-///
-/// For plain Theta entries there is nothing to merge (the entry is only a hash); tuple entries
-/// combine their summaries.
-pub trait IntersectionMergePolicy<E> {
-    fn merge(&self, existing: &mut E, incoming: E);
-}
-
-/// Generic state machine shared by Theta and Tuple intersections.
-///
-/// `E` is the retained entry type. `P` defines how equal-hash entries are combined; it is only
-/// exercised for keys present in both the running intersection and the incoming sketch.
-#[derive(Debug)]
-pub struct IntersectionState<E, P> {
+/// Shared state for Theta and Tuple intersections.
+#[derive(Debug, Clone)]
+pub struct IntersectionState<E> {
     table: SketchHashTable<E>,
-    policy: P,
     result_state: IntersectionResultState,
 }
 
@@ -56,179 +43,121 @@ enum IntersectionResultState {
     NonEmpty,
 }
 
-impl<E, P> IntersectionState<E, P>
-where
-    E: SketchEntry,
-{
-    /// Creates a new intersection operator for the given `seed` and entry-merge `policy`.
-    pub fn new(seed: u64, policy: P) -> Result<Self, Error> {
+impl<E: SketchEntry> IntersectionState<E> {
+    /// Creates a new intersection operator for the given `seed`.
+    pub fn new(seed: u64) -> Result<Self, Error> {
         let seed_hash = compute_seed_hash(seed, ErrorKind::InvalidArgument)?;
         Ok(Self {
             result_state: IntersectionResultState::Uninitialized,
-            table: SketchHashTable::for_set_operation(0, 0, MAX_THETA, seed, seed_hash),
-            policy,
+            table: SketchHashTable::for_intersection(0, MAX_THETA, seed, seed_hash),
         })
     }
 
     /// Updates the intersection with a given sketch.
     ///
-    /// The intersection can be viewed as starting from the "universe" set, and every update
-    /// reduces the current set to the keys it shares with `sketch`.
-    pub fn update<S>(&mut self, sketch: S) -> Result<(), Error>
+    /// The intersection can be viewed as starting from the "universe" set, and every update reduces
+    /// the current set to the keys it shares with `sketch`.
+    pub fn update<S, Merge>(&mut self, sketch: S, merge: Merge) -> Result<(), Error>
     where
-        S: EntrySketch<Entry = E>,
+        S: SketchView<Entry = E>,
+        Merge: Fn(&mut E, &E),
         E: Clone,
-        P: IntersectionMergePolicy<E>,
     {
-        let table_without_entries = |table: &SketchHashTable<E>, retention_theta| {
-            SketchHashTable::for_set_operation(
-                0,
-                0,
-                retention_theta,
-                table.seed(),
-                table.seed_hash(),
-            )
-        };
-
+        let metadata = sketch.checked_metadata(self.table.seed_hash(), "intersection update")?;
         if self.result_state == IntersectionResultState::Empty {
             return Ok(());
         }
 
-        let (seed_hash, input_theta, input_ordered, input_num_retained) = match sketch.metadata() {
-            ThetaFamilySketchMetadata::Empty => {
-                self.result_state = IntersectionResultState::Empty;
-                self.table = table_without_entries(&self.table, MAX_THETA);
-                return Ok(());
-            }
-            ThetaFamilySketchMetadata::NonEmpty {
-                seed_hash,
-                theta,
-                ordered,
-                num_retained,
-            } => (seed_hash, theta, ordered, num_retained),
-        };
-
-        check_seed_hash(
-            self.table.seed_hash(),
-            seed_hash,
-            "intersection update",
-            ErrorKind::InvalidArgument,
-        )?;
-
-        let result_theta = self.table.retention_theta().min(input_theta);
-        self.table.set_retention_theta(result_theta);
-
-        if self.result_state == IntersectionResultState::NonEmpty && self.table.num_retained() == 0
-        {
-            return Ok(());
-        }
-
-        if input_num_retained == 0 {
-            self.result_state = IntersectionResultState::NonEmpty;
-            self.table = table_without_entries(&self.table, result_theta);
-            return Ok(());
-        }
-
-        // first update, copy incoming entries
-        if self.result_state == IntersectionResultState::Uninitialized {
-            self.result_state = IntersectionResultState::NonEmpty;
-            let lg_size = SketchHashTable::<E>::lg_size_from_count_for_rebuild(
-                input_num_retained,
-                HASH_TABLE_REBUILD_THRESHOLD,
-            );
-            // The retained count is at least one here, so lg_size >= 1 and lg_size - 1 below
-            // cannot underflow.
-            debug_assert!(lg_size >= 1);
-            self.table = SketchHashTable::for_set_operation(
-                lg_size,
-                lg_size - 1,
-                result_theta,
+        let ThetaFamilySketchMetadata::NonEmpty {
+            theta,
+            ordered,
+            num_retained,
+            ..
+        } = metadata
+        else {
+            self.table = SketchHashTable::for_intersection(
+                0,
+                MAX_THETA,
                 self.table.seed(),
                 self.table.seed_hash(),
             );
-            for entry in sketch.entries() {
-                let hash = entry.hash();
-                if !self.table.upsert_entry(hash, |existing| match existing {
-                    Some(_) => None,
-                    None => Some(entry),
-                }) {
+            self.result_state = IntersectionResultState::Empty;
+            return Ok(());
+        };
+
+        let theta = self.table.retention_theta().min(theta);
+        if self.result_state == IntersectionResultState::NonEmpty && self.table.num_retained() == 0
+        {
+            self.table.set_retention_theta(theta);
+            return Ok(());
+        }
+
+        if num_retained == 0 || self.result_state == IntersectionResultState::Uninitialized {
+            self.table = self.build_table(
+                theta,
+                num_retained,
+                sketch.entries().map(|entry| entry.borrow().clone()),
+            )?;
+            self.result_state = IntersectionResultState::NonEmpty;
+            return Ok(());
+        }
+
+        let max_matches = self.table.num_retained().min(num_retained);
+        let mut matches = Vec::with_capacity(max_matches);
+        for entry in sketch.entries() {
+            let entry = entry.borrow();
+            let hash = entry.hash();
+            if hash >= theta {
+                if ordered {
+                    break;
+                }
+                continue;
+            }
+            if let Some(existing) = self.table.entry(hash) {
+                // Repeated keys in an unordered input must not grow the buffer past the smaller
+                // set.
+                if matches.len() == max_matches {
                     return Err(Error::invalid_argument(
-                        "Insert entries from sketch fail, possibly corrupted input sketch",
+                        "duplicate hash in intersection input",
                     ));
                 }
-            }
-            // Safety check.
-            if self.table.num_retained() != input_num_retained {
-                return Err(Error::invalid_argument(
-                    "num entries mismatch, possibly corrupted input sketch",
-                ));
-            }
-        } else {
-            let max_matches = self.table.num_retained().min(input_num_retained);
-            let mut matched_entries = Vec::with_capacity(max_matches);
-            let mut count = 0;
-            for entry in sketch.entries() {
-                let hash = entry.hash();
-                if hash < self.table.retention_theta() {
-                    if let Some(existing) = self.table.entry(hash) {
-                        if matched_entries.len() == max_matches {
-                            return Err(Error::invalid_argument(
-                                "max matches exceeded, possibly corrupted input sketch",
-                            ));
-                        }
-                        let mut merged = existing.clone();
-                        self.policy.merge(&mut merged, entry);
-                        matched_entries.push(merged);
-                    }
-                } else if input_ordered {
-                    break; // early stop for ordered sketches
-                }
-                count += 1;
-            }
-            // Safety check.
-            if count > input_num_retained {
-                return Err(Error::invalid_argument(
-                    "more keys than expected, possibly corrupted input sketch",
-                ));
-            } else if !input_ordered && count < input_num_retained {
-                return Err(Error::invalid_argument(
-                    "fewer keys than expected, possibly corrupted input sketch",
-                ));
-            }
-            if matched_entries.is_empty() {
-                self.table = table_without_entries(&self.table, result_theta);
-                if result_theta == MAX_THETA {
-                    self.result_state = IntersectionResultState::Empty;
-                }
-            } else {
-                let lg_size = SketchHashTable::<E>::lg_size_from_count_for_rebuild(
-                    matched_entries.len(),
-                    HASH_TABLE_REBUILD_THRESHOLD,
-                );
-                // matched_entries is non-empty here (the empty case is handled above), so
-                // lg_size >= 1 and lg_size - 1 below cannot underflow.
-                debug_assert!(lg_size >= 1);
-                self.table = SketchHashTable::for_set_operation(
-                    lg_size,
-                    lg_size - 1,
-                    result_theta,
-                    self.table.seed(),
-                    self.table.seed_hash(),
-                );
-                for entry in matched_entries {
-                    let hash = entry.hash();
-                    if !self.table.upsert_entry(hash, |existing| match existing {
-                        Some(_) => None,
-                        None => Some(entry),
-                    }) {
-                        return Err(Error::invalid_argument(
-                            "duplicate key, possibly corrupted input sketch",
-                        ));
-                    }
-                }
+                let mut merged = existing.clone();
+                merge(&mut merged, entry);
+                matches.push(merged);
             }
         }
+
+        self.table = self.build_table(theta, matches.len(), matches)?;
+        if self.table.num_retained() == 0 && theta == MAX_THETA {
+            self.result_state = IntersectionResultState::Empty;
+        }
         Ok(())
+    }
+
+    // The input view and the buffer of matches both give an exact count up front.
+    // Build separately so a duplicate in an unordered image leaves the old result intact.
+    fn build_table(
+        &self,
+        theta: u64,
+        count: usize,
+        entries: impl IntoIterator<Item = E>,
+    ) -> Result<SketchHashTable<E>, Error> {
+        let mut table = SketchHashTable::for_intersection(
+            count,
+            theta,
+            self.table.seed(),
+            self.table.seed_hash(),
+        );
+        for entry in entries {
+            let Some((slot, false)) = table.probe_slot(entry.hash()) else {
+                return Err(Error::invalid_argument(
+                    "duplicate hash in intersection input",
+                ));
+            };
+            table.slots_mut()[slot] = Some(entry);
+            table.finish_presized_insert();
+        }
+        Ok(table)
     }
 
     /// Returns whether this operator has received at least one update.
@@ -238,7 +167,13 @@ where
 
     /// Returns an estimate of memory usage in bytes.
     pub fn estimated_size(&self) -> usize {
-        size_of::<P>() + self.table.estimated_size()
+        self.table.estimated_size()
+    }
+
+    /// Iterates over the retained entries by reference.
+    #[cfg(feature = "aos")]
+    pub fn iter_entries(&self) -> impl Iterator<Item = &E> {
+        self.table.iter_entries()
     }
 
     /// Formats a concise diagnostic summary for Theta-family intersection operators.

@@ -17,8 +17,8 @@
 
 //! HyperLogLog sketches for estimating the number of distinct values.
 //!
-//! Use [`HllSketch`] to collect values and [`HllUnion`] to combine sketches.
-//! [`HllType`] controls register storage; `lg_k` controls the register count and accuracy.
+//! Use [`HllSketch`] to collect values and [`HllUnion`] to combine sketches. [`HllType`] controls
+//! register storage; `lg_k` controls the register count and accuracy.
 //!
 //! The binary serialization format supports cross-language interchange.
 //!
@@ -92,8 +92,8 @@ pub use self::union::HllUnion;
 
 /// Storage representation for HLL registers.
 ///
-/// For the same `lg_k` and input, all three types produce the same estimates.
-/// They trade memory usage against update speed.
+/// For the same `lg_k` and input, all three types produce the same estimates. They trade memory
+/// usage against update speed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HllType {
     /// Uses 4 bits per HLL bucket and has the smallest storage footprint.
@@ -120,8 +120,8 @@ const RESIZE_DENOMINATOR: u32 = 4;
 /// A reusable hash of an input value for HLL sketches.
 ///
 /// Compute a coupon once with [`Coupon::from_value`] and pass it to
-/// [`HllSketch::update_with_coupon`] or [`HllSketch::update_with_coupons`] on sketches
-/// with any `lg_k` or [`HllType`].
+/// [`HllSketch::update_with_coupon`] or [`HllSketch::update_with_coupons`] on sketches with any
+/// `lg_k` or [`HllType`].
 ///
 /// See the [module level documentation](crate::hll) for more.
 ///
@@ -179,13 +179,9 @@ impl Coupon {
         value.hash(&mut hasher);
         let (lo, hi) = hasher.finish128();
 
-        let addr26 = lo as u32 & KEY_MASK_26;
-        let lz = hi.leading_zeros();
-        // Register values must fit in six bits; zero is reserved for empty slots.
-        let capped = lz.min(62);
-        let value = capped + 1;
-
-        Coupon((value << KEY_BITS_26) | addr26)
+        // The one-based register rank must fit in six bits.
+        let rank = hi.leading_zeros() as u8 + 1;
+        Self::pack(lo as u32, rank.min(63))
     }
 
     #[inline(always)]

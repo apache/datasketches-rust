@@ -471,12 +471,12 @@ fn cont_classic_ub(num_samples: u64, theta: f64, num_std_devs: f64) -> f64 {
     center + d
 }
 
-/// This is a special purpose calculator for NStar, using a computational strategy inspired
-/// by its Bayesian definition.
+/// This is a special purpose calculator for NStar, using a computational strategy inspired by its
+/// Bayesian definition.
 ///
 /// This function is only appropriate for a very limited set of inputs. The procedure
-/// `compute_approx_binomial_lower_bound()` below does in fact only call it for suitably
-/// limited inputs.
+/// `compute_approx_binomial_lower_bound()` below does in fact only call it for suitably limited
+/// inputs.
 ///
 /// # Limitations
 ///
@@ -530,8 +530,8 @@ fn special_n_star(num_samples: u64, p: f64, delta: f64) -> Result<u64, Error> {
     Ok(m - 1)
 }
 
-/// The following procedure has very limited applicability.
-/// The above remarks about `special_n_star()` also apply here.
+/// The following procedure has very limited applicability. The above remarks about
+/// `special_n_star()` also apply here.
 ///
 /// # Arguments
 ///
@@ -591,8 +591,8 @@ fn special_n_prime_f(num_samples: u64, p: f64, delta: f64) -> Result<u64, Error>
     special_n_prime_b(num_samples + 1, p, delta)
 }
 
-/// Computes an approximation to the lower bound of a Frequentist confidence interval
-/// based on the tails of the Binomial distribution.
+/// Computes an approximation to the lower bound of a Frequentist confidence interval based on the
+/// tails of the Binomial distribution.
 fn compute_approx_binomial_lower_bound(
     num_samples: u64,
     theta: f64,
@@ -606,7 +606,7 @@ fn compute_approx_binomial_lower_bound(
     }
     if num_samples == 1 {
         let delta = num_std_dev.tail_probability();
-        let raw_lb = (1.0 - delta).ln() / (1.0 - theta).ln();
+        let raw_lb = (-delta).ln_1p() / (-theta).ln_1p();
         return raw_lb.floor(); // round down
     }
     if num_samples > 120 {
@@ -632,8 +632,8 @@ fn compute_approx_binomial_lower_bound(
     special_n_star(num_samples, theta, delta).unwrap_or(num_samples) as f64 // no need to round
 }
 
-/// Computes an approximation to the upper bound of a Frequentist confidence interval based
-/// on the tails of the Binomial distribution.
+/// Computes an approximation to the upper bound of a Frequentist confidence interval based on the
+/// tails of the Binomial distribution.
 fn compute_approx_binomial_upper_bound(
     num_samples: u64,
     theta: f64,
@@ -644,7 +644,7 @@ fn compute_approx_binomial_upper_bound(
     }
     if num_samples == 0 {
         let delta = num_std_dev.tail_probability();
-        let raw_ub = delta.ln() / (1.0 - theta).ln();
+        let raw_ub = delta.ln() / (-theta).ln_1p();
         return raw_ub.ceil(); // round up
     }
     if num_samples > 120 {
@@ -850,6 +850,14 @@ mod tests {
 
         let result = upper_bound(n, theta, NumStdDev::One, false).unwrap();
         assert_eq!(result, (n + 1) as f64);
+
+        // At this scale (1 - theta)^n is indistinguishable from exp(-n * theta).
+        let theta = 2.0_f64.powi(-60);
+        let delta = NumStdDev::One.tail_probability();
+        let upper = upper_bound(0, theta, NumStdDev::One, false).unwrap();
+        let lower = lower_bound(1, theta, NumStdDev::One).unwrap();
+        assert_that!((-upper * theta).exp(), near(delta, TOL));
+        assert_that!((-lower * theta).exp(), near(1.0 - delta, TOL));
     }
 
     #[test]

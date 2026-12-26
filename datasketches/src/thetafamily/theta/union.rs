@@ -25,12 +25,12 @@ use crate::theta::ThetaSketchView;
 use crate::theta::hash_table::ThetaEntry;
 use crate::theta::serialization;
 use crate::thetafamily::common::constants::DEFAULT_LG_K;
-use crate::thetafamily::entry::union::UnionMergePolicy;
 use crate::thetafamily::entry::union::UnionState;
 
 /// Stateful union operator for Theta sketches.
+#[derive(Clone)]
 pub struct ThetaUnion {
-    state: UnionState<ThetaEntry, NoopUnionPolicy>,
+    state: UnionState<ThetaEntry>,
 }
 
 impl fmt::Debug for ThetaUnion {
@@ -39,23 +39,14 @@ impl fmt::Debug for ThetaUnion {
     }
 }
 
-#[derive(Debug)]
-struct NoopUnionPolicy;
-
-impl UnionMergePolicy<ThetaEntry> for NoopUnionPolicy {
-    fn merge(&self, _existing: &mut ThetaEntry, _incoming: ThetaEntry) {}
-}
-
 impl ThetaUnion {
     /// Updates this union with the given sketch.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if a non-empty `sketch` has a different seed hash from this
-    /// union.
+    /// Returns `InvalidArgument` if a non-empty `sketch` has a different seed hash from this union.
     pub fn update<'a>(&mut self, sketch: impl Into<ThetaSketchView<'a>>) -> Result<(), Error> {
-        let sketch = sketch.into();
-        self.state.update(sketch)
+        self.state.update(sketch.into(), |_, _| {})
     }
 
     /// Returns this union as a compact sketch.
@@ -70,6 +61,8 @@ impl ThetaUnion {
     /// identical bytes when `ordered` is `true` (`to_sketch(true).serialize()`). When `ordered` is
     /// `false`, retained hashes may appear in a different order. Empty results and exact singletons
     /// always use their canonical encoding.
+    ///
+    /// The serialized data can be read by other DataSketches implementations.
     pub fn serialize(&self, ordered: bool) -> Vec<u8> {
         let state = self.state.to_compact_hash_state(ordered);
         serialization::serialize_compact_uncompressed(&state)
@@ -82,8 +75,8 @@ impl ThetaUnion {
     /// to uncompressed canonical encoding for empty sketches, zero-entry estimation sketches, and
     /// exact singletons.
     ///
-    /// The serialized data can be read by other DataSketches implementations via
-    /// [`CompactThetaSketch::deserialize`] or [`CompactThetaSketch::deserialize_with_seed`].
+    /// The serialized data can be read by other DataSketches implementations. Use
+    /// [`CompactThetaSketch::deserialize_frame`] to read concatenated sketches.
     ///
     /// # Examples
     ///
@@ -101,7 +94,9 @@ impl ThetaUnion {
     /// union.update(&sketch).unwrap();
     ///
     /// let bytes = union.serialize_compressed();
-    /// let restored = CompactThetaSketch::deserialize(&bytes).unwrap();
+    /// let stream = [bytes.as_slice(), bytes.as_slice()].concat();
+    /// let (restored, remaining) = CompactThetaSketch::deserialize_frame(&stream).unwrap();
+    /// assert_eq!(remaining, bytes.as_slice());
     /// assert_eq!(restored.num_retained(), 100);
     /// ```
     pub fn serialize_compressed(&self) -> Vec<u8> {
@@ -163,7 +158,7 @@ impl ThetaUnionBuilder {
         self
     }
 
-    /// Sets the sampling probability.
+    /// Sets the initial uniform sampling probability in `[2^-63, 1.0]`.
     ///
     /// # Examples
     ///
@@ -198,8 +193,8 @@ impl ThetaUnionBuilder {
     ///
     /// # Errors
     ///
-    /// Returns an error if `lg_k` is outside `[5, 26]`, `sampling_probability` is outside
-    /// `(0.0, 1.0]`, or the computed seed hash is zero.
+    /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside
+    /// `[2^-63, 1.0]`, or the computed seed hash is zero.
     ///
     /// # Examples
     ///
@@ -215,7 +210,6 @@ impl ThetaUnionBuilder {
                 self.resize_factor,
                 self.sampling_probability,
                 self.seed,
-                NoopUnionPolicy,
             )?,
         })
     }

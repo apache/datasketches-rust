@@ -15,38 +15,34 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use std::ops::Add;
+
 use crate::error::Error;
 
-/// Marker trait identifying the value types supported by
-/// [`CountMinSketch`](crate::countmin::CountMinSketch).
-pub trait CountMinValue: private::CountMinValue {}
-
-/// Marker trait identifying the unsigned value types supported by
-/// [`CountMinSketch`](crate::countmin::CountMinSketch).
+/// A counter type supported by [`CountMinSketch`](crate::countmin::CountMinSketch).
 ///
-/// This marker enables unsigned-only operations such as halving and decay.
-pub trait UnsignedCountMinValue: CountMinValue + private::UnsignedCountMinValue {}
+/// Implemented for `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, and `u64`.
+pub trait CountMinValue: CountMinValueOps {}
 
-mod private {
-    use std::ops::Add;
+/// An unsigned [`CountMinValue`] that supports halving and decay.
+///
+/// Implemented for `u8`, `u16`, `u32`, and `u64`.
+pub trait UnsignedCountMinValue: CountMinValue + UnsignedCountMinValueOps {}
 
-    use crate::error::Error;
+pub trait CountMinValueOps: Sized + Copy + Ord + Add<Output = Self> {
+    const ZERO: Self;
+    const ONE: Self;
+    const MAX: Self;
 
-    pub trait CountMinValue: Sized + Copy + Ord + Add<Output = Self> {
-        const ZERO: Self;
-        const ONE: Self;
-        const MAX: Self;
+    fn checked_abs(self) -> Option<Self>;
+    fn checked_add(self, other: Self) -> Option<Self>;
+    fn scale_nonnegative(self, factor: f64) -> Self;
+    fn to_bytes(self) -> [u8; 8];
+    fn try_from_bytes(bytes: [u8; 8]) -> Result<Self, Error>;
+}
 
-        fn checked_abs(self) -> Option<Self>;
-        fn checked_add(self, other: Self) -> Option<Self>;
-        fn scale_nonnegative(self, factor: f64) -> Self;
-        fn to_bytes(self) -> [u8; 8];
-        fn try_from_bytes(bytes: [u8; 8]) -> Result<Self, Error>;
-    }
-
-    pub trait UnsignedCountMinValue: CountMinValue {
-        fn halve(self) -> Self;
-    }
+pub trait UnsignedCountMinValueOps {
+    fn halve(self) -> Self;
 }
 
 #[inline]
@@ -72,7 +68,7 @@ fn scale_u64(value: u64, factor: f64) -> u64 {
 
 macro_rules! impl_signed {
     ($name:ty, $min:expr, $max:expr) => {
-        impl private::CountMinValue for $name {
+        impl CountMinValueOps for $name {
             const ZERO: Self = 0;
             const ONE: Self = 1;
             const MAX: Self = $max;
@@ -124,7 +120,7 @@ impl_signed!(i64, i64::MIN, i64::MAX);
 
 macro_rules! impl_unsigned {
     ($name:ty, $max:expr) => {
-        impl private::CountMinValue for $name {
+        impl CountMinValueOps for $name {
             const ZERO: Self = 0;
             const ONE: Self = 1;
             const MAX: Self = $max;
@@ -164,7 +160,7 @@ macro_rules! impl_unsigned {
             }
         }
 
-        impl private::UnsignedCountMinValue for $name {
+        impl UnsignedCountMinValueOps for $name {
             #[inline(always)]
             fn halve(self) -> Self {
                 self >> 1

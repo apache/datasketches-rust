@@ -18,15 +18,14 @@
 use std::convert::identity;
 use std::fmt;
 
-use crate::common::random::random_below;
-use crate::common::random::random_bit;
+use crate::common::random::SplitMix64;
 use crate::error::Error;
 
 const DEFAULT_K: u16 = 128;
 const MIN_K: u16 = 2;
 const MAX_K: u16 = 32_768;
 
-fn merge_and_compact<T: Ord>(left: Vec<T>, right: Vec<T>) -> Vec<T> {
+fn merge_and_compact<T: Ord>(left: Vec<T>, right: Vec<T>, rng: &mut SplitMix64) -> Vec<T> {
     let mut compacted = Vec::with_capacity(left.len());
     let mut left = left.into_iter().peekable();
     let mut right = right.into_iter().peekable();
@@ -42,18 +41,18 @@ fn merge_and_compact<T: Ord>(left: Vec<T>, right: Vec<T>) -> Vec<T> {
         (None, Some(_)) => right.next(),
         (None, None) => None,
     });
-    compacted.extend(merged.skip(usize::from(random_bit())).step_by(2));
+    compacted.extend(merged.skip(usize::from(rng.random_bit())).step_by(2));
     compacted
 }
 
 /// Classic Quantiles sketch for estimating quantiles and ranks.
 ///
-/// A sketch built with [`update`](Self::update) starts sampling when the stream reaches `2 * k` items.
-/// The stream minimum and maximum remain exact at any stream size.
-/// The default is `k = 128`.
+/// A sketch built with [`update`](Self::update) starts sampling when the stream reaches `2 * k`
+/// items. The stream minimum and maximum remain exact at any stream size. The default is `k = 128`.
 #[derive(Clone)]
 pub struct QuantilesSketch<T> {
     k: u16,
+    rng: SplitMix64,
     pub(super) total_weight: u64,
     // Level 0 is the unsorted buffer of unit-weight items. Each occupied level i > 0
     // holds k sorted items of weight 2^i.
@@ -66,11 +65,45 @@ impl<T> QuantilesSketch<T> {
     fn make(k: u16) -> Self {
         Self {
             k,
+            rng: SplitMix64::from_thread_rng(),
             total_weight: 0,
             levels: vec![Vec::new()],
             min_item: None,
             max_item: None,
         }
+    }
+
+    /// Sets the seed for this sketch's compaction random number generator.
+    ///
+    /// By default, each sketch draws its seed from a thread-local stream. With the same crate
+    /// version, toolchain, and platform, identically configured sketches with the same seed replay
+    /// the same compaction choices for the same sequence of operations and inputs. During `merge`,
+    /// the generator belongs to `self`.
+    ///
+    /// `Clone` copies the generator state. Reseed independent clones to avoid correlated compaction
+    /// choices. Derive a distinct seed for each partition you plan to merge. Avoid predictable
+    /// seeds for adversarial inputs.
+    ///
+    /// The generator state is not serialized. In addition, `serialize` writes the base buffer in
+    /// sorted order, while in-memory merges read it in insertion order. A round trip can therefore
+    /// change later merges.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use datasketches::quantiles::QuantilesSketch;
+    ///
+    /// let make = || QuantilesSketch::<i64>::default().with_random_seed(42);
+    /// let (mut a, mut b) = (make(), make());
+    /// for i in 0..1000 {
+    ///     a.update(i);
+    ///     b.update(i);
+    /// }
+    /// assert_eq!(a.serialize(), b.serialize());
+    /// ```
+    pub fn with_random_seed(mut self, seed: u64) -> Self {
+        self.rng = SplitMix64::from_seed(seed);
+        self
     }
 
     /// Creates an empty sketch with accuracy parameter `k`.
@@ -95,6 +128,7 @@ impl<T> QuantilesSketch<T> {
     }
 
     /// Returns the number of input items represented by the sketch, including merged streams.
+    #[doc(alias = "getN")]
     pub fn total_weight(&self) -> u64 {
         self.total_weight
     }
@@ -153,9 +187,9 @@ impl<T> QuantilesSketch<T> {
 
     /// Returns the empirical normalized rank error for rank, quantile, and CDF queries.
     ///
-    /// The formula estimates the 99th percentile of the maximum rank error for the current `k`.
-    /// At the default `k = 128`, the error estimate is about `0.014`.
-    /// A reported rank of `0.95` gives an estimated true rank between `0.936` and `0.964`.
+    /// The formula estimates the 99th percentile of the maximum rank error for the current `k`. At
+    /// the default `k = 128`, the error estimate is about `0.014`. A reported rank of `0.95` gives
+    /// an estimated true rank between `0.936` and `0.964`.
     pub fn normalized_rank_error(&self) -> f64 {
         1.576 / f64::from(self.k).powf(0.9726)
     }
@@ -211,7 +245,7 @@ impl<T: Clone + Ord> QuantilesSketch<T> {
                 *current = items;
                 return;
             }
-            items = merge_and_compact(std::mem::take(current), items);
+            items = merge_and_compact(std::mem::take(current), items, &mut self.rng);
             level += 1;
         }
         self.levels.push(items);
@@ -222,7 +256,7 @@ impl<T: Clone + Ord> QuantilesSketch<T> {
         base.push(item);
         if base.len() == 2 * usize::from(self.k) {
             base.sort_unstable();
-            let offset = usize::from(random_bit());
+            let offset = usize::from(self.rng.random_bit());
             let compacted = base.drain(..).skip(offset).step_by(2).collect();
             self.propagate_level(1, compacted);
         }
@@ -252,7 +286,7 @@ impl<T: Clone + Ord> QuantilesSketch<T> {
             if items.len() == 0 {
                 continue;
             }
-            let offset = random_below(stride);
+            let offset = self.rng.random_below(stride);
             let sampled = items.skip(offset).step_by(stride).map(&into_item).collect();
             self.propagate_level(level + 1 + level_shift, sampled);
         }
@@ -276,10 +310,9 @@ impl<T: Clone + Ord> QuantilesSketch<T> {
 
     /// Merges another sketch into this one.
     ///
-    /// Merging an empty `other` has no effect.
-    /// If `other` is exact, its items are added using this sketch's `k`.
-    /// If `other` is in estimation mode, the merged sketch uses the smaller of the two `k` values.
-    /// This also applies to empty or exact destinations.
+    /// Merging an empty `other` has no effect. If `other` is exact, its items are added using this
+    /// sketch's `k`. If `other` is in estimation mode, the merged sketch uses the smaller of the
+    /// two `k` values. This also applies to empty or exact destinations.
     ///
     /// # Panics
     ///

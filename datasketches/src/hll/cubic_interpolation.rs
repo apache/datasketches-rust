@@ -15,8 +15,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Four-point Lagrange interpolation for the HLL correction tables.
-//! The X coordinates must be strictly increasing.
+//! Four-point Lagrange interpolation for the HLL correction tables. The X coordinates must be
+//! strictly increasing.
 
 pub fn using_x_and_y_tables(x_arr: &[f64], y_arr: &[f64], x: f64) -> f64 {
     debug_assert!(x_arr.len() >= 4 && x_arr.len() == y_arr.len());

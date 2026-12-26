@@ -15,9 +15,16 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! ArrayOfDoubles extends Theta distinct-count estimation with fixed-size `f64` vector summaries
+//! ArrayOfNumbers extends Theta distinct-count estimation with fixed-width numeric vector summaries
 //! stored in contiguous arrays. Each update supplies `num_values` values, and repeated or unioned
 //! keys combine values element by element.
+//!
+//! Supported element types are `f32` and `f64` ([`ArrayOfNumbersValue`]). For compatibility with
+//! `ArrayOfDoubles`, call `build::<f64>()` on [`ArrayOfNumbersSketchBuilder`] or
+//! [`ArrayOfNumbersUnionBuilder`] and use `f64` for the element type in generic APIs.
+//!
+//! `num_values` counts elements, not bytes. Compact images do not tag the element type, so callers
+//! must deserialize with the correct `T`.
 //!
 //! # Cross-language hashing
 //!
@@ -32,21 +39,27 @@
 //!
 //! # Cross-language compatibility
 //!
-//! * Interchange uses the compact ArrayOfDoubles binary format (`Family::TUPLE`, `sketch_type =
-//!   3`). DataSketches Java's updatable `ArrayOfDoublesUpdatableSketch.toByteArray()` (`sketch_type
-//!   = 2`) and `ArrayOfDoublesUnion.toByteArray()` (`sketch_type = 4`) must be compacted via
-//!   `.compact()` or `.getResult()` before deserializing in Rust, C++, or Go.
-//! * DataSketches Java reads `num_values` as a signed byte and accepts only `1..=127`. Values in
-//!   `128..=255` can be exchanged with DataSketches C++ and Go, but not DataSketches Java.
+//! `ArrayOfNumbersSketch<f64>` corresponds to `ArrayOfDoublesSketch` in DataSketches Java and Go
+//! and `array_of_doubles_sketch` (`array_tuple_sketch<array<double>>`) in DataSketches C++.
+//! `ArrayOfNumbersSketch<f32>` corresponds to `array_tuple_sketch<array<float>>` in DataSketches
+//! C++ and `ArrayOfNumbersSketch[float32]` in DataSketches Go.
+//!
+//! * Interchange uses the compact ArrayOfNumbers format (`Family::TUPLE`, `sketch_type = 3`).
+//!   DataSketches Java's `ArrayOfDoublesUpdatableSketch.toByteArray()` (`sketch_type = 2`) and
+//!   `ArrayOfDoublesUnion.toByteArray()` (`sketch_type = 4`) must be compacted via `.compact()` or
+//!   `.getResult()` before deserializing in Rust, C++, or Go.
+//! * DataSketches Java supports only `f64` and reads `num_values` as a signed byte, accepting only
+//!   `1..=127`. Values in `128..=255`, and all `f32` images, can be exchanged with DataSketches C++
+//!   and Go, but not DataSketches Java.
 //!
 //! # Examples
 //!
 //! ```
-//! use datasketches::aod::ArrayOfDoublesSketchBuilder;
+//! use datasketches::aod::ArrayOfNumbersSketchBuilder;
 //!
-//! let mut sketch = ArrayOfDoublesSketchBuilder::default()
+//! let mut sketch = ArrayOfNumbersSketchBuilder::default()
 //!     .num_values(2)
-//!     .build()?;
+//!     .build::<f32>()?;
 //! sketch.update("apple", [1.0, 10.0])?;
 //! sketch.update("apple", [2.0, 20.0])?;
 //!
@@ -55,6 +68,7 @@
 //! assert_eq!(entry.values(), &[3.0, 30.0]);
 //! # Ok::<(), datasketches::error::Error>(())
 //! ```
+#![doc(alias = "ArrayOfDoubles")]
 
 mod a_not_b;
 mod hash_table;
@@ -64,13 +78,13 @@ mod serialization;
 mod sketch;
 mod union;
 
-pub use self::a_not_b::ArrayOfDoublesANotB;
-pub use self::intersection::ArrayOfDoublesIntersection;
-pub use self::policy::ArrayOfDoublesCombiner;
-pub use self::sketch::ArrayOfDoublesEntry;
-pub use self::sketch::ArrayOfDoublesSketch;
-pub use self::sketch::ArrayOfDoublesSketchBuilder;
-pub use self::sketch::ArrayOfDoublesSketchView;
-pub use self::sketch::CompactArrayOfDoublesSketch;
-pub use self::union::ArrayOfDoublesUnion;
-pub use self::union::ArrayOfDoublesUnionBuilder;
+pub use self::a_not_b::ArrayOfNumbersANotB;
+pub use self::intersection::ArrayOfNumbersIntersection;
+pub use self::policy::ArrayOfNumbersValue;
+pub use self::sketch::ArrayOfNumbersEntry;
+pub use self::sketch::ArrayOfNumbersSketch;
+pub use self::sketch::ArrayOfNumbersSketchBuilder;
+pub use self::sketch::ArrayOfNumbersSketchView;
+pub use self::sketch::CompactArrayOfNumbersSketch;
+pub use self::union::ArrayOfNumbersUnion;
+pub use self::union::ArrayOfNumbersUnionBuilder;

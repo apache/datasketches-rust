@@ -18,51 +18,45 @@
 use std::io;
 use std::path::Path;
 
-use datasketches::codec::SketchBytes;
-use datasketches::codec::SketchSlice;
+use datasketches::codec::BytesReader;
+use datasketches::codec::BytesWriter;
+use datasketches::codec::Value;
+use datasketches::common::NonNanFloat;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
-use datasketches::quantiles::QuantilesFloat;
 use datasketches::quantiles::QuantilesSketch;
-use datasketches::quantiles::QuantilesValue;
 
 use crate::N_STD;
+use crate::RANDOM_SEED;
 use crate::write_snapshot;
 
 // Match the TCK's numeric order and unpadded decimal strings.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct NumericString(u64);
 
-impl QuantilesValue for NumericString {
-    const MIN_SERIALIZED_SIZE: usize = String::MIN_SERIALIZED_SIZE + 1;
-
-    fn serialized_size(value: &Self) -> usize {
-        String::serialized_size(&value.0.to_string())
+impl Value for NumericString {
+    fn encode(&self, writer: &mut BytesWriter) {
+        self.0.to_string().encode(writer);
     }
 
-    fn serialize(value: &Self, bytes: &mut SketchBytes) {
-        String::serialize(&value.0.to_string(), bytes);
-    }
-
-    fn deserialize(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        String::deserialize(input)?
-            .parse()
-            .map(Self)
-            .map_err(|error| {
-                Error::new(
-                    ErrorKind::InvalidData,
-                    format!("invalid decimal string: {error}"),
-                )
-            })
+    fn decode(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        let value = String::decode(reader)?;
+        let number = value.parse::<u64>().map_err(|error| {
+            Error::new(
+                ErrorKind::InvalidData,
+                format!("invalid decimal string: {error}"),
+            )
+        })?;
+        Ok(Self(number))
     }
 }
 
 pub fn generate(output_dir: &Path) -> io::Result<()> {
     for n in N_STD {
-        let mut doubles = QuantilesSketch::default();
-        let mut strings = QuantilesSketch::default();
+        let mut doubles = QuantilesSketch::default().with_random_seed(RANDOM_SEED);
+        let mut strings = QuantilesSketch::default().with_random_seed(RANDOM_SEED);
         for i in 1..=n {
-            doubles.update(QuantilesFloat::<f64>::new(i as f64).unwrap());
+            doubles.update(NonNanFloat::<f64>::new(i as f64).unwrap());
             strings.update(NumericString(i));
         }
 

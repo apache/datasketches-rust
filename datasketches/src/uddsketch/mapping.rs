@@ -53,51 +53,35 @@ const MIN_LOG2_Q52: i64 = -1074 * LOG_UNIT;
 /// Exact Q52 coordinate of `f64::MAX` (`(2 - 2^-52) * 2^1023`).
 const MAX_LOG2_Q52: i64 = 1024 * LOG_UNIT - 1;
 
-/// Safety margin subtracted from raw Q52 step width so rounding in `log2_q52` and `exp2_q52`
-/// never causes a bucket's multiplicative span to exceed `gamma_0`.
+/// Safety margin subtracted from raw Q52 step width so rounding in `log2_q52` and `exp2_q52` never
+/// causes a bucket's multiplicative span to exceed `gamma_0`.
 const STEP_MARGIN_Q52: i64 = 8;
 
 const TWO_LOG2_E_Q52: f64 = 2.0 * LOG2_E * LOG_UNIT_F64;
 
-/// Exact unsigned division by a fixed positive `u64` divisor for dividends `< 2^63`.
+/// Exact unsigned division by a fixed `u64` divisor `> 1` for dividends `< 2^63`.
 #[derive(Clone, Copy, Debug)]
 struct FastDiv {
-    divisor: u64,
     mul: u64,
     shift: u32,
-    is_pow2: bool,
 }
 
 impl FastDiv {
     fn new(divisor: u64) -> Self {
-        debug_assert!(divisor >= 1);
-        let shift = 63 - divisor.leading_zeros();
-        if divisor.is_power_of_two() {
-            Self {
-                divisor,
-                mul: 0,
-                shift,
-                is_pow2: true,
-            }
-        } else {
-            let mul = ((1u128 << (64 + shift)) / u128::from(divisor)) as u64;
-            Self {
-                divisor,
-                mul,
-                shift,
-                is_pow2: false,
-            }
-        }
+        // Choose 2^shift < divisor <= 2^(shift + 1) so the reciprocal fits
+        // in u64 even when the divisor is a power of two.
+        let shift = (divisor - 1).ilog2();
+        let mul = (1u128 << (64 + shift)).div_ceil(u128::from(divisor)) as u64;
+        Self { mul, shift }
     }
 
     #[inline(always)]
     fn div(self, n: u64) -> u64 {
         debug_assert!(n < (1u64 << 63));
-        if self.is_pow2 {
-            return n >> self.shift;
-        }
-        let approx = ((u128::from(n) * u128::from(self.mul)) >> (64 + self.shift)) as u64;
-        approx + u64::from(n - approx * self.divisor >= self.divisor)
+        // Rounding up the reciprocal adds at most n / 2^(64 + shift)
+        // to the quotient. This is less than 1 / divisor, so the floor is exact.
+        let high = ((u128::from(n) * u128::from(self.mul)) >> 64) as u64;
+        high >> self.shift
     }
 }
 
@@ -117,7 +101,8 @@ impl Mapping {
             let gamma = (1.0 + initial_alpha) / (1.0 - initial_alpha);
             log2_q52(gamma)
         };
-        let step = (raw_step - STEP_MARGIN_Q52).max(1);
+        // Even MIN_ALPHA leaves more than 12,000 Q52 units per step.
+        let step = raw_step - STEP_MARGIN_Q52;
         Self {
             initial_alpha,
             step,
@@ -143,13 +128,12 @@ impl Mapping {
     /// Maps a finite positive magnitude `value > 0.0` to its bucket key at `num_collapses`.
     #[inline(always)]
     pub fn key_at_level(self, value: f64, num_collapses: u8) -> i64 {
-        let coord = log2_q52(value);
-        let key0 = if coord > 0 {
-            self.div.div((coord - 1) as u64) as i64 + 1
-        } else {
-            -(self.div.div((-coord) as u64) as i64)
-        };
-        collapse_key(key0, num_collapses)
+        // ceil(x / d) = -floor(-x / d). For a negative numerator n, use
+        // floor(n / d) = !((!n) / d) so either sign takes one unsigned division.
+        let n = -log2_q52(value);
+        let sign = n >> 63;
+        let quotient = (self.div.div((n ^ sign) as u64) as i64) ^ sign;
+        -(quotient >> num_collapses)
     }
 
     /// Returns the inclusive reachable `[min_key, max_key]` bounds for positive magnitudes at
@@ -191,8 +175,8 @@ pub fn collapse_key(key: i64, shift: u8) -> i64 {
 
 /// Deterministic Q52 binary logarithm for finite positive `value`.
 ///
-/// Uses only IEEE-754 basic arithmetic (`+`, `-`, `*`, `/`) and bit operations so bucket
-/// boundaries are bit-for-bit identical across platforms and standard libraries.
+/// Uses only IEEE-754 basic arithmetic (`+`, `-`, `*`, `/`) and bit operations so bucket boundaries
+/// are bit-for-bit identical across platforms and standard libraries.
 #[inline(always)]
 fn log2_q52(value: f64) -> i64 {
     debug_assert!(value > 0.0 && value.is_finite());
@@ -206,9 +190,10 @@ fn log2_q52(value: f64) -> i64 {
     };
 
     let frac_bits = mant_bits - (1u64 << 52);
-    let seg = ((frac_bits + (1u64 << 47)) >> 48) as usize;
-    let m = f64::from_bits((1023u64 << 52) | frac_bits);
-    let anchor = 1.0 + (seg as f64) * (1.0 / 16.0);
+    let seg = (frac_bits + (1u64 << 47)) >> 48;
+    let m = f64::from_bits(1.0f64.to_bits() | frac_bits);
+    // Each step of 1/16 advances the encoding by 2^48, including the carry to 2.0.
+    let anchor = f64::from_bits(1.0f64.to_bits() + (seg << 48));
 
     // `anchor` is exact in `[1.0, 2.0]` and within `1/32` of `m`, so `m - anchor` is exact by
     // Sterbenz's lemma and `|z| <= 1 / 65`.
@@ -220,8 +205,10 @@ fn log2_q52(value: f64) -> i64 {
     const C2: f64 = TWO_LOG2_E_Q52 / 5.0;
     const C3: f64 = TWO_LOG2_E_Q52 / 7.0;
     let poly = (C0 + z2 * C1) + z4 * (C2 + z2 * C3);
-    let delta_q52 = ((z * poly + ROUND_MAGIC) - ROUND_MAGIC) as i64;
-    i64::from(exp) * LOG_UNIT + ANCHOR_LOG2_Q52[seg] + delta_q52
+    // The biased value has unit spacing, so its bits give the rounded integer offset.
+    let biased = (z * poly + ROUND_MAGIC).to_bits() as i64;
+    let delta_q52 = biased - ROUND_MAGIC.to_bits() as i64;
+    i64::from(exp) * LOG_UNIT + ANCHOR_LOG2_Q52[seg as usize] + delta_q52
 }
 
 /// Evaluates `floor(2 * atanh(alpha) * log2(e) * 2^52)` for `0 < alpha < 0.25` without
@@ -282,8 +269,8 @@ const fn factorial(n: u32) -> f64 {
     acc as f64
 }
 
-/// Multiplies `value` by `2^exp` using exact IEEE-754 power-of-two factors, handling subnormal
-/// and `exp == 1024` (`mantissa < 1.0`) ranges without `libm::ldexp`.
+/// Multiplies `value` by `2^exp` using exact IEEE-754 power-of-two factors, handling subnormal and
+/// `exp == 1024` (`mantissa < 1.0`) ranges without `libm::ldexp`.
 fn scale_exp2(value: f64, exp: i32) -> f64 {
     if exp == 1024 {
         // `exp == 1024` occurs only when `signed_rem < 0`, so `value < 1.0` and `value * 2^1023`
@@ -402,15 +389,17 @@ mod tests {
 
     #[test]
     fn fast_div_matches_exact_division() {
-        for &alpha in &[1e-12, 1e-9, 1e-6, 1e-3, 0.01, 0.25, 0.5, 0.999999999] {
-            let mapping = Mapping::new(alpha);
-            let d = mapping.div.divisor;
-            for mult in [0u64, 1, 2, 7, 1024, (1u64 << 62) / d] {
+        let steps = [1e-12, 1e-9, 1e-6, 1e-3, 0.01, 0.25, 0.5, 0.999999999]
+            .map(|alpha| Mapping::new(alpha).step as u64);
+        // Include both sides of the point where the reciprocal's shift changes.
+        for d in steps.into_iter().chain([16_383, 16_384, 16_385]) {
+            let divider = FastDiv::new(d);
+            for mult in [0u64, 1, 2, 7, 1024, (1u64 << 62) / d, i64::MAX as u64 / d] {
                 for delta in 0..=4 {
                     let base = mult.saturating_mul(d);
                     for n in [base.saturating_sub(delta), base.saturating_add(delta)] {
                         if n < (1u64 << 63) {
-                            assert_eq!(mapping.div.div(n), n / d, "n={n}, d={d}");
+                            assert_eq!(divider.div(n), n / d, "n={n}, d={d}");
                         }
                     }
                 }

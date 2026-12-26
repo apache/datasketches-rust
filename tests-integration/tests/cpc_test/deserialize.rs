@@ -17,6 +17,7 @@
 
 //! Regression tests for deserializing malformed CPC sketches.
 
+use datasketches::codec::SeededDeserializer;
 use datasketches::cpc::CpcSketch;
 use datasketches::error::ErrorKind;
 use tests_integration::ZERO_HASH_SEED;
@@ -54,6 +55,6 @@ fn zero_seed_hash_uses_the_callers_error_kind() {
 
     let bytes = valid_bytes(10, 0);
     let deserialization_error =
-        CpcSketch::deserialize_with_seed(&bytes, ZERO_HASH_SEED).unwrap_err();
+        CpcSketch::deserialize_with(&bytes, SeededDeserializer::new(ZERO_HASH_SEED)).unwrap_err();
     assert_eq!(deserialization_error.kind(), ErrorKind::InvalidData);
 }

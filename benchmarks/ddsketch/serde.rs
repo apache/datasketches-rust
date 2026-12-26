@@ -19,6 +19,7 @@ use std::hint::black_box;
 
 use benchmarks::Bencher;
 use benchmarks::Runner;
+use datasketches::ddsketch::DatadogDeserializer;
 use datasketches::ddsketch::DdSketch;
 use datasketches::ddsketch::StoreKind;
 
@@ -86,42 +87,53 @@ fn deserialize_and_merge_partials_f64(bencher: Bencher) {
 fn compat_serialize_full_u64(bencher: Bencher) {
     let sketch = prepared_sketch();
 
-    bencher.bench_local(|| black_box(&sketch).serialize_compat().unwrap());
+    bencher.bench_local(|| black_box(&sketch).serialize_datadog_binary().unwrap());
 }
 
 fn compat_serialize_full_f64(bencher: Bencher) {
     let sketch = prepared_f64_sketch();
 
-    bencher.bench_local(|| black_box(&sketch).serialize_compat().unwrap());
+    bencher.bench_local(|| black_box(&sketch).serialize_datadog_binary().unwrap());
 }
 
 fn compat_deserialize_full_u64(bencher: Bencher) {
-    let bytes = prepared_sketch().serialize_compat().unwrap();
+    let bytes = prepared_sketch().serialize_datadog_binary().unwrap();
 
     bencher.bench_local(|| {
-        DdSketch::<u64>::deserialize_compat(black_box(&bytes), StoreKind::default()).unwrap()
+        DdSketch::<u64>::deserialize_with(
+            black_box(&bytes),
+            DatadogDeserializer::binary(StoreKind::default()),
+        )
+        .unwrap()
     });
 }
 
 fn compat_deserialize_full_f64(bencher: Bencher) {
-    let bytes = prepared_f64_sketch().serialize_compat().unwrap();
+    let bytes = prepared_f64_sketch().serialize_datadog_binary().unwrap();
 
     bencher.bench_local(|| {
-        DdSketch::<f64>::deserialize_compat(black_box(&bytes), StoreKind::default()).unwrap()
+        DdSketch::<f64>::deserialize_with(
+            black_box(&bytes),
+            DatadogDeserializer::binary(StoreKind::default()),
+        )
+        .unwrap()
     });
 }
 
 fn compat_deserialize_and_merge_partials_u64(bencher: Bencher) {
     let payloads: Vec<Vec<u8>> = partial_sketches()
         .into_iter()
-        .map(|s| s.serialize_compat().unwrap())
+        .map(|s| s.serialize_datadog_binary().unwrap())
         .collect();
 
     bencher.bench_local(|| {
         let mut merged = DdSketch::<u64>::default();
         for payload in black_box(&payloads) {
-            let partial =
-                DdSketch::<u64>::deserialize_compat(payload, StoreKind::default()).unwrap();
+            let partial = DdSketch::<u64>::deserialize_with(
+                payload,
+                DatadogDeserializer::binary(StoreKind::default()),
+            )
+            .unwrap();
             merged.merge(&partial).unwrap();
         }
         black_box(merged)
@@ -131,13 +143,13 @@ fn compat_deserialize_and_merge_partials_u64(bencher: Bencher) {
 fn compat_merge_partials_u64(bencher: Bencher) {
     let payloads: Vec<Vec<u8>> = partial_sketches()
         .into_iter()
-        .map(|s| s.serialize_compat().unwrap())
+        .map(|s| s.serialize_datadog_binary().unwrap())
         .collect();
 
     bencher.bench_local(|| {
         let mut merged = DdSketch::<u64>::default();
         for payload in black_box(&payloads) {
-            merged.merge_compat(payload).unwrap();
+            merged.merge_datadog_binary(payload).unwrap();
         }
         black_box(merged)
     });
@@ -146,14 +158,17 @@ fn compat_merge_partials_u64(bencher: Bencher) {
 fn compat_deserialize_and_merge_partials_f64(bencher: Bencher) {
     let payloads: Vec<Vec<u8>> = partial_f64_sketches()
         .into_iter()
-        .map(|s| s.serialize_compat().unwrap())
+        .map(|s| s.serialize_datadog_binary().unwrap())
         .collect();
 
     bencher.bench_local(|| {
         let mut merged = DdSketch::<f64>::default();
         for payload in black_box(&payloads) {
-            let partial =
-                DdSketch::<f64>::deserialize_compat(payload, StoreKind::default()).unwrap();
+            let partial = DdSketch::<f64>::deserialize_with(
+                payload,
+                DatadogDeserializer::binary(StoreKind::default()),
+            )
+            .unwrap();
             merged.merge(&partial).unwrap();
         }
         black_box(merged)
@@ -163,13 +178,13 @@ fn compat_deserialize_and_merge_partials_f64(bencher: Bencher) {
 fn compat_merge_partials_f64(bencher: Bencher) {
     let payloads: Vec<Vec<u8>> = partial_f64_sketches()
         .into_iter()
-        .map(|s| s.serialize_compat().unwrap())
+        .map(|s| s.serialize_datadog_binary().unwrap())
         .collect();
 
     bencher.bench_local(|| {
         let mut merged = DdSketch::<f64>::default();
         for payload in black_box(&payloads) {
-            merged.merge_compat(payload).unwrap();
+            merged.merge_datadog_binary(payload).unwrap();
         }
         black_box(merged)
     });
@@ -221,7 +236,7 @@ pub fn register(runner: &mut Runner) {
                 "deserialize+merge",
                 &compat_deserialize_and_merge_partials_u64,
             ),
-            ("merge_compat", &compat_merge_partials_u64),
+            ("merge_datadog_binary", &compat_merge_partials_u64),
         ],
     );
     runner.compare(
@@ -232,7 +247,7 @@ pub fn register(runner: &mut Runner) {
                 "deserialize+merge",
                 &compat_deserialize_and_merge_partials_f64,
             ),
-            ("merge_compat", &compat_merge_partials_f64),
+            ("merge_datadog_binary", &compat_merge_partials_f64),
         ],
     );
 }

@@ -15,10 +15,9 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::hash::Hasher;
-
-use crate::common::random::random_u64;
 
 const FOLD_MULTIPLIER: u64 = 0x9E37_79B9_7F4A_7C15;
 
@@ -30,16 +29,16 @@ fn folded_multiply(x: u64, y: u64) -> u64 {
 
 /// Per-operation random state for hashing pre-hashed 64-bit sketch keys.
 ///
-/// Keys in Theta-family sketches are already uniform MurmurHash3 outputs, so SipHash is
-/// unnecessary overhead, but compact sketches can be deserialized from untrusted bytes whose raw
-/// hashes were chosen to collide. Seeding a 128-bit folded multiply from the thread-local PRNG on
-/// each call prevents crafted inputs from forcing worst-case probe chains.
+/// Keys in Theta-family sketches are already uniform MurmurHash3 outputs, so SipHash is unnecessary
+/// overhead, but compact sketches can be deserialized from untrusted bytes whose raw hashes were
+/// chosen to collide. Each operation draws its key from [`std::collections::hash_map::RandomState`]
+/// independently of sketch compaction randomness to protect against crafted probe chains.
 pub struct FoldHashState(u64);
 
 impl FoldHashState {
     #[inline]
     pub fn new() -> Self {
-        Self(random_u64())
+        Self(RandomState::new().hash_one(0_u64))
     }
 }
 

@@ -157,24 +157,6 @@ impl<E> CompactSketchState<E> {
             Self::NonEmpty { ordered, .. } => *ordered,
         }
     }
-
-    #[cfg(feature = "theta")]
-    pub fn map_retained_entries<T>(self, mut f: impl FnMut(E) -> T) -> CompactSketchState<T> {
-        match self {
-            Self::Empty { seed_hash } => CompactSketchState::empty(seed_hash),
-            Self::NonEmpty {
-                retained_entries,
-                theta,
-                seed_hash,
-                ordered,
-            } => CompactSketchState::non_empty(
-                retained_entries.into_iter().map(&mut f).collect(),
-                theta,
-                seed_hash,
-                ordered,
-            ),
-        }
-    }
 }
 
 pub fn sort_copy_by_hash<E: SketchEntry + Copy>(entries: &mut Vec<E>) {

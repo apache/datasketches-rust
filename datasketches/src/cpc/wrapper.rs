@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
 use crate::common::NumStdDev;
 use crate::cpc::estimator::estimate;
 use crate::cpc::estimator::lower_bound;
@@ -43,7 +43,7 @@ impl CpcWrapper {
     /// Returns `InvalidData` if the preamble is malformed or does not describe a compressed CPC
     /// image.
     pub fn new(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
+        let mut cursor = BytesReader::new(bytes);
         let preamble = CompressedPreamble::read(&mut cursor)?;
         Ok(CpcWrapper {
             lg_k: preamble.lg_k,

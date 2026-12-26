@@ -19,18 +19,19 @@ use std::fmt;
 use std::hash::Hash;
 use std::hash::Hasher;
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
-use crate::codec::assert::ensure_consumed;
-use crate::codec::assert::ensure_preamble_longs_in_range;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
+use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
+use crate::common::random::SplitMix64;
 use crate::error::Error;
 use crate::hash::XxHash64;
 
 const NUM_HASHES: u8 = 3;
 const SERIAL_VERSION: u8 = 1;
+const PREAMBLE_LONGS: u8 = 3;
 const PREAMBLE_BYTES: usize = 3 * size_of::<u64>();
 const HASH_SEED: u64 = 0;
 const DEFAULT_CONSTRUCTION_SEED: u64 = 0;
@@ -40,10 +41,6 @@ const MAX_CONSTRUCTION_ATTEMPTS: usize = 100;
 
 const MURMUR_C1: u64 = 0xff51_afd7_ed55_8ccd;
 const MURMUR_C2: u64 = 0xc4ce_b9fe_1a85_ec53;
-
-const SPLITMIX_GAMMA: u64 = 0x9e37_79b9_7f4a_7c15;
-const SPLITMIX_MUL1: u64 = 0xbf58_476d_1ce4_e5b9;
-const SPLITMIX_MUL2: u64 = 0x94d0_49bb_1331_11eb;
 
 /// Fingerprint representation used by an [`XorFilter`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -134,9 +131,9 @@ impl Fingerprints {
         }
     }
 
-    fn serialize(&self, bytes: &mut SketchBytes) {
+    fn serialize(&self, bytes: &mut BytesWriter) {
         match self {
-            Self::Xor8(slots) => bytes.write(slots),
+            Self::Xor8(slots) => bytes.write_slice(slots),
             Self::Xor16(slots) => {
                 for &slot in slots.iter() {
                     bytes.write_u16_le(slot);
@@ -153,49 +150,28 @@ impl Fingerprints {
     fn deserialize(
         filter_type: XorFilterType,
         capacity: usize,
-        cursor: &mut SketchSlice<'_>,
+        cursor: &mut BytesReader<'_>,
     ) -> Result<Self, Error> {
         let fingerprint_bytes = capacity
             .checked_mul(filter_type.bytes_per_fingerprint())
             .ok_or_else(|| Error::deserial("xor filter fingerprint size overflow"))?;
-        if cursor.remaining().len() < fingerprint_bytes {
-            return Err(Error::insufficient_data_of(
-                "fingerprints",
-                format!(
-                    "expected {fingerprint_bytes} bytes, got {}",
-                    cursor.remaining().len()
-                ),
-            ));
-        }
-
+        let payload = cursor
+            .read_slice(fingerprint_bytes)
+            .map_err(insufficient_data("fingerprints"))?;
         let fingerprints = match filter_type {
-            XorFilterType::Xor8 => {
-                let slots = cursor.remaining()[..fingerprint_bytes].into();
-                cursor.advance(fingerprint_bytes);
-                Self::Xor8(slots)
-            }
-            XorFilterType::Xor16 => {
-                let mut slots = Vec::with_capacity(capacity);
-                for _ in 0..capacity {
-                    slots.push(
-                        cursor
-                            .read_u16_le()
-                            .map_err(insufficient_data("fingerprints"))?,
-                    );
-                }
-                Self::Xor16(slots.into_boxed_slice())
-            }
-            XorFilterType::Xor32 => {
-                let mut slots = Vec::with_capacity(capacity);
-                for _ in 0..capacity {
-                    slots.push(
-                        cursor
-                            .read_u32_le()
-                            .map_err(insufficient_data("fingerprints"))?,
-                    );
-                }
-                Self::Xor32(slots.into_boxed_slice())
-            }
+            XorFilterType::Xor8 => Self::Xor8(payload.into()),
+            XorFilterType::Xor16 => Self::Xor16(
+                payload
+                    .chunks_exact(2)
+                    .map(|chunk| u16::from_le_bytes(chunk.try_into().unwrap()))
+                    .collect(),
+            ),
+            XorFilterType::Xor32 => Self::Xor32(
+                payload
+                    .chunks_exact(4)
+                    .map(|chunk| u32::from_le_bytes(chunk.try_into().unwrap()))
+                    .collect(),
+            ),
         };
 
         Ok(fingerprints)
@@ -204,9 +180,8 @@ impl Fingerprints {
 
 /// An [`XorFilter`] builder for values or precomputed hashes.
 ///
-/// Accumulated hashes are sorted and deduplicated when [`build`](Self::build) is called.
-/// Query values with [`XorFilter::contains`] and precomputed hashes with
-/// [`XorFilter::contains_hash`].
+/// Accumulated hashes are sorted and deduplicated when [`build`](Self::build) is called. Query
+/// values with [`XorFilter::contains`] and precomputed hashes with [`XorFilter::contains_hash`].
 ///
 /// See the [module level documentation](super) for more.
 #[derive(Clone)]
@@ -291,9 +266,8 @@ impl XorFilterBuilder {
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if the distinct
-    /// input is too large or construction cannot find a valid layout within `100` internal
-    /// seed attempts.
+    /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if the distinct input
+    /// is too large or construction cannot find a valid layout within `100` internal seed attempts.
     pub fn build(mut self) -> Result<XorFilter, Error> {
         self.hashes.sort_unstable();
         self.hashes.dedup();
@@ -318,14 +292,14 @@ pub struct XorFilter {
 }
 
 impl XorFilter {
-    /// Creates a filter from distinct precomputed 64-bit hashes using the default construction
-    /// seed (`0`).
+    /// Creates a filter from distinct precomputed 64-bit hashes using the default construction seed
+    /// (`0`).
     ///
     /// Use [`XorFilterBuilder`] instead when inputs may contain duplicates or unhashed values.
     ///
-    /// Starting from seed `0`, construction tries up to `100` internal mixing seeds derived from
-    /// it until it finds a valid peeling layout. The same set of distinct hashes and filter type
-    /// produce the same filter regardless of input order. Query with
+    /// Starting from seed `0`, construction tries up to `100` internal mixing seeds derived
+    /// from it until it finds a valid peeling layout. The same set of distinct hashes
+    /// and filter type produce the same filter regardless of input order. Query with
     /// [`contains_hash`](Self::contains_hash) using the same hash function.
     ///
     /// # Errors
@@ -372,8 +346,8 @@ impl XorFilter {
         let mut stack_hash = vec![0_u64; num_items];
         let mut stack_index = vec![0_u32; num_items];
 
-        let mut rng_state = seed.wrapping_add(SPLITMIX_GAMMA);
-        let mut construction_seed = splitmix64(rng_state);
+        let mut rng = SplitMix64::from_seed(seed);
+        let mut construction_seed = rng.next_u64();
         let mut stack_size = map(
             hashes,
             construction_seed,
@@ -388,8 +362,7 @@ impl XorFilter {
             for _ in 1..MAX_CONSTRUCTION_ATTEMPTS {
                 xor_mask.fill(0);
                 count.fill(0);
-                rng_state = rng_state.wrapping_add(SPLITMIX_GAMMA);
-                construction_seed = splitmix64(rng_state);
+                construction_seed = rng.next_u64();
                 stack_size = map(
                     hashes,
                     construction_seed,
@@ -447,6 +420,7 @@ impl XorFilter {
     ///
     /// A `false` result means the item was definitely absent; a `true` result may be a false
     /// positive.
+    #[doc(alias = "query")]
     #[inline]
     pub fn contains<T: Hash>(&self, item: T) -> bool {
         self.contains_hash(hash_item(item))
@@ -467,23 +441,23 @@ impl XorFilter {
         self.fingerprints.filter_type()
     }
 
-    /// Returns the estimated in-memory size of the filter in bytes.
+    /// Returns the number of heap bytes allocated for the filter's fingerprints.
     pub fn estimated_size(&self) -> usize {
-        size_of::<Self>() + self.fingerprints.byte_len()
+        self.fingerprints.byte_len()
     }
 
-    /// Serializes the filter in the DataSketches format.
+    /// Serializes this filter into bytes in the DataSketches binary format.
     ///
     /// The serialized data can be read by other DataSketches implementations.
     pub fn serialize(&self) -> Vec<u8> {
-        let mut bytes = SketchBytes::with_capacity(PREAMBLE_BYTES + self.fingerprints.byte_len());
+        let mut bytes = BytesWriter::with_capacity(PREAMBLE_BYTES + self.fingerprints.byte_len());
 
-        bytes.write_u8(Family::XORFILTER.min_pre_longs);
+        bytes.write_u8(PREAMBLE_LONGS);
         bytes.write_u8(SERIAL_VERSION);
         bytes.write_u8(Family::XORFILTER.id);
         bytes.write_u8(0); // flags
         bytes.write_u8(self.filter_type().bits_per_fingerprint());
-        bytes.write(&[0; 3]); // Pad to the seed at byte 8.
+        bytes.write_slice(&[0; 3]); // Pad to the seed at byte 8.
         bytes.write_u64_le(self.seed);
         bytes.write_i32_le(self.segment_length as i32);
         bytes.write_u32_le(0); // Pad the preamble to three 64-bit words.
@@ -494,33 +468,33 @@ impl XorFilter {
 
     /// Deserializes an owned filter from bytes.
     ///
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer.
+    ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
     /// # Errors
     ///
-    /// Returns an error if the image is truncated, belongs to another sketch family or version, or
-    /// contains metadata that could make a membership query index outside the fingerprint payload.
-    /// Returns [`InvalidData`](crate::error::ErrorKind::InvalidData) if the image contains trailing bytes.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the filter's invariants, or contains trailing bytes. The
+    /// family and version must be supported, and membership queries must stay within the
+    /// fingerprint payload.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_from(&mut cursor)?;
-        ensure_consumed(&cursor, "XorFilter")?;
-        Ok(sketch)
+        BytesReader::decode_complete(bytes, "XorFilter", Self::deserialize_inner)
     }
 
-    /// Deserializes one filter from `input`, advancing past it on success.
+    /// Deserializes one self-delimiting filter frame from the front of `bytes`, returning the
+    /// decoded filter and the remaining unread bytes.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let mut cursor = *input;
-        let sketch = Self::deserialize_inner(&mut cursor)?;
-        *input = cursor;
-        Ok(sketch)
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the filter's invariants.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        BytesReader::decode_frame(bytes, Self::deserialize_inner)
     }
 
-    fn deserialize_inner(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
+    fn deserialize_inner(cursor: &mut BytesReader<'_>) -> Result<Self, Error> {
         let preamble_longs = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_longs"))?;
@@ -540,10 +514,7 @@ impl XorFilter {
 
         Family::XORFILTER.validate_id(family_id)?;
         ensure_serial_version_is(SERIAL_VERSION, serial_version)?;
-        ensure_preamble_longs_in_range(
-            Family::XORFILTER.min_pre_longs..=Family::XORFILTER.max_pre_longs,
-            preamble_longs,
-        )?;
+        ensure_preamble_longs_in(&[PREAMBLE_LONGS], preamble_longs)?;
         let filter_type = match bits_per_fingerprint {
             8 => XorFilterType::Xor8,
             16 => XorFilterType::Xor16,
@@ -555,7 +526,7 @@ impl XorFilter {
             }
         };
         cursor
-            .read_exact(&mut [0; 3])
+            .read_slice(3)
             .map_err(insufficient_data("reserved"))?;
         let seed = cursor.read_u64_le().map_err(insufficient_data("seed"))?;
         let segment_length = cursor
@@ -770,13 +741,6 @@ fn mix(key: u64, seed: u64) -> u64 {
     hash ^= hash >> 33;
     hash = hash.wrapping_mul(MURMUR_C2);
     hash ^ (hash >> 33)
-}
-
-fn splitmix64(state: u64) -> u64 {
-    let mut value = state;
-    value = (value ^ (value >> 30)).wrapping_mul(SPLITMIX_MUL1);
-    value = (value ^ (value >> 27)).wrapping_mul(SPLITMIX_MUL2);
-    value ^ (value >> 31)
 }
 
 #[cfg(test)]

@@ -15,36 +15,58 @@
 // specific language governing permissions and limitations
 // under the License.
 
+mod aod;
+mod aos;
+mod bloom;
+mod countmin;
+mod cpc;
+mod ddsketch;
+mod density;
+mod frequencies;
+mod hll;
+mod kll;
+mod quantiles;
+mod req;
+mod tdigest;
+mod theta;
+mod tuple;
+mod uddsketch;
+mod xor;
+
 use std::path::PathBuf;
 
-use datasketches::codec::SketchSlice;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
 
-pub fn assert_deserialize_from_frames<T, U>(
+pub fn assert_deserialize_frames<T, U>(
     first: &[u8],
     second: &[u8],
-    decode_first: impl Fn(&mut SketchSlice<'_>) -> Result<T, Error>,
-    decode_second: impl Fn(&mut SketchSlice<'_>) -> Result<U, Error>,
+    decode_first: impl for<'a> Fn(&'a [u8]) -> Result<(T, &'a [u8]), Error>,
+    decode_second: impl for<'a> Fn(&'a [u8]) -> Result<(U, &'a [u8]), Error>,
 ) -> (T, U) {
     let buf = [first, second].concat();
-    let mut cursor = SketchSlice::new(&buf);
-    let decoded_first = decode_first(&mut cursor).unwrap();
-    assert_eq!(cursor.position(), first.len());
-    assert_eq!(cursor.remaining(), second);
-    let decoded_second = decode_second(&mut cursor).unwrap();
-    assert_eq!(cursor.position(), buf.len());
-    assert!(cursor.is_empty());
+    let (decoded_first, rest) = decode_first(&buf).unwrap();
+    assert_eq!(rest, second);
+    let (decoded_second, rest) = decode_second(rest).unwrap();
+    assert!(rest.is_empty());
 
-    let mut cursor = SketchSlice::new(&buf[..buf.len() - 1]);
-    cursor.advance(first.len());
-    let error = decode_second(&mut cursor)
+    let error = decode_second(&second[..second.len() - 1])
         .err()
         .expect("truncated frame decoded");
     assert_eq!(error.kind(), ErrorKind::InvalidData);
-    assert_eq!(cursor.position(), first.len());
-    assert_eq!(cursor.remaining(), &second[..second.len() - 1]);
     (decoded_first, decoded_second)
+}
+
+pub fn decode_hex(input: &str) -> Vec<u8> {
+    assert_eq!(input.len() % 2, 0);
+    input
+        .as_bytes()
+        .chunks_exact(2)
+        .map(|digits| {
+            let digits = std::str::from_utf8(digits).unwrap();
+            u8::from_str_radix(digits, 16).unwrap()
+        })
+        .collect()
 }
 
 pub fn serialization_test_data(sub_dir: &str, name: &str) -> PathBuf {
@@ -71,51 +93,3 @@ pub fn serialization_test_data(sub_dir: &str, name: &str) -> PathBuf {
 
     path
 }
-
-#[path = "serde_tests/aod.rs"]
-mod aod;
-
-#[path = "serde_tests/bloom.rs"]
-mod bloom;
-
-#[path = "serde_tests/countmin.rs"]
-mod countmin;
-
-#[path = "serde_tests/cpc.rs"]
-mod cpc;
-
-#[path = "serde_tests/ddsketch.rs"]
-mod ddsketch;
-
-#[path = "serde_tests/density.rs"]
-mod density;
-
-#[path = "serde_tests/frequencies.rs"]
-mod frequencies;
-
-#[path = "serde_tests/hll.rs"]
-mod hll;
-
-#[path = "serde_tests/kll.rs"]
-mod kll;
-
-#[path = "serde_tests/quantiles.rs"]
-mod quantiles;
-
-#[path = "serde_tests/req.rs"]
-mod req;
-
-#[path = "serde_tests/tdigest.rs"]
-mod tdigest;
-
-#[path = "serde_tests/theta.rs"]
-mod theta;
-
-#[path = "serde_tests/tuple.rs"]
-mod tuple;
-
-#[path = "serde_tests/uddsketch.rs"]
-mod uddsketch;
-
-#[path = "serde_tests/xor.rs"]
-mod xor;
