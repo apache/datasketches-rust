@@ -308,7 +308,7 @@ pub fn merge_datadog_binary<W: DdSketchWeight>(
     }
 
     // With strictly increasing indices and no source collapse, replay visits each bin once
-    // in merge order. Otherwise group the input first so f64 addition rounds identically.
+    // in merge order. Otherwise, group the input first so f64 addition rounds identically.
     if W::ALLOWS_UNDERFLOW && scan.needs_grouping(store_kind) {
         return sketch.merge(&build_datadog_sketch(bytes, store_kind, scan)?);
     }

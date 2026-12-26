@@ -150,7 +150,7 @@ impl PairTable {
         true
     }
 
-    /// While extracting the items from a linear probing hashtable, this will usually undo the
+    /// While extracting the items from a linear probing hash table, this will usually undo the
     /// wrap-around provided that the table isn't too full.
     ///
     /// Experiments suggest that for sufficiently large tables the load factor would have to be over

@@ -20,7 +20,7 @@
 //! # Overview
 //!
 //! This sketch is based on the paper
-//! ["A High-Performance Algorithm for Identifying Frequent Items in Data Streams"][paper]
+//! [A High-Performance Algorithm for Identifying Frequent Items in Data Streams][paper]
 //! by Daniel Anderson, Pryce Bevan, Kevin Lang, Edo Liberty, Lee Rhodes, and Justin Thaler.
 //!
 //! This sketch tracks approximate frequencies of items of type `T` that implement [`Eq`] and

@@ -231,7 +231,7 @@ fn rust_snapshots_round_trip() {
                 );
             }
 
-            assert_eq!(filter.serialize(), bytes, "roundtrip: {filename}");
+            assert_eq!(filter.serialize(), bytes, "round trip for {filename}");
         }
     }
 }

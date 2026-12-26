@@ -32,7 +32,7 @@
 //! [`UddSketch`] uses a deterministic fixed-point binary logarithm mapping and integer parent
 //! bucket collapsing. For sketches configured with identical `max_buckets` and `initial_alpha`,
 //! insertion-only streams (via [`UddSketch::update`], [`UddSketch::update_with_weight`],
-//! [`UddSketch::merge`], [`UddSketch::merge_all`], and lossless serialization roundtrips) produce
+//! [`UddSketch::merge`], [`UddSketch::merge_all`], and lossless serialization round trips) produce
 //! identical states, serialized bytes for a given format, and quantile estimates regardless of
 //! input order, partitioning, or merge tree topology.
 //!

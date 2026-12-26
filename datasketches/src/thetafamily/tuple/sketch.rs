@@ -655,10 +655,9 @@ impl<S> CompactTupleSketch<S> {
     ///
     /// # Errors
     ///
-    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
-    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. For
-    /// non-empty images, the stored seed hash must match the default seed hash. Errors from
-    /// [`Value::decode`] are propagated.
+    /// Returns [`ErrorKind::InvalidData`] if the image is truncated, malformed, violates the
+    /// sketch's invariants, or contains trailing bytes. For non-empty images, the stored seed
+    /// hash must match the default seed hash. Errors from [`Value::decode`] are propagated.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error>
     where
         S: Value,
@@ -678,10 +677,10 @@ impl<S> CompactTupleSketch<S> {
     /// # Errors
     ///
     /// Returns any error produced by `deserializer`. The built-in deserializer returns
-    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
-    /// malformed, violates the sketch's invariants, or contains trailing bytes. The supplied seed's
-    /// 16-bit hash must be nonzero and match any seed hash validated by the format. Errors from
-    /// [`Value::decode`] are propagated.
+    /// [`ErrorKind::InvalidData`] if the image is truncated, malformed, violates the sketch's
+    /// invariants, or contains trailing bytes. The supplied seed's 16-bit hash must be nonzero
+    /// and match any seed hash validated by the format. Errors from [`Value::decode`] are
+    /// propagated.
     pub fn deserialize_with<D: Deserializer<Self>>(
         bytes: &[u8],
         deserializer: D,
@@ -697,10 +696,9 @@ impl<S> CompactTupleSketch<S> {
     ///
     /// # Errors
     ///
-    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
-    /// frame is truncated, malformed, or violates the sketch's invariants. For non-empty images,
-    /// the stored seed hash must match the default seed hash. Errors from [`Value::decode`] are
-    /// propagated.
+    /// Returns [`ErrorKind::InvalidData`] if the leading frame is truncated, malformed, or
+    /// violates the sketch's invariants. For non-empty images, the stored seed hash must match
+    /// the default seed hash. Errors from [`Value::decode`] are propagated.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error>
     where
         S: Value,
@@ -721,10 +719,9 @@ impl<S> CompactTupleSketch<S> {
     /// # Errors
     ///
     /// Returns any error produced by `deserializer`. The built-in deserializer returns
-    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
-    /// truncated, malformed, or violates the sketch's invariants. The supplied seed's 16-bit hash
-    /// must be nonzero and match any seed hash validated by the format. Errors from
-    /// [`Value::decode`] are propagated.
+    /// [`ErrorKind::InvalidData`] if the leading frame is truncated, malformed, or violates the
+    /// sketch's invariants. The supplied seed's 16-bit hash must be nonzero and match any seed
+    /// hash validated by the format. Errors from [`Value::decode`] are propagated.
     pub fn deserialize_frame_with<D: FrameDeserializer<Self>>(
         bytes: &[u8],
         deserializer: D,

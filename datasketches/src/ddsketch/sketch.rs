@@ -61,7 +61,7 @@ impl DatadogDeserializer {
     /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is empty,
     /// ends partway through a block, lacks an index mapping, encodes a mapping that cannot index up
     /// to [`f64::MAX`] within 32-bit bucket bounds, contains unsupported flags or invalid summary
-    /// statistics or counts (non-integer or `>= 2^64` for `u64`, negative or non-finite for `f64`),
+    /// statistics or counts (fractional or `>= 2^64` for `u64`, negative or non-finite for `f64`),
     /// overflows index or weight bounds, or spans more than `67_108_864` total bins across negative
     /// and positive stores when `store` is [`StoreKind::UnboundedDense`].
     ///

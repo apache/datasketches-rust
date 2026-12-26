@@ -609,9 +609,9 @@ impl CompactThetaSketch {
     ///
     /// # Errors
     ///
-    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
-    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. Any seed
-    /// hash validated by the format must match the default seed hash.
+    /// Returns [`ErrorKind::InvalidData`] if the image is truncated, malformed, violates the
+    /// sketch's invariants, or contains trailing bytes. Any seed hash validated by the format
+    /// must match the default seed hash.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         Self::deserialize_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
     }
@@ -629,9 +629,9 @@ impl CompactThetaSketch {
     /// # Errors
     ///
     /// Returns any error produced by `deserializer`. The built-in deserializer returns
-    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
-    /// malformed, violates the sketch's invariants, or contains trailing bytes. The supplied seed's
-    /// 16-bit hash must be nonzero and match any seed hash validated by the format.
+    /// [`ErrorKind::InvalidData`] if the image is truncated, malformed, violates the sketch's
+    /// invariants, or contains trailing bytes. The supplied seed's 16-bit hash must be nonzero
+    /// and match any seed hash validated by the format.
     pub fn deserialize_with<D: Deserializer<Self>>(
         bytes: &[u8],
         deserializer: D,
@@ -647,9 +647,9 @@ impl CompactThetaSketch {
     ///
     /// # Errors
     ///
-    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
-    /// frame is truncated, malformed, or violates the sketch's invariants. Any seed hash validated
-    /// by the format must match the default seed hash.
+    /// Returns [`ErrorKind::InvalidData`] if the leading frame is truncated, malformed, or
+    /// violates the sketch's invariants. Any seed hash validated by the format must match the
+    /// default seed hash.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
         Self::deserialize_frame_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
     }
@@ -668,9 +668,9 @@ impl CompactThetaSketch {
     /// # Errors
     ///
     /// Returns any error produced by `deserializer`. The built-in deserializer returns
-    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
-    /// truncated, malformed, or violates the sketch's invariants. The supplied seed's 16-bit hash
-    /// must be nonzero and match any seed hash validated by the format.
+    /// [`ErrorKind::InvalidData`] if the leading frame is truncated, malformed, or violates the
+    /// sketch's invariants. The supplied seed's 16-bit hash must be nonzero and match any seed
+    /// hash validated by the format.
     pub fn deserialize_frame_with<D: FrameDeserializer<Self>>(
         bytes: &[u8],
         deserializer: D,

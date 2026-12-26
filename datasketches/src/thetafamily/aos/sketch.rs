@@ -85,9 +85,8 @@ impl<'a> ArrayOfStringsEntry<'a> {
 
 /// Read-only view of a mutable or compact ArrayOfStrings sketch.
 ///
-/// Accepted by [`ArrayOfStringsUnion`](crate::aos::ArrayOfStringsUnion),
-/// [`ArrayOfStringsIntersection`](crate::aos::ArrayOfStringsIntersection), and
-/// [`ArrayOfStringsANotB`](crate::aos::ArrayOfStringsANotB).
+/// Accepted by [`ArrayOfStringsUnion`], [`ArrayOfStringsIntersection`], and
+/// [`ArrayOfStringsANotB`].
 #[derive(Clone, Copy)]
 pub struct ArrayOfStringsSketchView<'a> {
     inner: TupleSketchView<'a, ArrayOfStringsSummary>,
@@ -275,7 +274,7 @@ impl ArrayOfStringsSketch {
     /// # Errors
     ///
     /// Returns `InvalidArgument` without modifying the sketch if `values.len()` exceeds
-    /// [`MAX_NUM_STRINGS`](crate::aos::MAX_NUM_STRINGS).
+    /// [`MAX_NUM_STRINGS`].
     pub fn update<V: AsRef<str>>(
         &mut self,
         key: impl Hash,
@@ -296,7 +295,7 @@ impl ArrayOfStringsSketch {
     /// # Errors
     ///
     /// Returns `InvalidArgument` without modifying the sketch if `values.len()` exceeds
-    /// [`MAX_NUM_STRINGS`](crate::aos::MAX_NUM_STRINGS).
+    /// [`MAX_NUM_STRINGS`].
     pub fn update_with_string_key<S: AsRef<str>, V: AsRef<str>>(
         &mut self,
         key: impl IntoIterator<Item = S>,

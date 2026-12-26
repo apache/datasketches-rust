@@ -44,7 +44,7 @@
 //! be more pronounced with more input values.
 //!
 //! For more information on the performance characteristics, see the
-//! [Datasketches page on t-digest](https://datasketches.apache.org/docs/tdigest/tdigest.html).
+//! [DataSketches page on t-digest](https://datasketches.apache.org/docs/tdigest/tdigest.html).
 //!
 //! [paper]: https://arxiv.org/abs/1902.04023
 //!

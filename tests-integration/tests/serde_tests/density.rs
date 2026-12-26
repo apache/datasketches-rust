@@ -490,7 +490,7 @@ fn rust_double_snapshots_round_trip() {
             }
         }
 
-        assert_eq!(sketch.serialize(), bytes, "roundtrip: {filename}");
+        assert_eq!(sketch.serialize(), bytes, "round trip for {filename}");
     }
 }
 
@@ -541,6 +541,6 @@ fn rust_float_snapshots_round_trip() {
             }
         }
 
-        assert_eq!(sketch.serialize(), bytes, "roundtrip: {filename}");
+        assert_eq!(sketch.serialize(), bytes, "round trip for {filename}");
     }
 }

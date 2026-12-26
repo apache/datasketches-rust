@@ -577,11 +577,11 @@ mod tests {
     //
     // * Sample grid for `lg_k >= 8`: not identified. A discontinuity between `lg_k = 7` and `8`
     //   (`a_2`: `0.12534 -> 0.12667`; `a_19`: `4.28e-5 -> 2.91e-5`) and the irregular high-order
-    //   coefficients afterwards suggest that the procedure changed, plausibly to a sampled grid,
-    //   but neither exhaustive integer grids nor the dense-then-geometric grid of
-    //   `icon_fitting_grid` reproduce the stored coefficients (deviations of 14% to 65%). For these
-    //   rows the test only demonstrates functional equivalence: a fit of the same form attains the
-    //   same `~1e-7` accuracy.
+    //   coefficients afterward suggest that the procedure changed, plausibly to a sampled grid, but
+    //   neither exhaustive integer grids nor the dense-then-geometric grid of `icon_fitting_grid`
+    //   reproduce the stored coefficients (deviations of 14% to 65%). For these rows the test only
+    //   demonstrates functional equivalence: a fit of the same form attains the same `~1e-7`
+    //   accuracy.
 
     /// Solves the overdetermined linear least-squares problem `min_a ||V * a - y||_2` (`m >= n`)
     /// via Householder QR factorization without external linear-algebra dependencies.
@@ -767,7 +767,7 @@ mod tests {
         // Asymptotic FM85 theory (Mellin transform of the harmonic sum `E[C] / K`):
         // `E[C]/K = log2(N/K) + gamma/ln(2) - 1/2 + P(log2(N/K)) + o(1)`, where `P` is 1-periodic
         // and `ln(2) * P` has the fundamental amplitude `a = 2 * |Gamma(2*pi*i / ln 2)|`, about
-        // `1.09e-6`. Hence `N = D * K * 2^(C/K) * exp(-ln(2) * P)`, where the closed form
+        // `1.09e-6`. Hence, `N = D * K * 2^(C/K) * exp(-ln(2) * P)`, where the closed form
         // `D = sqrt(2) * exp(-gamma) = 0.7940236163832829` differs from the runtime constant by
         // `2.4e-13`.
         //

@@ -131,7 +131,7 @@ fn test_rust_compatibility() {
         let bytes = fs::read(&path).unwrap();
         let sketch = CompactTupleSketch::<i32>::deserialize(&bytes).unwrap();
         assert!(sketch.is_ordered(), "{filename}");
-        assert_eq!(sketch.serialize(), bytes, "roundtrip: {filename}");
+        assert_eq!(sketch.serialize(), bytes, "round trip for {filename}");
         test_sketch_file(path, n);
     }
 }
@@ -249,7 +249,7 @@ fn ordered_hashes_must_be_strictly_increasing() {
     sketch.update(2, 20);
 
     let mut bytes = sketch.compact(true).serialize();
-    // Each entry after the two-word preamble contains a hash and a u64 summary.
+    // Each entry after the two-word preamble contains a hash and a `u64` summary.
     bytes[16..].rotate_left(16);
     let err = CompactTupleSketch::<u64>::deserialize(&bytes).unwrap_err();
     assert_eq!(err.kind(), ErrorKind::InvalidData);

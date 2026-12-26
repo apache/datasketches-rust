@@ -207,7 +207,7 @@ fn rust_strict_roundtrip() {
         let bytes = fs::read(&path).unwrap();
         let sketch = CompactArrayOfStringsSketch::deserialize(&bytes).unwrap();
         assert!(sketch.is_ordered(), "{filename}");
-        assert_eq!(sketch.serialize(), bytes, "roundtrip: {filename}");
+        assert_eq!(sketch.serialize(), bytes, "round trip for {filename}");
         let cardinality = if filename.contains("non_empty_no_entries") {
             0
         } else if filename.contains("unicode") || filename.contains("empty_strings") {

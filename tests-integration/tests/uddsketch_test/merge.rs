@@ -77,7 +77,7 @@ fn states_are_invariant_across_permutations_partitions_and_merge_trees() {
                 .unwrap()
                 .unwrap();
 
-            // Left-fold merge via serialized roundtrip.
+            // Left-fold merge via serialization round trip.
             let mut left = UddSketch::new(128, 0.01).unwrap();
             for part in &partials {
                 let decoded = UddSketch::deserialize(&part.serialize()).unwrap();

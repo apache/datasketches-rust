@@ -107,7 +107,7 @@ cargo run --release --package datagen -- --output-dir target/snapshots --sketch 
 
 #### Deserialization
 
-Document built-in [`codec::Deserializer`] and [`codec::FrameDeserializer`] support consistently on every sketch's `deserialize_with` and `deserialize_frame_with` methods:
+Document built-in `codec::Deserializer` and `codec::FrameDeserializer` support consistently on every sketch's `deserialize_with` and `deserialize_frame_with` methods:
 
 - Add a dedicated `# Deserializers` section using a bulleted list with one entry per built-in deserializer type supported by that method.
 - For each bullet, name the exact deserializer type (with an intra-doc link) and state its framing contract (strict whole-slice decoding that rejects trailing bytes for `deserialize_with`, or single-frame decoding returning `(Self, remaining)` for `deserialize_frame_with`) and any format or configuration contract (custom hash seed, scalar precision, reference compatibility format and target store, or caller-supplied kernel).

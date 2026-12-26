@@ -105,7 +105,7 @@ impl Hash for CanonicalFloat<f64> {
             // Canonical NaN used by datasketches-java via Double.doubleToLongBits().
             0x7ff8000000000000u64
         } else {
-            // -0.0 + 0.0 == +0.0 under IEEE754 roundTiesToEven rounding mode,
+            // -0.0 + 0.0 == +0.0 under IEEE 754 roundTiesToEven rounding mode,
             // which Rust guarantees. Thus, by adding a positive zero we
             // canonicalize signed zero without any branches in one instruction.
             (self.0 + 0.0).to_bits()

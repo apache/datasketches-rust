@@ -59,8 +59,7 @@ impl ArrayOfStringsSummary {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `values.len()` exceeds
-    /// [`MAX_NUM_STRINGS`](crate::aos::MAX_NUM_STRINGS).
+    /// Returns `InvalidArgument` if `values.len()` exceeds [`MAX_NUM_STRINGS`].
     pub fn new(values: impl Into<Box<[String]>>) -> Result<Self, Error> {
         let values = values.into();
         if values.len() > MAX_NUM_STRINGS {
@@ -103,8 +102,8 @@ impl From<Vec<String>> for ArrayOfStringsSummary {
     ///
     /// # Panics
     ///
-    /// Panics if `values.len()` exceeds [`MAX_NUM_STRINGS`](crate::aos::MAX_NUM_STRINGS). Use
-    /// [`ArrayOfStringsSummary::new`] for a fallible constructor.
+    /// Panics if `values.len()` exceeds [`MAX_NUM_STRINGS`]. Use [`ArrayOfStringsSummary::new`]
+    /// for a fallible constructor.
     fn from(values: Vec<String>) -> Self {
         Self::new(values).expect("summary length within MAX_NUM_STRINGS")
     }

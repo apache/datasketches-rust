@@ -15,18 +15,18 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Variable-length 64-bit integer codecs using DataDog's 9-byte `uvarint64` and ZigZag `varint64`
+//! Variable-length 64-bit integer codecs using Datadog's 9-byte `uvarint64` and ZigZag `varint64`
 //! encodings.
 
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
 use crate::error::Error;
 
-/// Maximum encoded byte length of a 64-bit DataDog varint (9 bytes, where the 9th byte carries all
+/// Maximum encoded byte length of a 64-bit Datadog varint (9 bytes, where the 9th byte carries all
 /// 8 top bits).
 pub const MAX_VAR_LEN_64: usize = 9;
 
-/// Encodes `v` as a 9-byte DataDog unsigned varint into `dst[..MAX_VAR_LEN_64]` and returns the
+/// Encodes `v` as a 9-byte Datadog unsigned varint into `dst[..MAX_VAR_LEN_64]` and returns the
 /// number of bytes written (`1..=MAX_VAR_LEN_64`).
 ///
 /// # Panics
@@ -46,7 +46,7 @@ pub fn write_uvarint64_to_buf(dst: &mut [u8], v: u64) -> usize {
     i + 1
 }
 
-/// Encodes `v` as a DataDog unsigned varint into `out`.
+/// Encodes `v` as a Datadog unsigned varint into `out`.
 #[inline]
 pub fn encode_uvarint64(out: &mut BytesWriter, mut v: u64) {
     for _ in 0..(MAX_VAR_LEN_64 - 1) {
@@ -59,7 +59,7 @@ pub fn encode_uvarint64(out: &mut BytesWriter, mut v: u64) {
     out.write_u8(v as u8);
 }
 
-/// Decodes a DataDog unsigned varint from `cursor`, preserving lenient 9th-byte and overlong
+/// Decodes a Datadog unsigned varint from `cursor`, preserving lenient 9th-byte and overlong
 /// semantics.
 #[inline(always)]
 pub fn decode_uvarint64(cursor: &mut BytesReader<'_>, tag: &'static str) -> Result<u64, Error> {
@@ -100,7 +100,7 @@ pub fn decode_uvarint64(cursor: &mut BytesReader<'_>, tag: &'static str) -> Resu
     unreachable!()
 }
 
-/// Returns the encoded byte length (`1..=MAX_VAR_LEN_64`) of `v` as a DataDog unsigned varint.
+/// Returns the encoded byte length (`1..=MAX_VAR_LEN_64`) of `v` as a Datadog unsigned varint.
 #[inline]
 pub const fn uvarint64_size(v: u64) -> usize {
     if v == 0 {
@@ -114,21 +114,21 @@ pub const fn uvarint64_size(v: u64) -> usize {
     }
 }
 
-/// Encodes `v` as a ZigZag-mapped DataDog signed varint into `out`.
+/// Encodes `v` as a ZigZag-mapped Datadog signed varint into `out`.
 #[inline]
 pub fn encode_varint64(out: &mut BytesWriter, v: i64) {
     let zigzag = ((v << 1) ^ (v >> 63)) as u64;
     encode_uvarint64(out, zigzag);
 }
 
-/// Decodes a ZigZag-mapped DataDog signed varint from `cursor`.
+/// Decodes a ZigZag-mapped Datadog signed varint from `cursor`.
 #[inline(always)]
 pub fn decode_varint64(cursor: &mut BytesReader<'_>, tag: &'static str) -> Result<i64, Error> {
     let u = decode_uvarint64(cursor, tag)?;
     Ok(((u >> 1) as i64) ^ -((u & 1) as i64))
 }
 
-/// Returns the encoded byte length (`1..=MAX_VAR_LEN_64`) of `v` as a ZigZag-mapped DataDog signed
+/// Returns the encoded byte length (`1..=MAX_VAR_LEN_64`) of `v` as a ZigZag-mapped Datadog signed
 /// varint.
 #[inline]
 pub const fn varint64_size(v: i64) -> usize {

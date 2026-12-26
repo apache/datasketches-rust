@@ -126,7 +126,7 @@ fn rust_compatibility() {
             let bytes = fs::read(&path).unwrap();
             let sketch = CompactArrayOfNumbersSketch::<f64>::deserialize(&bytes).unwrap();
             assert!(sketch.is_ordered(), "{filename}");
-            assert_eq!(sketch.serialize(), bytes, "roundtrip: {filename}");
+            assert_eq!(sketch.serialize(), bytes, "round trip for {filename}");
             test_sketch_file(path, n, num_values);
         }
     }
