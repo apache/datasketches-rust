@@ -55,7 +55,7 @@ use crate::quantiles::QuantilesSketch;
 /// A borrowed KLL or Classic Quantiles sketch for distribution comparisons.
 ///
 /// [`distance()`], [`threshold()`], and [`test()`] accept sketch references directly.
-pub struct SketchView<'a, T>(Source<'a, T>);
+pub struct QuantileSketchView<'a, T>(Source<'a, T>);
 
 enum Source<'a, T> {
     #[cfg(feature = "kll")]
@@ -72,37 +72,37 @@ impl<T> Clone for Source<'_, T> {
     }
 }
 
-impl<T> Copy for SketchView<'_, T> {}
+impl<T> Copy for QuantileSketchView<'_, T> {}
 
-impl<T> Clone for SketchView<'_, T> {
+impl<T> Clone for QuantileSketchView<'_, T> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
 #[cfg(feature = "kll")]
-impl<'a, T> From<&'a KllSketch<T>> for SketchView<'a, T> {
+impl<'a, T> From<&'a KllSketch<T>> for QuantileSketchView<'a, T> {
     fn from(sketch: &'a KllSketch<T>) -> Self {
         Self(Source::Kll(sketch))
     }
 }
 
 #[cfg(feature = "quantiles")]
-impl<'a, T> From<&'a QuantilesSketch<T>> for SketchView<'a, T> {
+impl<'a, T> From<&'a QuantilesSketch<T>> for QuantileSketchView<'a, T> {
     fn from(sketch: &'a QuantilesSketch<T>) -> Self {
         Self(Source::Quantiles(sketch))
     }
 }
 
-impl<T: Clone + Ord> fmt::Debug for SketchView<'_, T> {
+impl<T: Clone + Ord> fmt::Debug for QuantileSketchView<'_, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SketchView")
+        f.debug_struct("QuantileSketchView")
             .field("total_weight", &self.total_weight())
             .finish_non_exhaustive()
     }
 }
 
-impl<T: Clone + Ord> SketchView<'_, T> {
+impl<T: Clone + Ord> QuantileSketchView<'_, T> {
     fn total_weight(&self) -> u64 {
         match self.0 {
             #[cfg(feature = "kll")]
@@ -138,8 +138,8 @@ impl<T: Clone + Ord> SketchView<'_, T> {
 #[doc(alias("delta", "KS delta", "ks_delta", "computeKSDelta"))]
 #[doc(alias("KS distance", "ks_distance"))]
 pub fn distance<'a, 'b, T: Clone + Ord + 'a + 'b>(
-    left: impl Into<SketchView<'a, T>>,
-    right: impl Into<SketchView<'b, T>>,
+    left: impl Into<QuantileSketchView<'a, T>>,
+    right: impl Into<QuantileSketchView<'b, T>>,
 ) -> Option<f64> {
     let left = left.into();
     let right = right.into();
@@ -189,8 +189,8 @@ pub fn distance<'a, 'b, T: Clone + Ord + 'a + 'b>(
 /// Returns `InvalidArgument` unless `0 < significance_level < 1`, even for empty sketches.
 #[doc(alias("KS threshold", "ks_threshold", "computeKSThreshold"))]
 pub fn threshold<'a, 'b, T: Clone + Ord + 'a + 'b>(
-    left: impl Into<SketchView<'a, T>>,
-    right: impl Into<SketchView<'b, T>>,
+    left: impl Into<QuantileSketchView<'a, T>>,
+    right: impl Into<QuantileSketchView<'b, T>>,
     significance_level: f64,
 ) -> Result<Option<f64>, Error> {
     if !(significance_level > 0.0 && significance_level < 1.0) {
@@ -219,8 +219,8 @@ pub fn threshold<'a, 'b, T: Clone + Ord + 'a + 'b>(
 /// Returns `InvalidArgument` unless `0 < significance_level < 1`, even for empty sketches.
 #[doc(alias("KS test", "ks_test", "kolmogorovSmirnovTest"))]
 pub fn test<'a, 'b, T: Clone + Ord + 'a + 'b>(
-    left: impl Into<SketchView<'a, T>>,
-    right: impl Into<SketchView<'b, T>>,
+    left: impl Into<QuantileSketchView<'a, T>>,
+    right: impl Into<QuantileSketchView<'b, T>>,
     significance_level: f64,
 ) -> Result<bool, Error> {
     let left = left.into();
