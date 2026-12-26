@@ -15,6 +15,12 @@ For first-time setup (`rustup`, MSRV, nightly toolchain) and community policies,
 | `datagen`           | Local Rust serialization snapshot generator for cross-language compatibility fixtures.              |
 | `xtask`             | Workspace automation entrypoint exposed via the `cargo x` alias defined in `.cargo/config.toml`.    |
 
+## Cargo Dependencies
+
+Use inline tables for dependencies. Give registry crates a three-part version such as `name = { version = "1.2.3" }` and let `Cargo.lock` record the exact resolution. Inherit shared dependencies with `name = { workspace = true }`.
+
+Keep crates used only for peer comparisons in the `[dev-dependencies]` section of `benchmarks/Cargo.toml`. Group them after the inherited dependencies, separated by a blank line. Sort each group by crate name.
+
 ## Development Workflow
 
 Use `cargo x` as the single entrypoint for repository checks and automation:

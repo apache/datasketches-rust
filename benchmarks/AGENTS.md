@@ -36,7 +36,7 @@ cargo x bench -- xor:: --peers-only --repeat 5 --raw
 cargo x bench -- hll::update:: 1000000 --peers-only --rounds 120 --raw
 ```
 
-Register single workloads with `Runner::case`, DataSketches alternatives with `Runner::compare`, and comparisons across libraries with `Runner::compare_peers`. Put the DataSketches reference first and keep peer dependencies in this crate's dev-dependencies.
+Register single workloads with `Runner::case`, DataSketches alternatives with `Runner::compare`, and comparisons across libraries with `Runner::compare_peers`. Put the DataSketches reference first.
 
 The HLL comparisons follow the [simple_hll workloads](https://github.com/sundy-li/simple_hll/tree/6f44b7b3e145a84a16d859f515c5cba43228db0f/benches). Both libraries use precision 14 with 16,384 one-byte dense registers. Each library uses its own default hash, estimator and wire format. Each repetition includes input preparation once. Each round builds a fresh result.
 
