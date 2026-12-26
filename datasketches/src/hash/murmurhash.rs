@@ -112,11 +112,7 @@ impl MurmurHash3X64128 {
     fn write_fixed<const N: usize>(&mut self, bytes: [u8; N]) {
         debug_assert!(N <= 16);
         self.total = self.total.wrapping_add(N as u64);
-        let val = if N == 16 {
-            u128::from(read_u64_le(&bytes[..8])) | (u128::from(read_u64_le(&bytes[8..])) << 64)
-        } else {
-            read_u128_le_partial(&bytes)
-        };
+        let val = read_u128_le_partial(&bytes);
 
         if self.buf_len == 0 {
             if N == 16 {

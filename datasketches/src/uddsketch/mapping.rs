@@ -44,7 +44,7 @@ const ANCHOR_LOG2_Q52: [i64; 17] = [
     LOG_UNIT,
 ];
 
-/// IEEE-754 round-to-nearest-even magic bias (`3 * 2^51`) for values in `[-2^51, 2^51]`.
+/// IEEE 754 round-to-nearest-even magic bias (`3 * 2^51`) for values in `[-2^51, 2^51]`.
 const ROUND_MAGIC: f64 = 6_755_399_441_055_744.0;
 
 /// Exact Q52 coordinate of the smallest positive `f64` (`2^-1074`).
@@ -175,7 +175,7 @@ pub fn collapse_key(key: i64, shift: u8) -> i64 {
 
 /// Deterministic Q52 binary logarithm for finite positive `value`.
 ///
-/// Uses only IEEE-754 basic arithmetic (`+`, `-`, `*`, `/`) and bit operations so bucket boundaries
+/// Uses only IEEE 754 basic arithmetic (`+`, `-`, `*`, `/`) and bit operations so bucket boundaries
 /// are bit-for-bit identical across platforms and standard libraries.
 #[inline(always)]
 fn log2_q52(value: f64) -> i64 {
@@ -269,7 +269,7 @@ const fn factorial(n: u32) -> f64 {
     acc as f64
 }
 
-/// Multiplies `value` by `2^exp` using exact IEEE-754 power-of-two factors, handling subnormal and
+/// Multiplies `value` by `2^exp` using exact IEEE 754 power-of-two factors, handling subnormal and
 /// `exp == 1024` (`mantissa < 1.0`) ranges without `libm::ldexp`.
 fn scale_exp2(value: f64, exp: i32) -> f64 {
     if exp == 1024 {

@@ -425,7 +425,7 @@ The vote will remain open until <YYYY-MM-DD HH:MM UTC>, at least 72 hours.
 
 A release requires at least three explicit binding `+1` votes from PMC members and more binding `+1` than binding `-1` votes. The release manager has no implicit vote.
 
-### If the vote is cancelled
+### If the vote is canceled
 
 1. The release manager sends a `[CANCEL][VOTE]` message with the reason and records its mailing-list thread URL.
 2. Confirm and remove the failed candidate from `dist/dev`:

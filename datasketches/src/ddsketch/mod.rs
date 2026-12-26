@@ -43,7 +43,7 @@
 //! while cross-language DataSketches standardization is underway. Use
 //! [`DdSketch::deserialize_frame`] to read one image from a concatenated slice.
 //!
-//! # Compatibility with reference implementations
+//! # Cross-language compatibility
 //!
 //! For interchange with Datadog's [`sketches-java`][java-ref] and [`sketches-go`][go-ref] compact
 //! binary format across [`MappingKind::Cubic`], [`MappingKind::Linear`], and

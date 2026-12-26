@@ -84,7 +84,7 @@ fn test_update_accepts_compact_sketch() {
 }
 
 #[test]
-fn test_seed_mismatch_behaviour_for_empty_sketch() {
+fn test_seed_mismatch_behavior_for_empty_sketch() {
     let empty_other_seed = ThetaSketchBuilder::default().seed(2).build().unwrap();
     let mut i = ThetaIntersection::with_seed(1).unwrap();
 

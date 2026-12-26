@@ -54,11 +54,9 @@ fn main() {
         purged.insert(object);
     }
 
-    // Fold the purge list into the cache picture once, producing one artifact to store or
-    // ship instead of keeping both filters and querying both per lookup. A cached object
-    // survives only while none of its hash positions is occupied in the purge filter, so
-    // difference suits a subtracted set that is sparse in the shared shape — a purge list
-    // is naturally tiny next to a whole cache.
+    // Subtract the purge list once so each lookup needs only the resulting filter. A cached
+    // object survives only if none of its hash positions is set in the purge filter. A small
+    // purge list leaves most positions clear and limits the number of unnecessary refetches.
     cached.difference(&purged).unwrap();
 
     // The guarantee that matters for takedowns: a purged object is never served again.

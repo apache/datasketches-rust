@@ -18,6 +18,7 @@
 use std::collections::BTreeMap;
 use std::collections::btree_map;
 use std::iter::FusedIterator;
+use std::ops::Range;
 
 use super::DEFAULT_MAX_NUM_BINS;
 use super::MAX_DENSE_BINS;
@@ -340,22 +341,7 @@ impl<W: DdSketchWeight> Store<W> {
                     emit(pos, idx);
                 }
             }
-            StoreInner::Sparse(sparse) => {
-                let mut iter = sparse.bins.iter();
-                let (&first_idx, &first_w) = iter.next().expect("non-empty sparse store");
-                let mut cur_idx = first_idx;
-                let mut cumul_end = first_w;
-                for (target, pos) in ranks {
-                    while target >= cumul_end {
-                        let Some((&idx, &w)) = iter.next() else {
-                            break;
-                        };
-                        cur_idx = idx;
-                        cumul_end = cumul_end.add_bounded(w);
-                    }
-                    emit(pos, cur_idx);
-                }
-            }
+            StoreInner::Sparse(sparse) => scan_sparse_ranks(sparse.bins.iter(), ranks, emit),
         }
     }
 
@@ -386,22 +372,7 @@ impl<W: DdSketchWeight> Store<W> {
                     emit(pos, idx);
                 }
             }
-            StoreInner::Sparse(sparse) => {
-                let mut iter = sparse.bins.iter().rev();
-                let (&first_idx, &first_w) = iter.next().expect("non-empty sparse store");
-                let mut cur_idx = first_idx;
-                let mut cumul_end = first_w;
-                for (target, pos) in ranks {
-                    while target >= cumul_end {
-                        let Some((&idx, &w)) = iter.next() else {
-                            break;
-                        };
-                        cur_idx = idx;
-                        cumul_end = cumul_end.add_bounded(w);
-                    }
-                    emit(pos, cur_idx);
-                }
-            }
+            StoreInner::Sparse(sparse) => scan_sparse_ranks(sparse.bins.iter().rev(), ranks, emit),
         }
     }
 
@@ -637,32 +608,23 @@ impl<W: DdSketchWeight> DenseStore<W> {
             return;
         }
 
-        if index < self.min_index {
-            if matches!(self.mode, CollapseMode::Lowest(_)) && self.is_collapsed {
-                self.record_at(0, weight);
-                return;
-            }
-            self.extend_range(index, self.max_index, current_count);
-            if matches!(self.mode, CollapseMode::Lowest(_)) && self.is_collapsed {
-                self.record_at(0, weight);
-                return;
-            }
-        } else if index > self.max_index {
-            if matches!(self.mode, CollapseMode::Highest(_)) && self.is_collapsed {
-                let last = self.bins.len() - 1;
-                self.record_at(last, weight);
-                return;
-            }
-            self.extend_range(self.min_index, index, current_count);
-            if matches!(self.mode, CollapseMode::Highest(_)) && self.is_collapsed {
-                let last = self.bins.len() - 1;
-                self.record_at(last, weight);
-                return;
-            }
+        if index < self.min_index
+            && matches!(self.mode, CollapseMode::Lowest(_))
+            && self.is_collapsed
+        {
+            self.record_at(0, weight);
+            return;
+        }
+        if index > self.max_index
+            && matches!(self.mode, CollapseMode::Highest(_))
+            && self.is_collapsed
+        {
+            self.record_at(self.bins.len() - 1, weight);
+            return;
         }
 
-        let pos = self.pos(index);
-        self.record_at(pos, weight);
+        self.extend_range(index, index, current_count);
+        self.add_in_bounds(index, weight);
     }
 
     fn init_for_wire_bounds(&mut self, wire_min: i32, wire_max: i32) {
@@ -767,6 +729,20 @@ impl<W: DdSketchWeight> DenseStore<W> {
         }
     }
 
+    fn collapse_bins(&mut self, range: Range<usize>, boundary: usize) {
+        let mut weight = W::ZERO;
+        for slot in &mut self.bins[range] {
+            if !slot.is_zero() {
+                weight = weight.add_bounded(*slot);
+                *slot = W::ZERO;
+                self.occupied -= 1;
+            }
+        }
+        if !weight.is_zero() {
+            self.record_at(boundary, weight);
+        }
+    }
+
     fn extend_range(&mut self, req_min: i32, req_max: i32, current_count: W) {
         debug_assert!(self.occupied > 0);
         let new_min = self.min_index.min(req_min);
@@ -809,22 +785,8 @@ impl<W: DdSketchWeight> DenseStore<W> {
                 }
 
                 let keep_min = if self.min_index < collapsed_min {
-                    let collapse_end = self.pos(collapsed_min);
-                    let mut collapsed_weight = W::ZERO;
-                    for slot in &mut self.bins[old_start..collapse_end] {
-                        if !slot.is_zero() {
-                            collapsed_weight = collapsed_weight.add_bounded(*slot);
-                            *slot = W::ZERO;
-                            self.occupied -= 1;
-                        }
-                    }
-                    if !collapsed_weight.is_zero() {
-                        if self.bins[collapse_end].is_zero() {
-                            self.occupied += 1;
-                        }
-                        self.bins[collapse_end] =
-                            self.bins[collapse_end].add_bounded(collapsed_weight);
-                    }
+                    let boundary = self.pos(collapsed_min);
+                    self.collapse_bins(old_start..boundary, boundary);
                     collapsed_min
                 } else {
                     self.min_index
@@ -853,22 +815,8 @@ impl<W: DdSketchWeight> DenseStore<W> {
                 }
 
                 let keep_max = if self.max_index > collapsed_max {
-                    let collapse_pos = self.pos(collapsed_max);
-                    let mut collapsed_weight = W::ZERO;
-                    for slot in &mut self.bins[(collapse_pos + 1)..=old_end] {
-                        if !slot.is_zero() {
-                            collapsed_weight = collapsed_weight.add_bounded(*slot);
-                            *slot = W::ZERO;
-                            self.occupied -= 1;
-                        }
-                    }
-                    if !collapsed_weight.is_zero() {
-                        if self.bins[collapse_pos].is_zero() {
-                            self.occupied += 1;
-                        }
-                        self.bins[collapse_pos] =
-                            self.bins[collapse_pos].add_bounded(collapsed_weight);
-                    }
+                    let boundary = self.pos(collapsed_max);
+                    self.collapse_bins(boundary + 1..old_end + 1, boundary);
                     collapsed_max
                 } else {
                     self.max_index
@@ -939,16 +887,7 @@ impl<W: DdSketchWeight> DenseStore<W> {
             return;
         }
 
-        if other.min_index < self.min_index || other.max_index > self.max_index {
-            let skip_extend = match self.mode {
-                CollapseMode::Lowest(_) => self.is_collapsed && other.max_index <= self.max_index,
-                CollapseMode::Highest(_) => self.is_collapsed && other.min_index >= self.min_index,
-                CollapseMode::None => false,
-            };
-            if !skip_extend {
-                self.extend_range(other.min_index, other.max_index, current_count);
-            }
-        }
+        self.prepare_merge_bounds(other.min_index, other.max_index, current_count);
 
         let Some((other_min, src_slice)) = other.active_slice() else {
             return;
@@ -1146,6 +1085,26 @@ impl<W: DdSketchWeight> SparseStore<W> {
 
     fn reset(&mut self) {
         self.bins.clear();
+    }
+}
+
+fn scan_sparse_ranks<'a, W: DdSketchWeight + 'a>(
+    mut bins: impl Iterator<Item = (&'a i32, &'a W)>,
+    ranks: impl Iterator<Item = (W, usize)>,
+    mut emit: impl FnMut(usize, i32),
+) {
+    let (&first_index, &first_weight) = bins.next().expect("non-empty sparse store");
+    let mut index = first_index;
+    let mut end = first_weight;
+    for (target, pos) in ranks {
+        while target >= end {
+            let Some((&next, &weight)) = bins.next() else {
+                break;
+            };
+            index = next;
+            end = end.add_bounded(weight);
+        }
+        emit(pos, index);
     }
 }
 

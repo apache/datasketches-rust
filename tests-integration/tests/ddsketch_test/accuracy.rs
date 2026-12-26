@@ -307,8 +307,8 @@ fn fractional_quantiles_match_java_rank_semantics_and_handle_subunit_and_drift()
         assert_eq!(est.to_bits(), frac.quantile(r).unwrap().unwrap().to_bits());
     }
 
-    // Sub-unit total weight (`total = 0.5 < 1.0`): `quantile` and `quantiles` agree on every rank,
-    // including for both active summaries and bare sketches whose exact summary is unknown.
+    // When the total weight is below one, `quantile` and `quantiles` agree on every rank
+    // with or without an exact summary.
     let mut subunit = DdSketch::<f64>::new(0.01).unwrap();
     subunit.update_with_weight(1.0, 0.25);
     subunit.update_with_weight(10.0, 0.25);

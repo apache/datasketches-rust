@@ -21,19 +21,13 @@
 //! (CPC, a.k.a. FM85) algorithms developed by Kevin Lang in his paper
 //! [Back to the Future: an Even More Nearly Optimal Cardinality Estimation Algorithm][paper].
 //!
-//! This sketch is extremely space-efficient when serialized. In an apples-to-apples empirical
-//! comparison against compressed HyperLogLog sketches, this new algorithm simultaneously wins on
-//! the two dimensions of the space/accuracy tradeoff and produces sketches that are smaller than
-//! the entropy of HLL, so no possible implementation of compressed HLL can match its space
-//! efficiency for a given accuracy. As described in the paper this sketch implements a newly
-//! developed ICON estimator algorithm that survives union operations, another well-known estimator,
-//! the [Historical Inverse Probability (HIP)](https://arxiv.org/abs/1306.3284) estimator does not.
+//! In Lang's experiments, compressed CPC sketches used less space than compressed HyperLogLog
+//! sketches at the same accuracy.
 //!
-//! The update speed performance of this sketch is quite fast and is comparable to the speed of HLL.
-//! The union (merging) capability of this sketch also allows for merging of sketches with different
-//! configurations of K.
-//!
-//! For additional security this sketch can be configured with a user-specified hash seed.
+//! A sketch uses the [Historical Inverse Probability (HIP)](https://arxiv.org/abs/1306.3284)
+//! estimator for individual updates. After a union it uses the ICON estimator, which only needs
+//! the number of retained coupons and the sketch size. [`CpcUnion`] can combine sketches with
+//! different values of `lg_k` if they share the same hash seed.
 //!
 //! # Cross-language hashing
 //!

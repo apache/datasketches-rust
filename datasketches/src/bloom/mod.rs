@@ -23,7 +23,7 @@
 //!
 //! Construct a filter via [`BloomFilterBuilder`], using [`BloomFilterBuilder::with_accuracy`] from
 //! a target distinct-item count and false-positive probability, or
-//! [`BloomFilterBuilder::with_size`] to specify bit count and hash count directly. Both modes
+//! [`BloomFilterBuilder::with_size`] to specify the number of bits and hashes directly. Both modes
 //! accept an optional [`BloomFilterBuilder::seed`].
 //!
 //! # Cross-language hashing

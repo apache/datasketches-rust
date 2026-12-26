@@ -238,7 +238,7 @@ fn malformed_headers_and_parameters_are_rejected() {
         assert_invalid_f64(&corrupted);
     }
     {
-        let mut huge_dim = exact.clone();
+        let mut huge_dim = exact;
         huge_dim[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
         assert_invalid_f64(&huge_dim);
     }
@@ -364,7 +364,7 @@ fn malformed_counts_levels_payloads_and_trailing_bytes_are_rejected() {
 
     // Non-empty trailing non-zero u32 (level_len = 1 after all retained points are consumed).
     {
-        let mut nonzero_trailing_u32 = est.clone();
+        let mut nonzero_trailing_u32 = est;
         nonzero_trailing_u32.extend_from_slice(&1_u32.to_le_bytes());
         assert_invalid_f64(&nonzero_trailing_u32);
     }
@@ -490,7 +490,7 @@ fn rust_double_snapshots_round_trip() {
             }
         }
 
-        assert_eq!(sketch.serialize(), bytes, "roundtrip: {filename}");
+        assert_eq!(sketch.serialize(), bytes, "round trip for {filename}");
     }
 }
 
@@ -541,6 +541,6 @@ fn rust_float_snapshots_round_trip() {
             }
         }
 
-        assert_eq!(sketch.serialize(), bytes, "roundtrip: {filename}");
+        assert_eq!(sketch.serialize(), bytes, "round trip for {filename}");
     }
 }

@@ -375,7 +375,7 @@ where
     /// Build a level-0 compactor from raw items (used by the `RAW_ITEMS` deserialize path).
     ///
     /// The wire format omits the compactor preamble for tiny sketches (n ≤ 4); this helper
-    /// synthesises a fresh compactor and seeds it with the deserialized items. A false wire flag
+    /// synthesizes a fresh compactor and seeds it with the deserialized items. A false wire flag
     /// stays false for byte-stable datasketches-cpp and datasketches-java round trips; a true flag
     /// is cleared if the items are not actually sorted.
     pub fn raw_items_compactor(

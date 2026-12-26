@@ -285,24 +285,20 @@ where
     }
 
     bytes.write_u32_le(num_coupons);
-    let mut words_offset = 12;
     if has_table && has_window {
-        // if there is no window it is the same as number of coupons
+        // Without a window the table entry count is the coupon count.
         bytes.write_u32_le(table_num_entries);
-        words_offset += 4;
         // See CompressedPreamble: HIP precedes both lengths in the combined layout.
         if let Some((kxp, hip_est_accum)) = hip {
             bytes.write_f64_le(kxp);
             bytes.write_f64_le(hip_est_accum);
-            words_offset += 16;
         }
     }
-    let table_words_offset = words_offset;
+    let table_words_offset = bytes.len();
     if has_table {
         bytes.write_u32_le(0);
-        words_offset += 4;
     }
-    let window_words_offset = words_offset;
+    let window_words_offset = bytes.len();
     if has_window {
         bytes.write_u32_le(0);
     }
@@ -318,15 +314,14 @@ where
     let table_words = has_table.then(|| encode_table(&mut bytes));
 
     let mut out = bytes.into_bytes();
-    if let Some(table_words) = table_words {
-        debug_assert!(table_words <= u32::MAX as usize);
-        out[table_words_offset..table_words_offset + 4]
-            .copy_from_slice(&(table_words as u32).to_le_bytes());
-    }
-    if let Some(window_words) = window_words {
-        debug_assert!(window_words <= u32::MAX as usize);
-        out[window_words_offset..window_words_offset + 4]
-            .copy_from_slice(&(window_words as u32).to_le_bytes());
+    for (offset, words) in [
+        (table_words_offset, table_words),
+        (window_words_offset, window_words),
+    ] {
+        if let Some(words) = words {
+            debug_assert!(words <= u32::MAX as usize);
+            out[offset..offset + 4].copy_from_slice(&(words as u32).to_le_bytes());
+        }
     }
     out
 }

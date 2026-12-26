@@ -131,7 +131,7 @@ fn weight_overflow_preserves_state() {
 
     sketch.merge(&KllSketch::new(8).unwrap());
     assert!(catch_unwind(AssertUnwindSafe(|| sketch.update(1))).is_err());
-    assert!(sketch.serialize() == before, "overflow changed the sketch");
+    assert_eq!(sketch.serialize(), before, "overflow changed the sketch");
     assert!(catch_unwind(AssertUnwindSafe(|| sketch.merge(&one))).is_err());
-    assert!(sketch.serialize() == before, "overflow changed the sketch");
+    assert_eq!(sketch.serialize(), before, "overflow changed the sketch");
 }

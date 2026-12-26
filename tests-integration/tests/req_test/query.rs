@@ -18,7 +18,6 @@
 //! Rank, quantile, PMF, and CDF behavior for ReqSketch.
 
 use datasketches::common::SearchCriteria;
-use datasketches::error::Error;
 use datasketches::req::RankAccuracy;
 use datasketches::req::ReqSketch;
 use googletest::assert_that;
@@ -220,7 +219,7 @@ fn quantile_endpoints_with_large_stream_weight() {
 }
 
 #[test]
-fn signed_zeros_share_rank_and_cannot_be_distinct_splits() -> Result<(), Error> {
+fn signed_zeros_share_rank_and_cannot_be_distinct_splits() {
     let mut sketch: ReqSketch<ReqF64> = ReqSketch::default();
     let negative_zero = req_f64(-0.0);
     let positive_zero = req_f64(0.0);
@@ -247,6 +246,4 @@ fn signed_zeros_share_rank_and_cannot_be_distinct_splits() -> Result<(), Error> 
             .pmf(&[negative_zero, positive_zero], SearchCriteria::Inclusive)
             .is_err()
     );
-
-    Ok(())
 }

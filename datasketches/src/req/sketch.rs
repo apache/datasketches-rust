@@ -931,10 +931,14 @@ where
     }
 
     fn update_max_nom_size(&mut self) {
-        self.max_nom_size = self.compactors.iter().map(|c| c.nominal_capacity()).sum();
+        self.max_nom_size = self
+            .compactors
+            .iter()
+            .map(Compactor::nominal_capacity)
+            .sum();
     }
 
     fn update_num_retained(&mut self) {
-        self.num_retained = self.compactors.iter().map(|c| c.num_items()).sum();
+        self.num_retained = self.compactors.iter().map(Compactor::num_items).sum();
     }
 }

@@ -173,11 +173,7 @@ impl XxHash64 {
     fn write_fixed<const N: usize>(&mut self, bytes: [u8; N]) {
         debug_assert!(N <= 16);
         self.total_len = self.total_len.wrapping_add(N as u64);
-        let val = if N == 16 {
-            u128::from(read_u64_le(&bytes[..8])) | (u128::from(read_u64_le(&bytes[8..])) << 64)
-        } else {
-            read_u128_le_partial(&bytes)
-        };
+        let val = read_u128_le_partial(&bytes);
 
         if self.buffer_len == 0 {
             self.lo = val;
@@ -325,8 +321,7 @@ impl Hasher for XxHash64 {
 fn read_u256_le_partial(bytes: &[u8]) -> (u128, u128) {
     debug_assert!(bytes.len() < 32);
     if bytes.len() >= 16 {
-        let lo =
-            u128::from(read_u64_le(&bytes[..8])) | (u128::from(read_u64_le(&bytes[8..16])) << 64);
+        let lo = read_u128_le_partial(&bytes[..16]);
         let hi = read_u128_le_partial(&bytes[16..]);
         (lo, hi)
     } else {

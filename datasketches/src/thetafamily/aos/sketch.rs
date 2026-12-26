@@ -28,7 +28,7 @@ use crate::common::NumStdDev;
 use crate::common::ResizeFactor;
 use crate::error::Error;
 use crate::hash::DEFAULT_UPDATE_SEED;
-use crate::thetafamily::common::binomial_bounds;
+use crate::thetafamily::common;
 use crate::thetafamily::common::constants::MAX_THETA;
 use crate::tuple::CompactTupleSketch;
 use crate::tuple::TupleANotB;
@@ -85,9 +85,8 @@ impl<'a> ArrayOfStringsEntry<'a> {
 
 /// Read-only view of a mutable or compact ArrayOfStrings sketch.
 ///
-/// Accepted by [`ArrayOfStringsUnion`](crate::aos::ArrayOfStringsUnion),
-/// [`ArrayOfStringsIntersection`](crate::aos::ArrayOfStringsIntersection), and
-/// [`ArrayOfStringsANotB`](crate::aos::ArrayOfStringsANotB).
+/// Accepted by [`ArrayOfStringsUnion`], [`ArrayOfStringsIntersection`], and
+/// [`ArrayOfStringsANotB`].
 #[derive(Clone, Copy)]
 pub struct ArrayOfStringsSketchView<'a> {
     inner: TupleSketchView<'a, ArrayOfStringsSummary>,
@@ -121,7 +120,7 @@ impl<'a> ArrayOfStringsSketchView<'a> {
     /// Returns theta as a fraction in `[0.0, 1.0]`.
     #[inline]
     pub fn theta(&self) -> f64 {
-        self.theta64() as f64 / MAX_THETA as f64
+        common::theta_fraction(self.theta64())
     }
 
     /// Returns `true` if the viewed sketch is empty.
@@ -150,13 +149,7 @@ impl<'a> ArrayOfStringsSketchView<'a> {
 
     /// Returns the cardinality estimate.
     pub fn estimate(&self) -> f64 {
-        if self.is_empty() {
-            0.0
-        } else if self.theta64() == MAX_THETA {
-            self.num_retained() as f64
-        } else {
-            self.num_retained() as f64 / self.theta()
-        }
+        common::estimate(self.num_retained(), self.theta64())
     }
 
     /// Returns an iterator over retained entries.
@@ -166,25 +159,12 @@ impl<'a> ArrayOfStringsSketchView<'a> {
 
     /// Returns the approximate lower error bound for `num_std_dev`.
     pub fn lower_bound(&self, num_std_dev: NumStdDev) -> f64 {
-        if !self.is_estimation_mode() {
-            return self.num_retained() as f64;
-        }
-        binomial_bounds::lower_bound(self.num_retained() as u64, self.theta(), num_std_dev)
-            .expect("theta should always be valid")
+        common::lower_bound(self.num_retained(), self.theta64(), num_std_dev)
     }
 
     /// Returns the approximate upper error bound for `num_std_dev`.
     pub fn upper_bound(&self, num_std_dev: NumStdDev) -> f64 {
-        if !self.is_estimation_mode() {
-            return self.num_retained() as f64;
-        }
-        binomial_bounds::upper_bound(
-            self.num_retained() as u64,
-            self.theta(),
-            num_std_dev,
-            self.is_empty(),
-        )
-        .expect("theta should always be valid")
+        common::upper_bound(self.num_retained(), self.theta64(), num_std_dev)
     }
 }
 
@@ -275,7 +255,7 @@ impl ArrayOfStringsSketch {
     /// # Errors
     ///
     /// Returns `InvalidArgument` without modifying the sketch if `values.len()` exceeds
-    /// [`MAX_NUM_STRINGS`](crate::aos::MAX_NUM_STRINGS).
+    /// [`MAX_NUM_STRINGS`].
     pub fn update<V: AsRef<str>>(
         &mut self,
         key: impl Hash,
@@ -296,7 +276,7 @@ impl ArrayOfStringsSketch {
     /// # Errors
     ///
     /// Returns `InvalidArgument` without modifying the sketch if `values.len()` exceeds
-    /// [`MAX_NUM_STRINGS`](crate::aos::MAX_NUM_STRINGS).
+    /// [`MAX_NUM_STRINGS`].
     pub fn update_with_string_key<S: AsRef<str>, V: AsRef<str>>(
         &mut self,
         key: impl IntoIterator<Item = S>,

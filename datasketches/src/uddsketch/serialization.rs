@@ -459,9 +459,9 @@ fn encode_varints<const UNIT_WEIGHT: bool>(
     }
 }
 
-// The high nibble holds the bit width of delta - 1 and the low nibble that of
-// count - 1. Store the count in the low bits of each pair, least significant
-// pair first. Eight pairs of width w occupy exactly w bytes.
+// The high nibble holds the bit width of delta - 1 and the low nibble that of count - 1.
+// Each pair stores the count in its low bits. Pack the least significant pair first.
+// Eight pairs of width w occupy exactly w bytes.
 fn try_encode_block(out: &mut BytesWriter, base: i64, block: &[Bucket; BLOCK_SIZE]) -> bool {
     // OR gives the largest bit width without storing the deltas.
     let mut gaps = 0;

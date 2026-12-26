@@ -335,7 +335,7 @@ pub static LENGTH_LIMITED_UNARY_DECODING_TABLE65: [u16; 4096] = [
 /// phase of C / K). Finally, the remapped indices are encoding with a unary code (with delta
 /// encoding for rows containing more than one surprising bit).
 ///
-/// These permutations were created by the ocaml program "generatePermutationsForSLIDING.ml".
+/// These permutations were created by the OCaml program `generatePermutationsForSLIDING.ml`.
 pub static COLUMN_PERMUTATIONS_FOR_ENCODING: [[u8; 56]; 16] = [
     // for phase = 1 / 32
     [
@@ -519,8 +519,8 @@ pub static COLUMN_PERMUTATIONS_FOR_DECODING: [[u8; 56]; 16] = [
     ],
 ];
 
-/// The 23 length-limited Huffman codes in this file were created by the ocaml program
-/// "generateHuffmanCodes.ml", which was compiled and run as follows:
+/// The 23 length-limited Huffman codes in this file were created by the OCaml program
+/// `generateHuffmanCodes.ml`, which was compiled and run as follows:
 ///
 /// ```shell
 /// ocamlopt -o generateHuffmanCodes columnProbabilities.ml generateHuffmanCodes.ml
@@ -12023,7 +12023,7 @@ mod tests {
     /// to both boundary terms. At `C / K = 6 + 1/32` (`lambda ≈ 51.9`), the left-edge term
     /// `exp(-lambda)` is about `2.8e-23` and the right-edge term `1 - exp(-lambda / 2^128)` is
     /// about `1.53e-37`, both negligible compared to `6.1e-12`; by base `84` (`C / K = 84 + 1/32`),
-    /// the right-edge term grows to about `4.61e-14`. Consequently `K = 2^32` with any base from
+    /// the right-edge term grows to about `4.61e-14`. Consequently, `K = 2^32` with any base from
     /// `14` to `84` also matches both the entropy and average-length headers of all 16 steady-state
     /// tables within `HEADER_STATS_TOLERANCE`; the Poisson limit at base `6` is preferred because a
     /// single operating point then explains both the byte tables and the permutations, which are

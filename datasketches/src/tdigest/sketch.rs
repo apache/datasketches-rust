@@ -1269,10 +1269,7 @@ impl FromIterator<TDigestMut> for TDigestMut {
             retained.reverse();
         }
         debug_assert_eq!(
-            retained
-                .iter()
-                .map(|centroid| centroid.weight64())
-                .sum::<u64>(),
+            retained.iter().map(Centroid::weight64).sum::<u64>(),
             total_weight,
             "compressed centroids must preserve total weight"
         );
@@ -1469,7 +1466,7 @@ impl TDigestView<'_> {
             self.centroids.partition_point(|c| c.mean < value)
         };
         let (lower, interval) = self.interpolation_interval(value, index);
-        let weight_below = self.centroids[..lower].iter().map(|c| c.weight64()).sum();
+        let weight_below = self.centroids[..lower].iter().map(Centroid::weight64).sum();
         Some(interpolate_weight(value, interval, weight_below) / total_weight)
     }
 
@@ -1503,7 +1500,7 @@ impl TDigestView<'_> {
             let (lower, interval) = self.interpolation_interval(value, index);
             weight_below += self.centroids[previous_lower..lower]
                 .iter()
-                .map(|c| c.weight64())
+                .map(Centroid::weight64)
                 .sum::<u64>();
             previous_lower = lower;
             ranks.push(interpolate_weight(value, interval, weight_below) / total_weight);
@@ -1912,7 +1909,7 @@ fn interpolate_weight(value: f64, interval: &[Centroid], weight_below: u64) -> f
     let Some((right, middle)) = interval[1..].split_last() else {
         return centroid_weight_center(weight_below, left.weight64());
     };
-    let weight_between = left.weight64() + middle.iter().map(|c| c.weight64()).sum::<u64>();
+    let weight_between = left.weight64() + middle.iter().map(Centroid::weight64).sum::<u64>();
     let fraction = if left.mean < right.mean {
         interpolation_fraction(value, left.mean, right.mean)
     } else {

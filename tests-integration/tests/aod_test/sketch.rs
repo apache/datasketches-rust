@@ -21,6 +21,7 @@ use datasketches::common::NumStdDev;
 use datasketches::error::ErrorKind;
 use tests_integration::MAX_THETA;
 use tests_integration::ZERO_HASH_SEED;
+use tests_integration::aod_entries;
 
 use crate::sketch_with_range;
 
@@ -69,23 +70,16 @@ fn updates_accumulate_values_and_validate_length_atomically() {
     assert_eq!(sketch.num_values(), 2);
     assert_eq!(sketch.num_retained(), 2);
     assert_eq!(sketch.estimate(), 2.0);
-    let mut values: Vec<_> = sketch.iter().map(|entry| entry.values().to_vec()).collect();
+    let mut values: Vec<_> = sketch.iter().map(|entry| entry.values()).collect();
     values.sort_by(|a, b| a[0].total_cmp(&b[0]));
-    assert_eq!(values, [vec![4.0, 6.0], vec![5.0, 6.0]]);
+    assert_eq!(values, [[4.0, 6.0], [5.0, 6.0]]);
 
-    let before: Vec<_> = sketch
-        .iter()
-        .map(|entry| (entry.hash(), entry.values().to_vec()))
-        .collect();
+    let before = sketch.compact(true);
     let error = sketch.update("new", [1.0]).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidArgument);
     assert!(error.message().contains("expected 2, got 1"));
     assert_eq!(sketch.num_retained(), 2);
-    let after: Vec<_> = sketch
-        .iter()
-        .map(|entry| (entry.hash(), entry.values().to_vec()))
-        .collect();
-    assert_eq!(after, before);
+    assert_eq!(aod_entries(sketch.iter()), aod_entries(before.iter()));
 
     let mut f32_sketch = ArrayOfNumbersSketchBuilder::default()
         .num_values(2)
@@ -152,17 +146,7 @@ fn compact_and_view_preserve_entries_and_state() {
         assert_eq!(view.num_values(), 3);
         assert_eq!(view.num_retained(), compact.num_retained());
         assert_eq!(view.estimate(), compact.estimate());
-        let mut expected: Vec<_> = sketch
-            .iter()
-            .map(|entry| (entry.hash(), entry.values().to_vec()))
-            .collect();
-        expected.sort_unstable_by_key(|entry| entry.0);
-        let mut actual: Vec<_> = view
-            .iter()
-            .map(|entry| (entry.hash(), entry.values().to_vec()))
-            .collect();
-        actual.sort_unstable_by_key(|entry| entry.0);
-        assert_eq!(actual, expected);
+        assert_eq!(aod_entries(view.iter()), aod_entries(sketch.iter()));
     }
 }
 

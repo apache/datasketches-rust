@@ -210,20 +210,10 @@ fn hip_confidence_ub(lg_k: u8, num_coupons: u32, hip_est_accum: f64, kappa: NumS
     result.ceil() // widening for coverage
 }
 
-// The ICON estimator for FM85 sketches is defined by the arXiv paper.
-//
-// The current file provides exact and approximate implementations of this estimator. The exact
-// version works for any value of K, but is quite slow.
-//
-// The much faster approximate version works for K values that are powers of two ranging from 2^4
-// to 2^32.
-//
-// At a high-level, this approximation can be described as using an exponential approximation when
-// C > K * (5.6 or 5.7), while smaller values of C are handled by a degree-19 polynomial
-// approximation of a pre-conditioned version of the true ICON mapping from C to N_hat.
-//
-// This file also provides a validation procedure that compares its approximate and exact
-// implementations of the FM85 ICON estimator.
+// The ICON approximation covers K = 2^4 through 2^26. Beyond the exact cases of zero and one
+// coupon, a degree-19 polynomial approximates the preconditioned mapping from C to N_hat.
+// The estimator switches to an exponential approximation above 5.7 * K coupons for lg_k < 14
+// and above 5.6 * K otherwise. Tests compare both regimes with the exact FM85 ICON estimator.
 
 const ICON_MIN_LOG_K: usize = 4;
 const ICON_MAX_LOG_K: usize = 26;
@@ -577,11 +567,11 @@ mod tests {
     //
     // * Sample grid for `lg_k >= 8`: not identified. A discontinuity between `lg_k = 7` and `8`
     //   (`a_2`: `0.12534 -> 0.12667`; `a_19`: `4.28e-5 -> 2.91e-5`) and the irregular high-order
-    //   coefficients afterwards suggest that the procedure changed, plausibly to a sampled grid,
-    //   but neither exhaustive integer grids nor the dense-then-geometric grid of
-    //   `icon_fitting_grid` reproduce the stored coefficients (deviations of 14% to 65%). For these
-    //   rows the test only demonstrates functional equivalence: a fit of the same form attains the
-    //   same `~1e-7` accuracy.
+    //   coefficients afterward suggest that the procedure changed, plausibly to a sampled grid, but
+    //   neither exhaustive integer grids nor the dense-then-geometric grid of `icon_fitting_grid`
+    //   reproduce the stored coefficients (deviations of 14% to 65%). For these rows the test only
+    //   demonstrates functional equivalence: a fit of the same form attains the same `~1e-7`
+    //   accuracy.
 
     /// Solves the overdetermined linear least-squares problem `min_a ||V * a - y||_2` (`m >= n`)
     /// via Householder QR factorization without external linear-algebra dependencies.
@@ -746,7 +736,7 @@ mod tests {
                 let tol = if (c as f64) <= threshold_factor * kf {
                     3e-7
                 } else {
-                    (2.5e-6_f64).max(1.0 / (80.0 * kf))
+                    2.5e-6_f64.max(1.0 / (80.0 * kf))
                 };
                 assert_that!(rel_err, lt(tol));
 
@@ -767,16 +757,16 @@ mod tests {
         // Asymptotic FM85 theory (Mellin transform of the harmonic sum `E[C] / K`):
         // `E[C]/K = log2(N/K) + gamma/ln(2) - 1/2 + P(log2(N/K)) + o(1)`, where `P` is 1-periodic
         // and `ln(2) * P` has the fundamental amplitude `a = 2 * |Gamma(2*pi*i / ln 2)|`, about
-        // `1.09e-6`. Hence `N = D * K * 2^(C/K) * exp(-ln(2) * P)`, where the closed form
+        // `1.09e-6`. Hence, `N = D * K * 2^(C/K) * exp(-ln(2) * P)`, where the closed form
         // `D = sqrt(2) * exp(-gamma) = 0.7940236163832829` differs from the runtime constant by
         // `2.4e-13`.
         //
         // The approximation `A * K * 2^(C/K)` has relative error `(A / D) * exp(ln(2) * P) - 1`.
-        // Choosing `A` so that this error averages to zero over a period of `C / K` gives
-        // `A = D / <exp(ln(2) * P)> = D * (1 - a^2 / 4)` up to `O(a^3)`, where
-        // `a^2 / 4 = |Gamma(i * y)|^2 = pi / (y * sinh(pi * y))` with `y = 2 * pi / ln 2`. This
-        // value rounds to the runtime constant, which explains its last digits; whether the
-        // original fitting script used this criterion is not known.
+        // Averaging this error to zero over one period of `C / K` gives
+        // `A = D / <exp(ln(2) * P)> = D * (1 - a^2 / 4)` up to `O(a^3)`.
+        // Here `a^2 / 4 = |Gamma(i * y)|^2 = pi / (y * sinh(pi * y))` with `y = 2 * pi / ln 2`.
+        // This value rounds to the runtime constant. It is unknown whether the original fitting
+        // script used this criterion.
         let d = SQRT_2 * (-EULER_MASCHERONI).exp();
         let y = 2.0 * PI / LN_2;
         let zero_mean_error_constant = d * (1.0 - PI / (y * (PI * y).sinh()));

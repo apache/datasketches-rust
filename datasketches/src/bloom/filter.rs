@@ -357,9 +357,9 @@ impl BloomFilter {
     ///
     /// # Errors
     ///
-    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
-    /// truncated, malformed, violates the filter's invariants, or contains trailing bytes. The
-    /// header, bit count, and payload must stay within supported limits.
+    /// Returns [`ErrorKind::InvalidData`] if the image is truncated, malformed, violates the
+    /// filter's invariants, or contains trailing bytes. The header, bit count, and payload must
+    /// stay within supported limits.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         BytesReader::decode_complete(bytes, "Bloom filter", Self::deserialize_inner)
     }
@@ -369,8 +369,8 @@ impl BloomFilter {
     ///
     /// # Errors
     ///
-    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
-    /// frame is truncated, malformed, or violates the filter's invariants.
+    /// Returns [`ErrorKind::InvalidData`] if the leading frame is truncated, malformed, or
+    /// violates the filter's invariants.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
         BytesReader::decode_frame(bytes, Self::deserialize_inner)
     }

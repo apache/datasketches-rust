@@ -32,7 +32,7 @@ use tests_integration::req_f64;
 
 #[test]
 fn bounds_are_nested_and_in_unit_interval() -> Result<(), Error> {
-    let mut sketch: ReqSketch<ReqF64> = ReqSketch::new(12, RankAccuracy::HighRank).unwrap();
+    let mut sketch: ReqSketch<ReqF64> = ReqSketch::new(12, RankAccuracy::HighRank)?;
 
     for i in 0..50_000 {
         sketch.update(req_f64(i as f64));
@@ -92,8 +92,8 @@ fn theoretical_error_bounds_cover_uniform_quantiles() -> Result<(), Error> {
 #[test]
 fn hra_and_lra_bounds_are_tighter_at_their_target_end() -> Result<(), Error> {
     for rank in [0.05, 0.25, 0.5, 0.75, 0.95] {
-        let mut hra: ReqSketch<ReqF64> = ReqSketch::new(12, RankAccuracy::HighRank).unwrap();
-        let mut lra: ReqSketch<ReqF64> = ReqSketch::new(12, RankAccuracy::LowRank).unwrap();
+        let mut hra: ReqSketch<ReqF64> = ReqSketch::new(12, RankAccuracy::HighRank)?;
+        let mut lra: ReqSketch<ReqF64> = ReqSketch::new(12, RankAccuracy::LowRank)?;
 
         for i in 0..10_000 {
             hra.update(req_f64(i as f64));
@@ -116,7 +116,7 @@ fn hra_and_lra_bounds_are_tighter_at_their_target_end() -> Result<(), Error> {
 }
 
 #[test]
-fn high_rank_accuracy_matches_tight_thresholds() -> Result<(), Error> {
+fn high_rank_accuracy_matches_tight_thresholds() {
     let mut sketch: ReqSketch<ReqF64> = ReqSketch::default();
     let n = 50_000;
 
@@ -142,8 +142,6 @@ fn high_rank_accuracy_matches_tight_thresholds() -> Result<(), Error> {
 
         assert_that!(abs_error, le(max_abs_error));
     }
-
-    Ok(())
 }
 
 #[test]

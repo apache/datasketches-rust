@@ -105,7 +105,7 @@ fn truncated_and_trailing_images_are_rejected() {
     for end in 0..empty_bytes.len() {
         assert_invalid_data(&empty_bytes[..end]);
     }
-    let mut empty_trailing = empty_bytes.clone();
+    let mut empty_trailing = empty_bytes;
     empty_trailing.push(0);
     assert_invalid_data(&empty_trailing);
 
@@ -117,7 +117,7 @@ fn truncated_and_trailing_images_are_rejected() {
     for end in 0..bytes.len() {
         assert_invalid_data(&bytes[..end]);
     }
-    let mut trailing = bytes.clone();
+    let mut trailing = bytes;
     trailing.push(0);
     assert_invalid_data(&trailing);
 }

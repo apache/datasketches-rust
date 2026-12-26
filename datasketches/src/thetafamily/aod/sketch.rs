@@ -32,7 +32,7 @@ use crate::common::NumStdDev;
 use crate::common::ResizeFactor;
 use crate::error::Error;
 use crate::hash::DEFAULT_UPDATE_SEED;
-use crate::thetafamily::common::binomial_bounds;
+use crate::thetafamily::common;
 use crate::thetafamily::common::constants::DEFAULT_LG_K;
 use crate::thetafamily::common::constants::MAX_THETA;
 use crate::thetafamily::common::sort::sort_by_hash_key;
@@ -153,18 +153,12 @@ impl<'a, T: ArrayOfNumbersValue> ArrayOfNumbersSketchView<'a, T> {
     /// Returns theta as a fraction in `[0.0, 1.0]`.
     #[inline]
     pub fn theta(&self) -> f64 {
-        self.theta as f64 / MAX_THETA as f64
+        common::theta_fraction(self.theta)
     }
 
     /// Returns the cardinality estimate.
     pub fn estimate(&self) -> f64 {
-        if self.is_empty {
-            0.0
-        } else if self.theta == MAX_THETA {
-            self.num_retained as f64
-        } else {
-            self.num_retained as f64 / self.theta()
-        }
+        common::estimate(self.num_retained(), self.theta64())
     }
 
     /// Returns an iterator over retained entries.
@@ -173,24 +167,11 @@ impl<'a, T: ArrayOfNumbersValue> ArrayOfNumbersSketchView<'a, T> {
     }
 
     fn lower_bound(&self, num_std_dev: NumStdDev) -> f64 {
-        if !self.is_estimation_mode() {
-            return self.num_retained as f64;
-        }
-        binomial_bounds::lower_bound(self.num_retained as u64, self.theta(), num_std_dev)
-            .expect("theta should always be valid")
+        common::lower_bound(self.num_retained(), self.theta64(), num_std_dev)
     }
 
     fn upper_bound(&self, num_std_dev: NumStdDev) -> f64 {
-        if !self.is_estimation_mode() {
-            return self.num_retained as f64;
-        }
-        binomial_bounds::upper_bound(
-            self.num_retained as u64,
-            self.theta(),
-            num_std_dev,
-            self.is_empty,
-        )
-        .expect("theta should always be valid")
+        common::upper_bound(self.num_retained(), self.theta64(), num_std_dev)
     }
 }
 
@@ -288,7 +269,7 @@ impl<T: ArrayOfNumbersValue> ArrayOfNumbersSketch<T> {
     /// Returns theta as a fraction in `[0.0, 1.0]`.
     #[inline]
     pub fn theta(&self) -> f64 {
-        self.theta64() as f64 / MAX_THETA as f64
+        common::theta_fraction(self.theta64())
     }
 
     /// Returns theta as a `u64` threshold.
@@ -506,7 +487,7 @@ impl<T: ArrayOfNumbersValue> CompactArrayOfNumbersSketch<T> {
     /// Returns theta as a fraction in `[0.0, 1.0]`.
     #[inline]
     pub fn theta(&self) -> f64 {
-        self.theta as f64 / MAX_THETA as f64
+        common::theta_fraction(self.theta)
     }
 
     /// Returns theta as a `u64` threshold.

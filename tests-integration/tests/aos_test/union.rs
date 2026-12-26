@@ -68,17 +68,10 @@ fn union_keeps_the_first_seen_summary_for_shared_keys() {
     assert_eq!(result.num_retained(), 3);
     let mut summaries: Vec<_> = result
         .iter()
-        .map(|entry| entry.summary().values().to_vec())
+        .map(|entry| entry.summary().values())
         .collect();
-    summaries.sort();
-    assert_eq!(
-        summaries,
-        [
-            vec!["a".to_string()],
-            vec!["b".to_string()],
-            vec!["from-a".to_string()],
-        ]
-    );
+    summaries.sort_unstable();
+    assert_eq!(summaries, [["a"], ["b"], ["from-a"]]);
 }
 
 #[test]

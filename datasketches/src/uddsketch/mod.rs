@@ -30,11 +30,11 @@
 //! # Reproducibility and accuracy
 //!
 //! [`UddSketch`] uses a deterministic fixed-point binary logarithm mapping and integer parent
-//! bucket collapsing. For sketches configured with identical `max_buckets` and `initial_alpha`,
-//! insertion-only streams (via [`UddSketch::update`], [`UddSketch::update_with_weight`],
-//! [`UddSketch::merge`], [`UddSketch::merge_all`], and lossless serialization roundtrips) produce
-//! identical states, serialized bytes for a given format, and quantile estimates regardless of
-//! input order, partitioning, or merge tree topology.
+//! bucket collapsing. For insertion-only streams, sketches with identical `max_buckets` and
+//! `initial_alpha` produce the same state, serialized bytes for a given format, and quantile
+//! estimates. Input order, partitioning, and merge tree topology do not affect these results.
+//! This holds across [`UddSketch::update`], [`UddSketch::update_with_weight`],
+//! [`UddSketch::merge`], [`UddSketch::merge_all`], and lossless serialization round trips.
 //!
 //! Quantile queries target the lower discrete `q`-quantile at zero-based sorted index
 //! `floor(q * (total_weight - 1))`. Ranks `0.0` and `1.0` return the exact stream minimum

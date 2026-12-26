@@ -27,7 +27,7 @@ fn assert_within_bound(estimate: f64, exact: f64, alpha: f64) {
         exact.is_sign_positive(),
         "sign mismatch: estimate={estimate:e}, exact={exact:e}"
     );
-    // Allow a few ULPs of IEEE-754 evaluation rounding and 1 subnormal ULP near zero.
+    // Allow a few ULPs of IEEE 754 evaluation rounding and 1 subnormal ULP near zero.
     let subnormal_ulp = f64::from_bits(1);
     let normal_ulp_slack = 4.0 * f64::EPSILON * exact.abs().max(estimate.abs());
     let allowed = alpha * exact.abs() + normal_ulp_slack.max(subnormal_ulp);

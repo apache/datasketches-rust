@@ -57,7 +57,7 @@ impl<T> fmt::Debug for ReqSketchIterator<'_, T> {
                 &self
                     .current_level_iter
                     .as_ref()
-                    .map_or(0, |iter| iter.len()),
+                    .map_or(0, ExactSizeIterator::len),
             )
             .finish()
     }
