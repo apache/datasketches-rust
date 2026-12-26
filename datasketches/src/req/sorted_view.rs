@@ -20,6 +20,9 @@
 use std::fmt;
 
 use crate::common::SearchCriteria;
+use crate::common::quantile::pmf_from_cdf;
+use crate::common::quantile::validate_rank;
+use crate::common::quantile::validate_split_points;
 use crate::error::Error;
 
 /// An owned, sorted snapshot of a [`ReqSketch`](crate::req::ReqSketch).
@@ -233,29 +236,4 @@ where
         ranks.push(1.0);
         ranks
     }
-}
-
-pub(super) fn validate_rank(rank: f64) -> Result<(), Error> {
-    if !(0.0..=1.0).contains(&rank) {
-        return Err(Error::invalid_argument(format!(
-            "rank {rank} must be in [0, 1]"
-        )));
-    }
-    Ok(())
-}
-
-pub(super) fn validate_split_points<T: Ord>(split_points: &[T]) -> Result<(), Error> {
-    if split_points.windows(2).any(|pair| pair[0] >= pair[1]) {
-        return Err(Error::invalid_argument(
-            "Split points must be unique and monotonically increasing",
-        ));
-    }
-    Ok(())
-}
-
-pub(super) fn pmf_from_cdf(mut buckets: Vec<f64>) -> Vec<f64> {
-    for index in (1..buckets.len()).rev() {
-        buckets[index] -= buckets[index - 1];
-    }
-    buckets
 }

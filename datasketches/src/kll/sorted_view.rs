@@ -20,6 +20,9 @@ use std::fmt;
 
 use crate::common::QuantileEntry as Entry;
 use crate::common::SearchCriteria;
+use crate::common::quantile::pmf_from_cdf;
+use crate::common::quantile::validate_rank;
+use crate::common::quantile::validate_split_points;
 use crate::error::Error;
 
 /// An owned, sorted snapshot of a KLL sketch.
@@ -373,34 +376,6 @@ fn merge_sorted_entries<T: Ord>(left: Vec<Entry<T>>, right: Vec<Entry<T>>) -> Ve
     merged.extend(left);
     merged.extend(right);
     merged
-}
-
-pub(super) fn validate_rank(rank: f64) -> Result<(), Error> {
-    if !(0.0..=1.0).contains(&rank) {
-        return Err(Error::invalid_argument(format!(
-            "rank must be in [0.0, 1.0], got {rank}"
-        )));
-    }
-    Ok(())
-}
-
-pub(super) fn validate_split_points<T: Ord>(split_points: &[T]) -> Result<(), Error> {
-    for (index, pair) in split_points.windows(2).enumerate() {
-        if pair[0].cmp(&pair[1]) != Ordering::Less {
-            return Err(Error::invalid_argument(format!(
-                "split points at indices {index} and {} must be strictly increasing",
-                index + 1
-            )));
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn pmf_from_cdf(mut buckets: Vec<f64>) -> Vec<f64> {
-    for index in (1..buckets.len()).rev() {
-        buckets[index] -= buckets[index - 1];
-    }
-    buckets
 }
 
 fn lower_bound<T: Ord>(entries: &[Entry<T>], item: &T) -> usize {

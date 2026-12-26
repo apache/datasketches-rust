@@ -27,6 +27,8 @@ use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
+use crate::common::quantile::pmf_from_cdf;
+use crate::common::quantile::validate_rank;
 use crate::error::Error;
 
 /// The default value of K if one is not specified.
@@ -306,13 +308,7 @@ impl TDigestMut {
     /// assert_eq!(pmf.len(), 2);
     /// ```
     pub fn pmf(&mut self, split_points: &[f64]) -> Result<Option<Vec<f64>>, Error> {
-        check_split_points(split_points)?;
-
-        if self.is_empty() {
-            return Ok(None);
-        }
-
-        Ok(self.view().pmf(split_points))
+        Ok(self.cdf(split_points)?.map(pmf_from_cdf))
     }
 
     /// Returns the normalized rank described by [`TDigest::rank`].
@@ -380,7 +376,7 @@ impl TDigestMut {
     /// ```
     #[inline]
     pub fn quantile(&mut self, rank: f64) -> Result<Option<f64>, Error> {
-        check_rank(rank)?;
+        validate_rank(rank)?;
 
         if self.is_empty() {
             return Ok(None);
@@ -399,7 +395,7 @@ impl TDigestMut {
     /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`, even if this t-digest
     /// is empty.
     pub fn quantiles(&mut self, ranks: &[f64]) -> Result<Option<Vec<f64>>, Error> {
-        check_ranks(ranks)?;
+        ranks.iter().copied().try_for_each(validate_rank)?;
 
         if self.is_empty() {
             return Ok(None);
@@ -914,8 +910,7 @@ impl TDigest {
     /// assert_eq!(pmf.len(), 2);
     /// ```
     pub fn pmf(&self, split_points: &[f64]) -> Result<Option<Vec<f64>>, Error> {
-        check_split_points(split_points)?;
-        Ok(self.view().pmf(split_points))
+        Ok(self.cdf(split_points)?.map(pmf_from_cdf))
     }
 
     /// Returns the approximate normalized rank in `[0.0, 1.0]` of the given value.
@@ -973,7 +968,7 @@ impl TDigest {
     /// ```
     #[inline]
     pub fn quantile(&self, rank: f64) -> Result<Option<f64>, Error> {
-        check_rank(rank)?;
+        validate_rank(rank)?;
         Ok(self.view().quantile(rank))
     }
 
@@ -1004,7 +999,7 @@ impl TDigest {
     /// assert_eq!(quantiles.len(), 3);
     /// ```
     pub fn quantiles(&self, ranks: &[f64]) -> Result<Option<Vec<f64>>, Error> {
-        check_ranks(ranks)?;
+        ranks.iter().copied().try_for_each(validate_rank)?;
         Ok(self.view().quantiles(ranks))
     }
 
@@ -1417,17 +1412,6 @@ struct TDigestView<'a> {
 }
 
 impl TDigestView<'_> {
-    fn pmf(&self, split_points: &[f64]) -> Option<Vec<f64>> {
-        let mut buckets = self.cdf(split_points)?;
-        let mut previous = buckets[0];
-        for bucket in &mut buckets[1..] {
-            let rank = *bucket;
-            *bucket -= previous;
-            previous = rank;
-        }
-        Some(buckets)
-    }
-
     fn cdf(&self, split_points: &[f64]) -> Option<Vec<f64>> {
         if self.centroids.is_empty() {
             return None;
@@ -1776,22 +1760,6 @@ fn check_split_points(split_points: &[f64]) -> Result<(), Error> {
         return Err(Error::invalid_argument(
             "split_points must be unique and monotonically increasing",
         ));
-    }
-    Ok(())
-}
-
-fn check_rank(rank: f64) -> Result<(), Error> {
-    if !(0.0..=1.0).contains(&rank) {
-        return Err(Error::invalid_argument(format!(
-            "rank must be in [0.0, 1.0], got {rank}"
-        )));
-    }
-    Ok(())
-}
-
-fn check_ranks(ranks: &[f64]) -> Result<(), Error> {
-    for &rank in ranks {
-        check_rank(rank)?;
     }
     Ok(())
 }

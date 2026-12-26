@@ -17,11 +17,11 @@
 
 use super::sketch::QuantilesSketch;
 use super::sorted_view::SortedView;
-use super::sorted_view::pmf_from_cdf;
 use super::sorted_view::rank;
-use super::sorted_view::validate_rank;
-use super::sorted_view::validate_split_points;
 use crate::common::SearchCriteria;
+use crate::common::quantile::pmf_from_cdf;
+use crate::common::quantile::validate_rank;
+use crate::common::quantile::validate_split_points;
 use crate::error::Error;
 
 impl<T: Clone + Ord> QuantilesSketch<T> {
