@@ -16,16 +16,18 @@
 // under the License.
 
 use std::cmp::Ordering;
+use std::fmt;
 
-use super::serialization::decode_varfloat64;
-use super::serialization::encode_varfloat64;
-use super::serialization::varfloat64_size;
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::insufficient_data;
 use crate::codec::varint::decode_uvarint64;
 use crate::codec::varint::encode_uvarint64;
 use crate::codec::varint::uvarint64_size;
+use crate::common::quantile::lower_quantile_index;
+use crate::ddsketch::serialization::decode_varfloat64;
+use crate::ddsketch::serialization::encode_varfloat64;
+use crate::ddsketch::serialization::varfloat64_size;
 use crate::error::Error;
 
 const MAX_EXACT_F64_INT: u64 = (1_u64 << 53) - 1;
@@ -33,67 +35,57 @@ const TWO_POW_64: f64 = 18_446_744_073_709_551_616.0;
 
 pub const CONFIG_FLOAT_WEIGHTS: u32 = 1 << 31;
 
-/// Marker trait identifying the bucket weight types supported by
-/// [`DdSketch`](super::DdSketch).
+/// A bucket weight type supported by [`DdSketch`](crate::ddsketch::DdSketch).
 ///
 /// Implemented for `u64` (exact associative integer weights, the default) and `f64` (non-negative
 /// finite floating-point weights for fractional counts and full compatibility with the Java and Go
 /// reference implementations).
-pub trait DdSketchWeight: private::DdSketchWeight {}
+pub trait DdSketchWeight: DdSketchWeightOps {}
 
-mod private {
-    use std::cmp::Ordering;
-    use std::fmt;
+pub trait DdSketchWeightOps: Sized + Copy + PartialOrd + fmt::Debug + fmt::Display {
+    const ZERO: Self;
+    const ONE: Self;
+    const TYPE_NAME: &'static str;
+    const NATIVE_CONFIG_FLAG: u32;
+    const NATIVE_MIN_BYTES: usize;
+    const ALLOWS_UNDERFLOW: bool;
 
-    use crate::codec::SketchBytes;
-    use crate::codec::SketchSlice;
-    use crate::error::Error;
+    fn is_zero(self) -> bool;
+    fn is_one(self) -> bool;
+    fn validate_update_weight(self) -> Self;
+    fn checked_add(self, rhs: Self) -> Option<Self>;
+    /// Adds `rhs` to `self` after entry-point [`checked_add`](Self::checked_add) has ruled out
+    /// total-weight overflow.
+    ///
+    /// For `u64`, addition is exact and associative so `self + rhs` cannot overflow. For `f64`,
+    /// reordered bin summation during collapse or merge near `f64::MAX` can still round past
+    /// `f64::MAX`, so the result is clamped to `f64::MAX` to keep every stored weight finite.
+    fn add_bounded(self, rhs: Self) -> Self;
+    fn saturating_sub(self, rhs: Self) -> Self;
+    fn to_f64(self) -> f64;
+    fn total_cmp(self, rhs: Self) -> Ordering;
+    fn target_rank(rank: f64, total: Self) -> Self;
 
-    pub trait DdSketchWeight: Sized + Copy + PartialOrd + fmt::Debug + fmt::Display {
-        const ZERO: Self;
-        const ONE: Self;
-        const TYPE_NAME: &'static str;
-        const NATIVE_CONFIG_FLAG: u32;
-        const NATIVE_MIN_BYTES: usize;
-        const ALLOWS_UNDERFLOW: bool;
+    fn native_size(self) -> usize;
+    fn encode_native(self, out: &mut BytesWriter);
+    fn decode_native(cursor: &mut BytesReader<'_>, tag: &'static str) -> Result<Self, Error>;
 
-        fn is_zero(self) -> bool;
-        fn is_one(self) -> bool;
-        fn validate_update_weight(self) -> Self;
-        fn checked_add(self, rhs: Self) -> Option<Self>;
-        /// Adds `rhs` to `self` after entry-point [`checked_add`](Self::checked_add) has ruled out
-        /// total-weight overflow.
-        ///
-        /// For `u64`, addition is exact and associative so `self + rhs` cannot overflow. For `f64`,
-        /// reordered bin summation during collapse or merge near `f64::MAX` can still round past
-        /// `f64::MAX`, so the result is clamped to `f64::MAX` to keep every stored weight finite.
-        fn add_bounded(self, rhs: Self) -> Self;
-        fn saturating_sub(self, rhs: Self) -> Self;
-        fn to_f64(self) -> f64;
-        fn total_cmp(self, rhs: Self) -> Ordering;
-        fn target_rank(rank: f64, total: Self) -> Self;
-
-        fn native_size(self) -> usize;
-        fn encode_native(self, out: &mut SketchBytes);
-        fn decode_native(cursor: &mut SketchSlice<'_>, tag: &'static str) -> Result<Self, Error>;
-
-        fn check_compat_encode(self, label: &'static str) -> Result<(), Error>;
-        fn compat_encodes_nonzero(self) -> bool;
-        fn compat_size(self) -> usize;
-        fn encode_compat(self, out: &mut SketchBytes);
-        fn decode_compat(cursor: &mut SketchSlice<'_>, tag: &'static str) -> Result<Self, Error>;
-        fn validate_compat_summary_count(
-            saw_count: bool,
-            summary_count: Self,
-            bucket_total: Self,
-        ) -> Result<(), Error>;
-    }
+    fn check_compat_encode(self, label: &'static str) -> Result<(), Error>;
+    fn compat_encodes_nonzero(self) -> bool;
+    fn compat_size(self) -> usize;
+    fn encode_compat(self, out: &mut BytesWriter);
+    fn decode_compat(cursor: &mut BytesReader<'_>, tag: &'static str) -> Result<Self, Error>;
+    fn validate_compat_summary_count(
+        saw_count: bool,
+        summary_count: Self,
+        bucket_total: Self,
+    ) -> Result<(), Error>;
 }
 
 impl DdSketchWeight for u64 {}
 impl DdSketchWeight for f64 {}
 
-impl private::DdSketchWeight for u64 {
+impl DdSketchWeightOps for u64 {
     const ZERO: Self = 0;
     const ONE: Self = 1;
     const TYPE_NAME: &'static str = "u64";
@@ -143,8 +135,7 @@ impl private::DdSketchWeight for u64 {
 
     #[inline]
     fn target_rank(rank: f64, total: Self) -> Self {
-        debug_assert!(total > 0);
-        quantile_target_index(rank, total - 1)
+        lower_quantile_index(rank, total)
     }
 
     #[inline]
@@ -153,12 +144,12 @@ impl private::DdSketchWeight for u64 {
     }
 
     #[inline]
-    fn encode_native(self, out: &mut SketchBytes) {
+    fn encode_native(self, out: &mut BytesWriter) {
         encode_uvarint64(out, self);
     }
 
     #[inline]
-    fn decode_native(cursor: &mut SketchSlice<'_>, tag: &'static str) -> Result<Self, Error> {
+    fn decode_native(cursor: &mut BytesReader<'_>, tag: &'static str) -> Result<Self, Error> {
         decode_uvarint64(cursor, tag)
     }
 
@@ -183,12 +174,12 @@ impl private::DdSketchWeight for u64 {
     }
 
     #[inline]
-    fn encode_compat(self, out: &mut SketchBytes) {
+    fn encode_compat(self, out: &mut BytesWriter) {
         encode_varfloat64(out, self as f64);
     }
 
     #[inline]
-    fn decode_compat(cursor: &mut SketchSlice<'_>, tag: &'static str) -> Result<Self, Error> {
+    fn decode_compat(cursor: &mut BytesReader<'_>, tag: &'static str) -> Result<Self, Error> {
         let raw = decode_varfloat64(cursor, tag)?;
         if !raw.is_finite() || raw < 0.0 || raw.fract() != 0.0 || raw >= TWO_POW_64 {
             return Err(Error::deserial(format!(
@@ -213,7 +204,7 @@ impl private::DdSketchWeight for u64 {
     }
 }
 
-impl private::DdSketchWeight for f64 {
+impl DdSketchWeightOps for f64 {
     const ZERO: Self = 0.0;
     const ONE: Self = 1.0;
     const TYPE_NAME: &'static str = "f64";
@@ -284,12 +275,12 @@ impl private::DdSketchWeight for f64 {
     }
 
     #[inline]
-    fn encode_native(self, out: &mut SketchBytes) {
+    fn encode_native(self, out: &mut BytesWriter) {
         out.write_f64_le(if self == 0.0 { 0.0 } else { self });
     }
 
     #[inline]
-    fn decode_native(cursor: &mut SketchSlice<'_>, tag: &'static str) -> Result<Self, Error> {
+    fn decode_native(cursor: &mut BytesReader<'_>, tag: &'static str) -> Result<Self, Error> {
         let value = cursor.read_f64_le().map_err(insufficient_data(tag))?;
         if !value.is_finite() || value.is_sign_negative() {
             return Err(Error::deserial(format!(
@@ -316,12 +307,12 @@ impl private::DdSketchWeight for f64 {
     }
 
     #[inline]
-    fn encode_compat(self, out: &mut SketchBytes) {
+    fn encode_compat(self, out: &mut BytesWriter) {
         encode_varfloat64(out, self);
     }
 
     #[inline]
-    fn decode_compat(cursor: &mut SketchSlice<'_>, tag: &'static str) -> Result<Self, Error> {
+    fn decode_compat(cursor: &mut BytesReader<'_>, tag: &'static str) -> Result<Self, Error> {
         let raw = decode_varfloat64(cursor, tag)?;
         if !raw.is_finite() || raw < 0.0 {
             return Err(Error::deserial(format!(
@@ -346,37 +337,5 @@ impl private::DdSketchWeight for f64 {
             )));
         }
         Ok(())
-    }
-}
-
-#[inline]
-fn quantile_target_index(rank: f64, last: u64) -> u64 {
-    if rank == 0.0 || last == 0 {
-        return 0;
-    }
-    if rank == 1.0 {
-        return last;
-    }
-    if last <= MAX_EXACT_F64_INT {
-        // When `last < 2^53`, `last as f64` is exact; evaluating the `f64` product matches
-        // `sketches-java` (`(int) (q * (count - 1))`) so decimal ranks such as `0.95 * 100.0 ==
-        // 95.0` select item 95 rather than truncating the slightly smaller binary value of `0.95`
-        // to item 94.
-        return ((rank * (last as f64)).floor() as u64).min(last);
-    }
-    // Multiply the exact 53-bit IEEE 754 significand by `last` in u128 before shifting so ranks
-    // retain full precision when `total_weight` exceeds 2^53.
-    let bits = rank.to_bits();
-    let biased_exp = ((bits >> 52) & 0x7ff) as u32;
-    if biased_exp == 0 {
-        return 0;
-    }
-    let significand = (bits & 0x000f_ffff_ffff_ffff) | (1_u64 << 52);
-    let product = u128::from(significand) * u128::from(last);
-    let shift = 1075 - biased_exp;
-    if shift >= 128 {
-        0
-    } else {
-        (product >> shift) as u64
     }
 }

@@ -15,11 +15,13 @@
 // specific language governing permissions and limitations
 // under the License.
 
+mod intersection;
 mod serde;
 mod union;
 mod update;
 
 pub fn register(runner: &mut benchmarks::Runner) {
+    intersection::register(runner);
     serde::register(runner);
     union::register(runner);
     update::register(runner);

@@ -51,6 +51,10 @@ impl AuxMap {
         }
     }
 
+    pub fn len(&self) -> usize {
+        self.count as usize
+    }
+
     pub fn insert(&mut self, slot: u32, value: u8) {
         let index = self.find(slot);
         match index {

@@ -24,6 +24,7 @@ use clap::Parser;
 use clap::ValueEnum;
 
 mod aod;
+mod aos;
 mod bloom;
 mod countmin;
 mod cpc;
@@ -41,6 +42,7 @@ mod uddsketch;
 mod xor;
 
 const N_STD: [u64; 8] = [0, 1, 10, 100, 1_000, 10_000, 100_000, 1_000_000];
+const RANDOM_SEED: u64 = 1096;
 
 #[derive(Parser)]
 #[command(about = "Generate Rust DataSketches serialization compatibility snapshots.")]
@@ -64,6 +66,7 @@ struct Args {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum SketchFamily {
     Aod,
+    Aos,
     Bloom,
     #[value(name = "countmin")]
     CountMin,
@@ -89,6 +92,7 @@ impl SketchFamily {
     fn generate(self, output_dir: &Path) -> io::Result<()> {
         match self {
             Self::Aod => aod::generate(output_dir),
+            Self::Aos => aos::generate(output_dir),
             Self::Bloom => bloom::generate(output_dir),
             Self::CountMin => countmin::generate(output_dir),
             Self::Cpc => cpc::generate(output_dir),

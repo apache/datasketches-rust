@@ -18,7 +18,7 @@
 use std::io;
 use std::path::Path;
 
-use datasketches::aod::ArrayOfDoublesSketchBuilder;
+use datasketches::aod::ArrayOfNumbersSketchBuilder;
 
 use crate::N_STD;
 use crate::write_snapshot;
@@ -26,9 +26,9 @@ use crate::write_snapshot;
 pub fn generate(output_dir: &Path) -> io::Result<()> {
     for num_values in [1, 3] {
         for n in N_STD {
-            let mut sketch = ArrayOfDoublesSketchBuilder::default()
+            let mut sketch = ArrayOfNumbersSketchBuilder::default()
                 .num_values(num_values)
-                .build()
+                .build::<f64>()
                 .unwrap();
             for i in 0..n {
                 sketch
@@ -43,9 +43,9 @@ pub fn generate(output_dir: &Path) -> io::Result<()> {
         }
     }
 
-    let mut non_empty_no_entries = ArrayOfDoublesSketchBuilder::default()
+    let mut non_empty_no_entries = ArrayOfNumbersSketchBuilder::default()
         .sampling_probability(0.01)
-        .build()
+        .build::<f64>()
         .unwrap();
     non_empty_no_entries.update(1_i64, [1.0]).unwrap();
     write_snapshot(

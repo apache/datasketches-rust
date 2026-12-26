@@ -18,8 +18,7 @@
 use std::fmt;
 use std::hash::Hash;
 
-use crate::codec::SketchSlice;
-use crate::codec::assert::ensure_consumed;
+use crate::codec::BytesReader;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -175,6 +174,7 @@ impl HllSketch {
     /// sketch.update_with_coupon(coupon);
     /// assert!(sketch.estimate() >= 1.0);
     /// ```
+    #[inline(always)]
     pub fn update_with_coupon(&mut self, coupon: Coupon) {
         match &mut self.mode {
             Mode::List { list, hll_type } => {
@@ -263,8 +263,8 @@ impl HllSketch {
         }
     }
 
-    /// Returns the current cardinality estimate that never depends on
-    /// the order in which values were inserted.
+    /// Returns the current cardinality estimate that never depends on the order in which values
+    /// were inserted.
     ///
     /// This can be less accurate than [`estimate`](Self::estimate).
     ///
@@ -345,12 +345,16 @@ impl HllSketch {
 
     /// Deserializes an HLL sketch from bytes.
     ///
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer.
+    ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is truncated or contains an invalid preamble,
-    /// configuration, or payload.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. The
+    /// preamble, configuration, and payload must be valid.
     ///
     /// # Examples
     ///
@@ -365,26 +369,22 @@ impl HllSketch {
     /// let decoded = HllSketch::deserialize(&bytes).unwrap();
     /// assert_eq!(decoded.estimate(), sketch.estimate());
     /// ```
-    pub fn deserialize(bytes: &[u8]) -> Result<HllSketch, Error> {
-        let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_from(&mut cursor)?;
-        ensure_consumed(&cursor, "HLL")?;
-        Ok(sketch)
+    pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
+        BytesReader::decode_complete(bytes, "HLL", Self::deserialize_inner)
     }
 
-    /// Deserializes one sketch from `input`, advancing past it on success.
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the
+    /// decoded sketch and the remaining unread bytes.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let mut cursor = *input;
-        let sketch = Self::deserialize_inner(&mut cursor)?;
-        *input = cursor;
-        Ok(sketch)
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the sketch's invariants.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        BytesReader::decode_frame(bytes, Self::deserialize_inner)
     }
 
-    fn deserialize_inner(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
+    fn deserialize_inner(cursor: &mut BytesReader<'_>) -> Result<Self, Error> {
         let preamble_ints = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_ints"))?;
@@ -469,14 +469,16 @@ impl HllSketch {
                 match hll_type {
                     HllType::Hll4 => {
                         let aux = AuxFormat::from_header(compact, lg_arr);
-                        Array4::deserialize(cursor, state, lg_config_k, aux, ooo)
-                            .map(Mode::Array4)?
+                        let array = Array4::deserialize(cursor, state, lg_config_k, aux, ooo)?;
+                        Mode::Array4(array)
                     }
                     HllType::Hll6 => {
-                        Mode::Array6(Array6::deserialize_registers(cursor, lg_config_k, ooo)?)
+                        let array = Array6::deserialize_registers(cursor, lg_config_k, ooo)?;
+                        Mode::Array6(array)
                     }
                     HllType::Hll8 => {
-                        Mode::Array8(Array8::deserialize_registers(cursor, lg_config_k, ooo)?)
+                        let array = Array8::deserialize_registers(cursor, state, lg_config_k, ooo)?;
+                        Mode::Array8(array)
                     }
                 }
             }
@@ -486,7 +488,7 @@ impl HllSketch {
         Ok(HllSketch { lg_config_k, mode })
     }
 
-    /// Serializes the HLL sketch to bytes.
+    /// Serializes this sketch into bytes.
     ///
     /// The serialized data can be read by other DataSketches implementations.
     ///

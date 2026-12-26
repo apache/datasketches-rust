@@ -18,7 +18,7 @@
 use std::fs;
 use std::path::Path;
 
-use datasketches::codec::SketchSlice;
+use datasketches::codec::SeededDeserializer;
 use datasketches::cpc::CpcSketch;
 use datasketches::cpc::CpcUnion;
 use datasketches::cpc::CpcWrapper;
@@ -27,7 +27,7 @@ use datasketches::hash::value::sign_extend;
 use googletest::assert_that;
 use googletest::prelude::near;
 
-use crate::assert_deserialize_from_frames;
+use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
 #[test]
@@ -103,7 +103,8 @@ fn test_union_serialize_all_flavors_and_subsequent_merges() {
                 CpcSketch::deserialize(&bytes).unwrap_err().kind(),
                 ErrorKind::InvalidData
             );
-            let decoded = CpcSketch::deserialize_with_seed(&bytes, SEED).unwrap();
+            let decoded =
+                CpcSketch::deserialize_with(&bytes, SeededDeserializer::new(SEED)).unwrap();
             assert_eq!(decoded.lg_k(), expected_sketch.lg_k());
             assert_eq!(decoded.is_empty(), expected_sketch.is_empty());
             assert_eq!(decoded.estimate(), expected_sketch.estimate());
@@ -339,7 +340,48 @@ fn test_rust_compatibility() {
 }
 
 #[test]
-fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+fn rejects_coupon_counts_inconsistent_with_compressed_preamble() {
+    const TABLE: u8 = 1 << 3;
+    const WINDOW: u8 = 1 << 4;
+
+    let assert_invalid = |bytes: &[u8]| {
+        assert_eq!(
+            CpcSketch::deserialize(bytes).unwrap_err().kind(),
+            ErrorKind::InvalidData
+        );
+        assert_eq!(
+            CpcWrapper::new(bytes).unwrap_err().kind(),
+            ErrorKind::InvalidData
+        );
+    };
+
+    let mut sketch = CpcSketch::new(4).unwrap();
+    for (flags, extra_bytes) in [(TABLE, 24), (WINDOW, 24), (TABLE | WINDOW, 32)] {
+        let mut bytes = sketch.serialize();
+        bytes[5] |= flags;
+        bytes.resize(bytes.len() + extra_bytes, 0);
+        assert_invalid(&bytes);
+    }
+
+    // Table-only and window-only images place the payload length and HIP values at the same
+    // offsets.
+    sketch.update(1);
+    let sparse = sketch.serialize();
+    for (num_coupons, flags) in [
+        (1u32, WINDOW),        // Sparse requires a table.
+        (8, TABLE),            // Pinned requires a window.
+        (950, WINDOW),         // An eight-column window cannot start at 57.
+        (64 * 16 + 1, WINDOW), // Exceeds the coupon space even with a sliding window.
+    ] {
+        let mut bytes = sparse.clone();
+        bytes[5] = (bytes[5] & !(TABLE | WINDOW)) | flags;
+        bytes[8..12].copy_from_slice(&num_coupons.to_le_bytes());
+        assert_invalid(&bytes);
+    }
+}
+
+#[test]
+fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
     let mut first = CpcSketch::new(8).unwrap().serialize();
     let mut sketch = CpcSketch::with_seed(8, 123).unwrap();
     for i in 0..500 {
@@ -347,15 +389,15 @@ fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
     }
     let second = sketch.serialize();
     let (decoded_first, decoded_second) =
-        assert_deserialize_from_frames(&first, &second, CpcSketch::deserialize_from, |cursor| {
-            CpcSketch::deserialize_from_with_seed(cursor, 123)
+        assert_deserialize_frames(&first, &second, CpcSketch::deserialize_frame, |bytes| {
+            CpcSketch::deserialize_frame_with(bytes, SeededDeserializer::new(123))
         });
     assert!(decoded_first.is_empty());
     assert_eq!(decoded_second.estimate(), sketch.estimate());
 
     first[5] |= 1 << 3;
     first.extend_from_slice(&[0; 24]);
-    let mut cursor = SketchSlice::new(&first);
-    let err = CpcSketch::deserialize_from(&mut cursor).unwrap_err();
-    assert_eq!((err.kind(), cursor.position()), (ErrorKind::InvalidData, 0));
+
+    let err = CpcSketch::deserialize_frame(&first).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
 }

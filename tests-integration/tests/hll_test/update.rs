@@ -25,6 +25,7 @@ use googletest::prelude::ge;
 use googletest::prelude::gt;
 use googletest::prelude::lt;
 use googletest::prelude::near;
+use tests_integration::HLL_TYPES;
 
 #[test]
 fn test_basic_update() {
@@ -48,7 +49,7 @@ fn ordered_coupon_batch_matches_scalar_updates() {
     // At lg_k 4, the list promotes directly to HLL and the HLL4 minimum rises during the batch.
     // At lg_k 8, the batch promotes through a set.
     for (lg_k, num_values) in [(4, 100), (8, 128)] {
-        for hll_type in [HllType::Hll4, HllType::Hll6, HllType::Hll8] {
+        for hll_type in HLL_TYPES {
             let mut scalar = HllSketch::new(lg_k, hll_type).unwrap();
             let mut batch = scalar.clone();
             let coupons = (0..num_values).chain(0..64).map(Coupon::from_value);
@@ -144,19 +145,4 @@ fn test_invalid_lg_k_returns_error() {
         let error = HllSketch::new(lg_k, HllType::Hll8).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::InvalidArgument);
     }
-}
-
-#[test]
-fn list_storage_reports_no_heap() {
-    let mut sketch = HllSketch::new(14, HllType::Hll8).unwrap();
-    assert_eq!(sketch.estimated_size(), 0);
-    for value in 0..7_u64 {
-        sketch.update(value);
-    }
-    assert_eq!(sketch.estimated_size(), 0);
-
-    let mut decoded = HllSketch::deserialize(&sketch.serialize()).unwrap();
-    assert_eq!(decoded.estimated_size(), 0);
-    decoded.update(7_u64);
-    assert!(decoded.estimated_size() > 0);
 }

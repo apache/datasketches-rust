@@ -16,8 +16,8 @@
 // under the License.
 
 //! Regional gateway nodes summarize request latencies spanning microsecond cache hits to
-//! multi-second cold-storage fetches with `DdSketch`, ship serialized partial sketches to a
-//! central aggregator, and query service-level tail quantiles within a 1% relative value bound.
+//! multi-second cold-storage fetches with `DdSketch`, ship serialized partial sketches to a central
+//! aggregator, and query service-level tail quantiles within a 1% relative value bound.
 
 use datasketches::ddsketch::DdSketch;
 use datasketches::ddsketch::DdSketchBuilder;

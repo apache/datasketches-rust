@@ -24,11 +24,12 @@ use crate::hash::MurmurHash3X64128;
 use crate::hash::compute_seed_hash;
 use crate::thetafamily::common::constants::MAX_LG_K;
 use crate::thetafamily::common::constants::MAX_THETA;
+use crate::thetafamily::common::constants::MIN_LG_ARR;
 use crate::thetafamily::common::constants::MIN_LG_K;
 use crate::thetafamily::common::constants::STRIDE_MASK;
 
 /// Backing slot storage for [`RawHashTable`], abstracting AoS entry vectors (`Theta`, `Tuple`) and
-/// strided SoA key/value buffers (`ArrayOfDoubles`).
+/// strided SoA key/value buffers (`ArrayOfNumbers`).
 pub trait TableSlots {
     fn len(&self) -> usize;
 
@@ -43,7 +44,7 @@ pub trait TableSlots {
     fn estimated_size(&self) -> usize;
 }
 
-/// Open-addressed QuickSelect hash table shared across Theta, Tuple, and ArrayOfDoubles sketches.
+/// Open-addressed QuickSelect hash table shared across Theta, Tuple, and ArrayOfNumbers sketches.
 ///
 /// The slot container `S` supplies per-slot key inspection and slot movement while this type owns
 /// parameter validation, MurmurHash3 key screening, double-hash probing, resizing, QuickSelect
@@ -76,14 +77,16 @@ impl<S: TableSlots> RawHashTable<S> {
                 "lg_k must be in [{MIN_LG_K}, {MAX_LG_K}], got {lg_nom_size}"
             )));
         }
-        if !(sampling_probability > 0.0 && sampling_probability <= 1.0) {
+        // A smaller probability truncates to zero in the 63-bit hash domain.
+        const MIN_PROBABILITY: f32 = 1.0 / MAX_THETA as f32;
+        if !(MIN_PROBABILITY..=1.0).contains(&sampling_probability) {
             return Err(Error::invalid_argument(format!(
-                "sampling_probability must be in (0.0, 1.0], got {sampling_probability}"
+                "sampling_probability must be in [2^-63, 1.0], got {sampling_probability}"
             )));
         }
         let seed_hash = compute_seed_hash(seed, ErrorKind::InvalidArgument)?;
         let lg_max_size = lg_nom_size + 1;
-        let lg_cur_size = starting_sub_multiple(lg_max_size, MIN_LG_K, resize_factor.lg_value());
+        let lg_cur_size = starting_sub_multiple(lg_max_size, MIN_LG_ARR, resize_factor.lg_value());
         Ok(Self::allocate_with_slots(
             lg_cur_size,
             lg_nom_size,
@@ -96,17 +99,20 @@ impl<S: TableSlots> RawHashTable<S> {
         ))
     }
 
-    pub fn for_set_operation_with_slots(
-        lg_cur_size: u8,
-        lg_nom_size: u8,
+    pub fn for_intersection_with_slots(
+        count: usize,
         retention_theta: u64,
         seed: u64,
         seed_hash: u16,
         make_slots: impl FnOnce(usize) -> S,
     ) -> Self {
+        // At a 15/16 load factor each group of up to 15 entries needs one spare slot.
+        // Zero entries give lg_size = 0, the unallocated table.
+        let min_slots = count + count.div_ceil(15);
+        let lg_size = min_slots.next_power_of_two().ilog2() as u8;
         Self::allocate_with_slots(
-            lg_cur_size,
-            lg_nom_size,
+            lg_size,
+            lg_size.saturating_sub(1),
             ResizeFactor::X1,
             1.0,
             retention_theta,
@@ -191,6 +197,13 @@ impl<S: TableSlots> RawHashTable<S> {
         (self.slots.key_at(slot) == hash).then_some(slot)
     }
 
+    /// Records an insertion when the table was sized for the entire input up front.
+    #[inline]
+    pub fn finish_presized_insert(&mut self) {
+        self.num_retained += 1;
+        debug_assert!(self.num_retained <= self.capacity_threshold());
+    }
+
     /// Records a newly inserted entry and resizes or rebuilds if `capacity_threshold` is exceeded.
     #[inline]
     pub fn finish_insert(&mut self) {
@@ -225,7 +238,7 @@ impl<S: TableSlots> RawHashTable<S> {
     pub fn reset(&mut self) {
         let init_lg_cur = starting_sub_multiple(
             self.lg_nom_size + 1,
-            MIN_LG_K,
+            MIN_LG_ARR,
             self.resize_factor.lg_value(),
         );
         self.slots.clear_and_resize(1usize << init_lg_cur);
@@ -333,23 +346,8 @@ impl<S: TableSlots> RawHashTable<S> {
     }
 }
 
-/// Returns minimal `lg_size` whose rebuild capacity can hold `count` entries at `load_factor`.
-pub fn lg_size_from_count_for_rebuild(count: usize, load_factor: f64) -> u8 {
-    let log2_n = if count == 0 {
-        0_u8
-    } else {
-        count.ilog2() as u8
-    };
-    log2_n
-        + (if count > (((1u128 << ((log2_n as u32) + 1)) as f64) * load_factor) as usize {
-            2
-        } else {
-            1
-        })
-}
-
-/// Computes initial `lg_size` for a hash table from target `lg_size`, minimum `lg_size`, and
-/// resize factor.
+/// Computes initial `lg_size` for a hash table from target `lg_size`, minimum `lg_size`, and resize
+/// factor.
 pub fn starting_sub_multiple(lg_target: u8, lg_min: u8, lg_resize_factor: u8) -> u8 {
     if lg_target <= lg_min {
         lg_min
@@ -361,7 +359,7 @@ pub fn starting_sub_multiple(lg_target: u8, lg_min: u8, lg_resize_factor: u8) ->
 }
 
 /// Computes the initial operational theta from a sampling probability.
-pub fn starting_retention_theta(sampling_probability: f32) -> u64 {
+fn starting_retention_theta(sampling_probability: f32) -> u64 {
     if sampling_probability < 1.0 {
         (MAX_THETA as f64 * sampling_probability as f64) as u64
     } else {

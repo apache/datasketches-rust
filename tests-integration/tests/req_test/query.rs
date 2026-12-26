@@ -26,9 +26,8 @@ use googletest::prelude::all;
 use googletest::prelude::ge;
 use googletest::prelude::le;
 use googletest::prelude::near;
-
-use super::ReqF64;
-use super::req_f64;
+use tests_integration::ReqF64;
+use tests_integration::req_f64;
 
 #[test]
 fn exact_mode_rank_quantile_pmf_and_cdf_match_reference() {

@@ -40,9 +40,9 @@ pub const MAX_DENSE_LEN: usize = if MAX_VEC_WORD_LEN < MAX_I32_SPAN {
 };
 
 /// Bin storage strategy used by the positive and negative stores of a
-/// [`DdSketch`](super::DdSketch).
-#[non_exhaustive]
+/// [`DdSketch`](crate::ddsketch::DdSketch).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum StoreKind {
     /// Contiguous bin array capped at `max_num_bins` per sign, collapsing lowest-magnitude bins
     /// when the observed index span exceeds `max_num_bins` (default: `2048`).
@@ -65,10 +65,10 @@ pub enum StoreKind {
     ///
     /// Offers constant-time updates inside the observed index span while preserving relative
     /// accuracy across all indexed values. Memory scales with the logarithmic span of observed
-    /// magnitudes; when decoding untrusted compatibility inputs with
-    /// [`DdSketch::deserialize_compat`](super::DdSketch::deserialize_compat), prefer a bounded
-    /// collapsing store or [`StoreKind::Sparse`] because a compact two-bin delta stream can span up
-    /// to `67_108_864` bins (`512 MiB`).
+    /// magnitudes; when decoding untrusted inputs in Datadog's compact binary format with
+    /// [`DatadogDeserializer::binary`](crate::ddsketch::DatadogDeserializer::binary), prefer a
+    /// bounded collapsing store or [`StoreKind::Sparse`] because a compact two-bin delta stream can
+    /// span up to `67_108_864` bins (`512 MiB`).
     UnboundedDense,
     /// Ordered map of non-empty bins without bin collapsing.
     ///
@@ -333,8 +333,8 @@ impl<W: DdSketchWeight> Store<W> {
         }
     }
 
-    /// Resolves non-decreasing 0-based `ranks` in descending index order in a single scan,
-    /// invoking `emit(pos, index)` for each `(rank, pos)` entry.
+    /// Resolves non-decreasing 0-based `ranks` in descending index order in a single scan, invoking
+    /// `emit(pos, index)` for each `(rank, pos)` entry.
     pub fn scan_ranks_desc(
         &self,
         ranks: impl IntoIterator<Item = (W, usize)>,

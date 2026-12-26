@@ -18,8 +18,11 @@
 use std::fmt;
 use std::hash::Hash;
 
-use crate::codec::SketchSlice;
-use crate::codec::assert::ensure_consumed;
+use crate::codec::BytesReader;
+use crate::codec::Deserializer;
+use crate::codec::FrameDeserializer;
+use crate::codec::SeededDeserializer;
+use crate::codec::assert::insufficient_data;
 use crate::common::NumStdDev;
 use crate::common::inv_pow2::inv_pow2;
 use crate::cpc::DEFAULT_LG_K;
@@ -73,8 +76,8 @@ pub struct CpcSketch {
     // estimator state
     /// Whether the sketch is a result of merging.
     ///
-    /// If `false`, the HIP (Historical Inverse Probability) estimator is used.
-    /// If `true`, the ICON (Inter-Column Optimal) Estimator is fallback in use.
+    /// If `false`, the HIP (Historical Inverse Probability) estimator is used. If `true`, the ICON
+    /// (Inter-Column Optimal) Estimator is fallback in use.
     pub(super) merge_flag: bool,
     // the following variables are only valid in HIP estimator
     /// A pre-calculated probability factor (`k * p`) used to compute the increment delta.
@@ -384,11 +387,11 @@ impl CpcSketch {
         }
     }
 
-    /// The KXP register is a double with roughly 50 bits of precision, but it might need roughly
-    /// 90 bits to track the value with perfect accuracy.
+    /// The KXP register is a double with roughly 50 bits of precision, but it might need roughly 90
+    /// bits to track the value with perfect accuracy.
     ///
-    /// Therefore, we recalculate KXP occasionally from the sketch's full bit_matrix so that it
-    /// will reflect changes that were previously outside the mantissa.
+    /// Therefore, we recalculate KXP occasionally from the sketch's full bit_matrix so that it will
+    /// reflect changes that were previously outside the mantissa.
     fn refresh_kxp(&mut self, bit_matrix: &[u64]) {
         // for improved numerical accuracy, we separately sum the bytes of the u64's
         let mut byte_sums = [0.0; 8];
@@ -475,7 +478,7 @@ impl fmt::Debug for CpcSketch {
 }
 
 impl CpcSketch {
-    /// Serializes this `CpcSketch` to bytes.
+    /// Serializes this sketch into bytes.
     ///
     /// The serialized data can be read by other DataSketches implementations.
     pub fn serialize(&self) -> Vec<u8> {
@@ -569,61 +572,81 @@ impl CpcSketch {
         )
     }
 
-    /// Deserializes a `CpcSketch` from bytes.
+    /// Deserializes a CPC sketch using the default hash seed.
     ///
-    /// Also accepts data serialized by other DataSketches implementations.
-    ///
-    /// # Errors
-    ///
-    /// Returns `InvalidData` if the image is malformed or its seed hash does not match the default
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer, or [`Self::deserialize_with`]
+    /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
     /// seed.
-    pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        Self::deserialize_with_seed(bytes, DEFAULT_UPDATE_SEED)
-    }
-
-    /// Deserializes a `CpcSketch` from bytes with the provided seed.
     ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is malformed, its seed hash does not match `seed`, or
-    /// `seed` itself computes to the reserved zero seed hash.
-    pub fn deserialize_with_seed(bytes: &[u8], seed: u64) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_from_with_seed(&mut cursor, seed)?;
-        ensure_consumed(&cursor, "CPC")?;
-        Ok(sketch)
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. The
+    /// stored seed hash must match the default seed hash.
+    pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
+        Self::deserialize_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
     }
 
-    /// Deserializes one sketch from `input`, advancing past it on success.
+    /// Deserializes a complete sketch from `bytes` using the supplied [`Deserializer`].
+    ///
+    /// # Deserializers
+    ///
+    /// * [`SeededDeserializer`] decodes the complete slice with the supplied hash seed and rejects
+    ///   trailing bytes.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let mut cursor = *input;
-        let sketch = Self::deserialize_inner(&mut cursor, DEFAULT_UPDATE_SEED)?;
-        *input = cursor;
-        Ok(sketch)
-    }
-
-    /// Deserializes one sketch from `input`, using `seed`, advancing past it on success.
-    ///
-    /// # Errors
-    ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from_with_seed(
-        input: &mut SketchSlice<'_>,
-        seed: u64,
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
+    /// malformed, violates the sketch's invariants, or contains trailing bytes. The supplied seed's
+    /// 16-bit hash must be nonzero and match any seed hash validated by the format.
+    pub fn deserialize_with<D: Deserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
     ) -> Result<Self, Error> {
-        let mut cursor = *input;
-        let sketch = Self::deserialize_inner(&mut cursor, seed)?;
-        *input = cursor;
-        Ok(sketch)
+        deserializer.deserialize(bytes)
     }
 
-    fn deserialize_inner(cursor: &mut SketchSlice<'_>, seed: u64) -> Result<Self, Error> {
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes` using the default
+    /// hash seed, returning the decoded sketch and the remaining unread bytes.
+    ///
+    /// Use [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
+    /// seed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the sketch's invariants. The stored seed hash
+    /// must match the default seed hash.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        Self::deserialize_frame_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
+    }
+
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes` using the supplied
+    /// [`FrameDeserializer`], returning the decoded sketch and the remaining unread bytes.
+    ///
+    /// # Deserializers
+    ///
+    /// * [`SeededDeserializer`] decodes one leading frame with the supplied hash seed and returns
+    ///   `(sketch, remaining)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns any error produced by `deserializer`. The built-in deserializer returns
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
+    /// truncated, malformed, or violates the sketch's invariants. The supplied seed's 16-bit hash
+    /// must be nonzero and match any seed hash validated by the format.
+    pub fn deserialize_frame_with<D: FrameDeserializer<Self>>(
+        bytes: &[u8],
+        deserializer: D,
+    ) -> Result<(Self, &[u8]), Error> {
+        deserializer.deserialize_frame(bytes)
+    }
+
+    fn deserialize_inner(cursor: &mut BytesReader<'_>, seed: u64) -> Result<Self, Error> {
         let preamble = CompressedPreamble::read(cursor)?;
         check_seed_hash(
             compute_seed_hash(seed, ErrorKind::InvalidData)?,
@@ -639,6 +662,8 @@ impl CpcSketch {
         };
         let CompressedPreamble {
             lg_k,
+            flavor,
+            window_offset,
             num_coupons,
             table_num_entries,
             table_data_words,
@@ -646,46 +671,6 @@ impl CpcSketch {
             ..
         } = preamble;
 
-        // The coupon space of a sketch has `k * 64` cells (`k` rows of 64 columns each), so a
-        // valid sketch can never report more coupons than that. Rejecting larger values keeps the
-        // flavor arithmetic below from overflowing on corrupt input.
-        if (num_coupons as u64) > 64 * (1u64 << lg_k) {
-            return Err(Error::deserial(format!(
-                "num_coupons ({}) exceeds coupon space for lg_k = {}",
-                num_coupons, lg_k
-            )));
-        }
-
-        // A valid sketch stores a sliding window exactly for the pinned and sliding flavors, and
-        // stores its coupons in the surprising-value table for the sparse and hybrid flavors. The
-        // flavor is fully determined by `lg_k` and `num_coupons`, so the flags must agree with it.
-        let flavor = determine_flavor(lg_k, num_coupons);
-        let window_expected = matches!(flavor, Flavor::Pinned | Flavor::Sliding);
-        if preamble.has_window != window_expected {
-            return Err(Error::deserial(format!(
-                "sliding-window flag ({}) is inconsistent with the {:?} flavor",
-                preamble.has_window, flavor
-            )));
-        }
-        if matches!(flavor, Flavor::Empty) && preamble.has_table {
-            return Err(Error::deserial(
-                "table flag must be unset for the Empty flavor",
-            ));
-        }
-        if matches!(flavor, Flavor::Sparse | Flavor::Hybrid) && !preamble.has_table {
-            return Err(Error::deserial(format!(
-                "table flag is unset but required for the {:?} flavor",
-                flavor
-            )));
-        }
-
-        // The number of stored table entries can never exceed the number of coupons.
-        if table_num_entries > num_coupons {
-            return Err(Error::deserial(format!(
-                "table_num_entries ({}) exceeds num_coupons ({})",
-                table_num_entries, num_coupons
-            )));
-        }
         // A pair requires at least one bit to encode, so the declared number of table entries can
         // never exceed the number of bits available in the table data. This also bounds the size
         // of the allocation made while decoding, rejecting corrupt inputs that claim an enormous
@@ -697,7 +682,9 @@ impl CpcSketch {
             )));
         }
         let k = 1 << lg_k;
-        if preamble.has_window && window_data_words.saturating_mul(32) < k {
+        if matches!(flavor, Flavor::Pinned | Flavor::Sliding)
+            && window_data_words.saturating_mul(32) < k
+        {
             return Err(Error::deserial(format!(
                 "window data ({} words) is too short for lg_k = {lg_k}",
                 window_data_words
@@ -713,14 +700,9 @@ impl CpcSketch {
         let payload_bytes = window_data_bytes
             .checked_add(table_data_bytes)
             .ok_or_else(|| Error::deserial("CPC payload length overflows"))?;
-        let available_bytes = cursor.remaining().len();
-        if available_bytes < payload_bytes {
-            return Err(Error::insufficient_data_of(
-                "CPC compressed payload",
-                format_args!("expected {payload_bytes} bytes, got {available_bytes}"),
-            ));
-        }
-        let payload = &cursor.remaining()[..payload_bytes];
+        let payload = cursor
+            .read_slice(payload_bytes)
+            .map_err(insufficient_data("CPC compressed payload"))?;
         // The payload stores the window before the table, reversing the preamble length order.
         let (window_data, table_data) = payload.split_at(window_data_bytes);
         let (table, window) = match flavor {
@@ -776,12 +758,6 @@ impl CpcSketch {
                     let mut pairs = decode_pairs(table_data, table_num_entries, lg_k)?;
                     let pseudo_phase = determine_pseudo_phase(lg_k, num_coupons);
                     let permutation = &COLUMN_PERMUTATIONS_FOR_DECODING[pseudo_phase as usize];
-                    let offset = determine_correct_offset(lg_k, num_coupons);
-                    if offset > 56 {
-                        return Err(Error::deserial(format!(
-                            "CPC sliding window offset is invalid: {offset}"
-                        )));
-                    }
                     for pair in &mut pairs {
                         let row = *pair >> 6;
                         let col = (*pair & 63) as usize;
@@ -790,7 +766,7 @@ impl CpcSketch {
                                 "CPC sliding table pair column index is invalid: {pair}"
                             )));
                         }
-                        let col = (permutation[col] + offset + 8) & 63;
+                        let col = (permutation[col] + window_offset + 8) & 63;
                         *pair = (row << 6) | u32::from(col);
                     }
                     PairTable::from_slots(lg_k, table_num_entries, pairs)?
@@ -798,7 +774,6 @@ impl CpcSketch {
                 (table, window)
             }
         };
-        cursor.advance(payload_bytes);
         Ok(CpcSketch {
             lg_k,
             seed,
@@ -806,12 +781,48 @@ impl CpcSketch {
             first_interesting_column: preamble.first_interesting_column,
             num_coupons,
             surprising_value_table: Some(table),
-            window_offset: determine_correct_offset(lg_k, num_coupons),
+            window_offset,
             sliding_window: window,
             // Empty unmerged sketches keep the HIP flag even though they omit the HIP values.
             merge_flag: !preamble.has_hip,
             kxp,
             hip_est_accum,
         })
+    }
+}
+
+impl Deserializer<CpcSketch> for SeededDeserializer {
+    fn deserialize(self, bytes: &[u8]) -> Result<CpcSketch, Error> {
+        BytesReader::decode_complete(bytes, "CPC", |cursor| {
+            CpcSketch::deserialize_inner(cursor, self.seed())
+        })
+    }
+}
+
+impl FrameDeserializer<CpcSketch> for SeededDeserializer {
+    fn deserialize_frame(self, bytes: &[u8]) -> Result<(CpcSketch, &[u8]), Error> {
+        BytesReader::decode_frame(bytes, |cursor| {
+            CpcSketch::deserialize_inner(cursor, self.seed())
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CpcSketch;
+
+    #[test]
+    fn sliding_window_round_trips_more_surprises_than_coupons() {
+        let mut sketch = CpcSketch::new(4).unwrap();
+        // At offset 25 each row has 25 missing early coupons and 28 set late coupons.
+        // The 848 surprises exceed the usual 75% load even with one slot per possible pair.
+        for row in 0..16 {
+            for col in 36..64 {
+                sketch.row_col_update((row << 6) | col);
+            }
+        }
+
+        let decoded = CpcSketch::deserialize(&sketch.serialize()).unwrap();
+        assert_eq!(decoded.build_bit_matrix(), [u64::MAX << 36; 16]);
     }
 }

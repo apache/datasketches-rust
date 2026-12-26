@@ -18,14 +18,12 @@
 use std::fmt;
 
 use crate::common::SearchCriteria;
+use crate::common::quantile::SortedViewEntry as Entry;
+use crate::common::quantile::accumulate_weights;
+use crate::common::quantile::pmf_from_cdf;
+use crate::common::quantile::validate_rank;
+use crate::common::quantile::validate_split_points;
 use crate::error::Error;
-
-#[derive(Debug, Clone)]
-struct Entry<T> {
-    item: T,
-    // Starts as this item's weight. The finished view stores the sum through this entry.
-    cumulative_weight: u64,
-}
 
 impl<T: Clone + Ord> Entry<T> {
     // A missing endpoint takes one unit of weight from its nearest retained neighbor.
@@ -75,37 +73,8 @@ fn merge_sorted_runs<T: Ord>(runs: &mut [Vec<Entry<T>>]) -> Vec<Entry<T>> {
     }
 }
 
-pub fn validate_rank(rank: f64) -> Result<(), Error> {
-    if !(0.0..=1.0).contains(&rank) {
-        return Err(Error::invalid_argument(format!(
-            "rank must be in [0.0, 1.0], got {rank}"
-        )));
-    }
-    Ok(())
-}
-
-pub fn validate_split_points<T: Ord>(split_points: &[T]) -> Result<(), Error> {
-    for (index, pair) in split_points.windows(2).enumerate() {
-        if pair[0] >= pair[1] {
-            return Err(Error::invalid_argument(format!(
-                "split points at indices {index} and {} must be strictly increasing",
-                index + 1
-            )));
-        }
-    }
-    Ok(())
-}
-
-#[inline]
-pub fn pmf_from_cdf(mut buckets: Vec<f64>) -> Vec<f64> {
-    for index in (1..buckets.len()).rev() {
-        buckets[index] -= buckets[index - 1];
-    }
-    buckets
-}
-
-/// An owned snapshot of a sketch's weighted items in sorted order.
-/// Later updates to the sketch leave the snapshot unchanged.
+/// An owned snapshot of a sketch's weighted items in sorted order. Later updates to the sketch
+/// leave the snapshot unchanged.
 #[derive(Clone)]
 pub struct SortedView<T> {
     entries: Vec<Entry<T>>,
@@ -172,11 +141,7 @@ impl<T: Clone + Ord> SortedView<T> {
                 entries.push(max);
             }
         }
-        let mut total_weight = 0;
-        for entry in &mut entries {
-            total_weight += entry.cumulative_weight;
-            entry.cumulative_weight = total_weight;
-        }
+        let total_weight = accumulate_weights(&mut entries);
         Self {
             entries,
             total_weight,
@@ -193,13 +158,19 @@ impl<T: Clone + Ord> SortedView<T> {
     ///
     /// The view includes both stream extrema, so it can have up to two more entries than the sketch
     /// retains.
+    #[doc(alias = "getNumRetained")]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
     /// Returns the total stream weight represented by the view.
+    #[doc(alias = "getN")]
     pub fn total_weight(&self) -> u64 {
         self.total_weight
+    }
+
+    pub(crate) fn into_entries(self) -> Vec<Entry<T>> {
+        self.entries
     }
 
     /// Returns the approximate normalized rank of `item`.
@@ -260,8 +231,8 @@ impl<T: Clone + Ord> SortedView<T> {
 
     /// Returns the approximate quantile for `rank`.
     ///
-    /// Ranks `0.0` and `1.0` return the exact minimum and maximum items of the stream.
-    /// Returns `Ok(None)` if the view is empty.
+    /// Ranks `0.0` and `1.0` return the exact minimum and maximum items of the stream. Returns
+    /// `Ok(None)` if the view is empty.
     ///
     /// # Errors
     ///
@@ -285,9 +256,9 @@ impl<T: Clone + Ord> SortedView<T> {
 
     /// Returns approximate quantiles in the order of the input `ranks`.
     ///
-    /// Uses the endpoint and search rules of [`QuantilesSketch::quantile`](super::QuantilesSketch::quantile).
-    /// Returns `Ok(None)` if the view is empty.
-    /// An empty `ranks` slice on a nonempty view returns `Ok(Some(vec![]))`.
+    /// Uses the endpoint and search rules of
+    /// [`QuantilesSketch::quantile`](super::QuantilesSketch::quantile). Returns `Ok(None)` if the
+    /// view is empty. An empty `ranks` slice on a nonempty view returns `Ok(Some(vec![]))`.
     ///
     /// # Errors
     ///
@@ -319,8 +290,8 @@ impl<T: Clone + Ord> SortedView<T> {
 
     /// Returns the approximate cumulative distribution over `split_points`.
     ///
-    /// Returns `Ok(None)` if the view is empty.
-    /// An empty `split_points` slice on a nonempty view returns `Ok(Some(vec![1.0]))`.
+    /// Returns `Ok(None)` if the view is empty. An empty `split_points` slice on a nonempty view
+    /// returns `Ok(Some(vec![1.0]))`.
     ///
     /// # Errors
     ///
@@ -339,9 +310,9 @@ impl<T: Clone + Ord> SortedView<T> {
 
     /// Returns the approximate probability mass over `split_points`.
     ///
-    /// Ties at split points follow the same rules as [`QuantilesSketch::pmf`](super::QuantilesSketch::pmf).
-    /// Returns `Ok(None)` if the view is empty.
-    /// An empty `split_points` slice on a nonempty view returns `Ok(Some(vec![1.0]))`.
+    /// Ties at split points follow the same rules as
+    /// [`QuantilesSketch::pmf`](super::QuantilesSketch::pmf). Returns `Ok(None)` if the view is
+    /// empty. An empty `split_points` slice on a nonempty view returns `Ok(Some(vec![1.0]))`.
     ///
     /// # Errors
     ///

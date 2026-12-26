@@ -15,91 +15,68 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use std::borrow::Borrow;
 use std::fmt;
+use std::mem::needs_drop;
 
 use crate::common::ResizeFactor;
 use crate::error::Error;
-use crate::error::ErrorKind;
-use crate::hash::check_seed_hash;
 use crate::thetafamily::common::constants::MAX_THETA;
-use crate::thetafamily::entry::EntrySketch;
 use crate::thetafamily::entry::SketchEntry;
+use crate::thetafamily::entry::SketchView;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
 use crate::thetafamily::entry::sketch_state::CompactSketchState;
 use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
 
-/// Merges an incoming entry into an existing entry with the same hash.
-pub trait UnionMergePolicy<E> {
-    fn merge(&self, existing: &mut E, incoming: E);
-}
-
-/// Generic state machine shared by Theta and Tuple unions.
-///
-/// `E` is the retained entry type. Ordinary Theta entries only contain a hash, while tuple
-/// entries also carry a summary. `P` defines how equal-hash entries are combined.
-#[derive(Debug)]
-pub struct UnionState<E, P> {
+/// Shared state for Theta and Tuple unions.
+#[derive(Debug, Clone)]
+pub struct UnionState<E> {
     table: SketchHashTable<E>,
-    policy: P,
     // None until the union receives a non-empty input sketch.
     result_theta: Option<u64>,
 }
 
-impl<E, P> UnionState<E, P>
-where
-    E: SketchEntry,
-{
+impl<E: SketchEntry> UnionState<E> {
     pub fn new(
         lg_k: u8,
         resize_factor: ResizeFactor,
         sampling_probability: f32,
         seed: u64,
-        policy: P,
     ) -> Result<Self, Error> {
         let table = SketchHashTable::new(lg_k, resize_factor, sampling_probability, seed)?;
         Ok(Self {
             result_theta: None,
             table,
-            policy,
         })
     }
 
     /// Incorporate a sketch into the union.
-    pub fn update<S>(&mut self, sketch: S) -> Result<(), Error>
+    pub fn update<S, Merge>(&mut self, sketch: S, merge: Merge) -> Result<(), Error>
     where
-        S: EntrySketch<Entry = E>,
-        P: UnionMergePolicy<E>,
+        S: SketchView<Entry = E>,
+        Merge: Fn(&mut E, &E),
+        E: Clone,
     {
-        let ThetaFamilySketchMetadata::NonEmpty {
-            seed_hash,
-            theta,
-            ordered,
-            ..
-        } = sketch.metadata()
+        let ThetaFamilySketchMetadata::NonEmpty { theta, ordered, .. } =
+            sketch.checked_metadata(self.table.seed_hash(), "union update")?
         else {
             return Ok(());
         };
-
-        check_seed_hash(
-            self.table.seed_hash(),
-            seed_hash,
-            "union update",
-            ErrorKind::InvalidArgument,
-        )?;
 
         let current_theta = self.result_theta.unwrap_or(self.table.retention_theta());
         let result_theta = current_theta.min(theta);
         self.result_theta = Some(result_theta);
 
         for entry in sketch.entries() {
+            let entry = entry.borrow();
             let hash = entry.hash();
             if hash < result_theta && hash < self.table.retention_theta() {
                 self.table.upsert_entry(hash, |existing| match existing {
                     Some(existing) => {
-                        self.policy.merge(existing, entry);
+                        merge(existing, entry);
                         None
                     }
-                    None => Some(entry),
+                    None => Some(entry.clone()),
                 });
             } else if ordered {
                 break;
@@ -118,6 +95,25 @@ where
         let Some(theta) = self.result_theta else {
             return CompactSketchState::empty(self.table.seed_hash());
         };
+
+        // Drop glue is a hint that cloning may allocate. For scalar summaries, copying
+        // entries directly is cheaper than building a second buffer of references.
+        if needs_drop::<E>() && self.table.num_retained() > self.nominal_size() {
+            let selected = self.to_borrowed_compact_sketch_state(false);
+            let entries = selected
+                .retained_entries()
+                .iter()
+                .copied()
+                .cloned()
+                .collect();
+            return CompactSketchState::compact(
+                entries,
+                selected.theta(),
+                self.table.seed_hash(),
+                false,
+                ordered,
+            );
+        }
 
         let entries = if theta >= self.table.retention_theta() {
             self.table.iter_entries().cloned().collect()
@@ -151,7 +147,6 @@ where
     }
 
     /// Returns the union as canonical compact-sketch state that borrows the retained entries.
-    #[cfg(feature = "tuple")]
     pub fn to_borrowed_compact_sketch_state(&self, ordered: bool) -> CompactSketchState<&E> {
         let Some(theta) = self.result_theta else {
             return CompactSketchState::empty(self.table.seed_hash());
@@ -169,6 +164,10 @@ where
         self.finish_compaction(entries, theta, ordered)
     }
 
+    fn nominal_size(&self) -> usize {
+        1usize << self.table.lg_nom_size()
+    }
+
     fn finish_compaction<T: SketchEntry>(
         &self,
         mut retained_entries: Vec<T>,
@@ -176,7 +175,7 @@ where
         ordered: bool,
     ) -> CompactSketchState<T> {
         let mut theta = result_theta.min(self.table.retention_theta());
-        let nominal_num = 1usize << self.table.lg_nom_size();
+        let nominal_num = self.nominal_size();
         if retained_entries.len() > nominal_num {
             let (_, kth, _) =
                 retained_entries.select_nth_unstable_by_key(nominal_num, SketchEntry::hash);
@@ -201,7 +200,13 @@ where
 
     /// Returns an estimate of memory usage in bytes.
     pub fn estimated_size(&self) -> usize {
-        size_of::<P>() + self.table.estimated_size()
+        self.table.estimated_size()
+    }
+
+    /// Iterates over the retained entries by reference.
+    #[cfg(feature = "aos")]
+    pub fn iter_entries(&self) -> impl Iterator<Item = &E> {
+        self.table.iter_entries()
     }
 
     /// Formats a concise diagnostic summary for Theta-family union operators.

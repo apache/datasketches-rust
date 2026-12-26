@@ -21,8 +21,8 @@ use crate::hash::MurmurHash3X64128;
 
 /// Computes and checks the 16-bit seed hash from the given long seed.
 ///
-/// The computed seed hash must not be zero in order to maintain compatibility with older
-/// serialized versions that did not have this concept.
+/// The computed seed hash must not be zero in order to maintain compatibility with older serialized
+/// versions that did not have this concept.
 ///
 /// # Errors
 ///

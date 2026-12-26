@@ -20,25 +20,13 @@ mod intersection;
 mod sketch;
 mod union;
 
-use datasketches::aod::ArrayOfDoublesCombiner;
-use datasketches::aod::ArrayOfDoublesSketch;
-use datasketches::aod::ArrayOfDoublesSketchBuilder;
+use datasketches::aod::ArrayOfNumbersSketch;
+use datasketches::aod::ArrayOfNumbersSketchBuilder;
 
-#[derive(Debug, Clone, Copy)]
-struct SumCombiner;
-
-impl ArrayOfDoublesCombiner for SumCombiner {
-    fn combine(&self, existing: &mut [f64], incoming: &[f64]) {
-        for (existing, incoming) in existing.iter_mut().zip(incoming) {
-            *existing += incoming;
-        }
-    }
-}
-
-fn sketch_with_range(start: u64, count: u64, num_values: u8) -> ArrayOfDoublesSketch {
-    let mut sketch = ArrayOfDoublesSketchBuilder::default()
+fn sketch_with_range(start: u64, count: u64, num_values: u8) -> ArrayOfNumbersSketch<f64> {
+    let mut sketch = ArrayOfNumbersSketchBuilder::default()
         .num_values(num_values)
-        .build()
+        .build::<f64>()
         .unwrap();
     for key in start..start + count {
         sketch

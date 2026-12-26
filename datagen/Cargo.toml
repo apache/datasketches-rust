@@ -26,6 +26,7 @@ rust-version.workspace = true
 clap = { workspace = true }
 datasketches = { workspace = true, features = [
   "aod",
+  "aos",
   "bloom",
   "countmin",
   "cpc",

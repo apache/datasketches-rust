@@ -17,8 +17,8 @@
 
 //! CountMin sketch implementation for frequency estimation.
 //!
-//! The CountMin sketch provides approximate frequency counts for streaming data
-//! with configurable relative error and confidence bounds.
+//! The CountMin sketch provides approximate frequency counts for streaming data with configurable
+//! relative error and confidence bounds.
 //!
 //! # Cross-language hashing
 //!
@@ -35,8 +35,8 @@
 //!
 //! # Examples
 //!
-//! Choose the number of buckets and hash functions from the desired relative error and
-//! confidence, then update the sketch as items arrive:
+//! Choose the number of buckets and hash functions from the desired relative error and confidence,
+//! then update the sketch as items arrive:
 //!
 //! ```
 //! use datasketches::countmin::CountMinSketch;

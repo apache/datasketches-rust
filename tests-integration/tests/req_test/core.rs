@@ -31,11 +31,10 @@ use googletest::prelude::err;
 use googletest::prelude::lt;
 use googletest::prelude::near;
 use googletest::prelude::none;
-
-use super::ReqF32;
-use super::ReqF64;
-use super::req_f32;
-use super::req_f64;
+use tests_integration::ReqF32;
+use tests_integration::ReqF64;
+use tests_integration::req_f32;
+use tests_integration::req_f64;
 
 #[test]
 fn empty_sketch_has_default_state_and_absent_queries() {
@@ -188,21 +187,6 @@ fn estimation_mode_compresses_and_keeps_min_max() {
 }
 
 #[test]
-fn req_float_adapts_the_non_nan_numeric_order() {
-    assert!(ReqF32::new(f32::NAN).is_err());
-    assert!(ReqF64::new(f64::NAN).is_err());
-
-    let negative_zero = req_f64(-0.0);
-    let positive_zero = req_f64(0.0);
-    assert_eq!(negative_zero, positive_zero);
-    assert_eq!(negative_zero.cmp(&positive_zero), std::cmp::Ordering::Equal);
-
-    let negative_infinity = req_f64(f64::NEG_INFINITY);
-    let infinity = req_f64(f64::INFINITY);
-    assert!(negative_infinity < infinity);
-}
-
-#[test]
 fn new_validates_k() {
     assert_that!(
         ReqSketch::<ReqF64>::new(0, RankAccuracy::HighRank),
@@ -237,4 +221,29 @@ fn weight_overflow_preserves_state() {
         ErrorKind::InvalidArgument
     );
     assert!(sketch.serialize() == before, "overflow changed the sketch");
+}
+
+#[test]
+fn with_random_seed_makes_estimation_mode_builds_and_merges_reproducible() {
+    let build = |seed| {
+        let sketch = ReqSketch::<i64>::new(12, RankAccuracy::HighRank).unwrap();
+        let mut sketch = sketch.with_random_seed(seed);
+        for i in 0..2_000 {
+            sketch.update(i);
+        }
+        sketch
+    };
+
+    let destination = build(42);
+    let source = build(43);
+    assert_eq!(destination.serialize(), build(42).serialize());
+    assert_ne!(destination.serialize(), source.serialize());
+
+    let destination = destination.with_random_seed(7);
+    let merge = || {
+        let mut dst = destination.clone();
+        dst.merge(&source).unwrap();
+        dst.serialize()
+    };
+    assert_eq!(merge(), merge());
 }

@@ -46,6 +46,10 @@ name = "bloom_difference"
 path = "src/bloom_difference.rs"
 
 [[example]]
+name = "custom_tuple_summary"
+path = "src/custom_tuple_summary.rs"
+
+[[example]]
 name = "ddsketch_tail_latency"
 path = "src/ddsketch_tail_latency.rs"
 

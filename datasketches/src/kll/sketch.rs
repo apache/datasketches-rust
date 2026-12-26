@@ -18,35 +18,35 @@
 use std::cmp::Ordering;
 use std::fmt;
 
-use super::DEFAULT_K;
-use super::DEFAULT_M;
-use super::MAX_K;
-use super::MIN_K;
-use super::capacity::level_capacity;
-use super::capacity::total_capacity;
-use super::serialization::DATA_START;
-use super::serialization::DATA_START_SINGLE_ITEM;
-use super::serialization::EMPTY_SIZE_BYTES;
-use super::serialization::FLAG_EMPTY;
-use super::serialization::FLAG_LEVEL_ZERO_SORTED;
-use super::serialization::FLAG_SINGLE_ITEM;
-use super::serialization::MAX_NUM_LEVELS;
-use super::serialization::PREAMBLE_INTS_FULL;
-use super::serialization::PREAMBLE_INTS_SHORT;
-use super::serialization::SERIAL_VERSION_1;
-use super::serialization::SERIAL_VERSION_2;
-use super::sorted_view::SortedView;
-use super::sorted_view::build_sorted_view;
-use super::value::KllValue;
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
-use crate::codec::assert::ensure_consumed;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
+use crate::codec::Value;
+use crate::codec::assert::ensure_preamble_ints_is;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
 use crate::common::SearchCriteria;
-use crate::common::random::random_bit;
+use crate::common::quantile::pmf_from_cdf;
+use crate::common::quantile::validate_rank;
+use crate::common::quantile::validate_split_points;
+use crate::common::random::SplitMix64;
 use crate::error::Error;
+use crate::kll::DEFAULT_K;
+use crate::kll::DEFAULT_M;
+use crate::kll::MAX_K;
+use crate::kll::MIN_K;
+use crate::kll::capacity::level_capacity;
+use crate::kll::capacity::total_capacity;
+use crate::kll::serialization::FLAG_EMPTY;
+use crate::kll::serialization::FLAG_LEVEL_ZERO_SORTED;
+use crate::kll::serialization::FLAG_SINGLE_ITEM;
+use crate::kll::serialization::MAX_NUM_LEVELS;
+use crate::kll::serialization::PREAMBLE_INTS_FULL;
+use crate::kll::serialization::PREAMBLE_INTS_SHORT;
+use crate::kll::serialization::SERIAL_VERSION_1;
+use crate::kll::serialization::SERIAL_VERSION_2;
+use crate::kll::sorted_view::SortedView;
+use crate::kll::sorted_view::build_sorted_view;
 
 /// KLL sketch for estimating quantiles and ranks.
 ///
@@ -54,6 +54,7 @@ use crate::error::Error;
 #[derive(Clone)]
 pub struct KllSketch<T> {
     k: u16,
+    rng: SplitMix64,
     min_k: u16,
     n: u64,
     num_retained: usize,
@@ -62,6 +63,39 @@ pub struct KllSketch<T> {
     levels: Vec<Vec<T>>,
     min_item: Option<T>,
     max_item: Option<T>,
+}
+
+impl<T> KllSketch<T> {
+    /// Sets the seed for this sketch's compaction random number generator.
+    ///
+    /// By default, each sketch draws its seed from a thread-local stream. With the same crate
+    /// version, toolchain, and platform, identically configured sketches with the same seed replay
+    /// the same compaction choices for the same sequence of operations and inputs. During `merge`,
+    /// the generator belongs to `self`.
+    ///
+    /// `Clone` copies the generator state. Reseed independent clones to avoid correlated compaction
+    /// choices. Derive a distinct seed for each partition you plan to merge. Avoid predictable
+    /// seeds for adversarial inputs.
+    ///
+    /// The generator state is not serialized.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use datasketches::kll::KllSketch;
+    ///
+    /// let make = || KllSketch::<i64>::default().with_random_seed(42);
+    /// let (mut a, mut b) = (make(), make());
+    /// for i in 0..1000 {
+    ///     a.update(i);
+    ///     b.update(i);
+    /// }
+    /// assert_eq!(a.serialize(), b.serialize());
+    /// ```
+    pub fn with_random_seed(mut self, seed: u64) -> Self {
+        self.rng = SplitMix64::from_seed(seed);
+        self
+    }
 }
 
 impl<T: fmt::Debug> fmt::Debug for KllSketch<T> {
@@ -121,6 +155,7 @@ impl<T: Clone + Ord> KllSketch<T> {
     }
 
     /// Returns the total stream weight.
+    #[doc(alias = "getN")]
     pub fn total_weight(&self) -> u64 {
         self.n
     }
@@ -258,8 +293,16 @@ impl<T: Clone + Ord> KllSketch<T> {
 
         self.update_min_max_from_other(other);
 
-        for item in &other.levels[0] {
-            self.internal_update(item.clone());
+        // Peers scan levels[0]..levels[1] in reverse insertion order for unsorted
+        // level zero. Match the reversal used in serialization and deserialization.
+        if other.is_level_zero_sorted {
+            for item in &other.levels[0] {
+                self.internal_update(item.clone());
+            }
+        } else {
+            for item in other.levels[0].iter().rev() {
+                self.internal_update(item.clone());
+            }
         }
 
         if other.levels.len() >= 2 {
@@ -328,11 +371,7 @@ impl<T: Clone + Ord> KllSketch<T> {
     /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`, even if the sketch is
     /// empty.
     pub fn quantile(&self, rank: f64, criteria: SearchCriteria) -> Result<Option<T>, Error> {
-        if !(0.0..=1.0).contains(&rank) {
-            return Err(Error::invalid_argument(format!(
-                "rank must be in [0.0, 1.0], got {rank}"
-            )));
-        }
+        validate_rank(rank)?;
         if self.is_empty() {
             return Ok(None);
         }
@@ -342,7 +381,7 @@ impl<T: Clone + Ord> KllSketch<T> {
         if rank == 1.0 {
             return Ok(Some(self.max_item.as_ref().unwrap().clone()));
         }
-        self.sorted_view().quantile(rank, criteria)
+        Ok(self.sorted_view().quantile_at_valid_rank(rank, criteria))
     }
 
     /// Returns approximate quantiles for the given normalized ranks.
@@ -362,7 +401,16 @@ impl<T: Clone + Ord> KllSketch<T> {
         ranks: &[f64],
         criteria: SearchCriteria,
     ) -> Result<Option<Vec<T>>, Error> {
-        self.sorted_view().quantiles(ranks, criteria)
+        ranks.iter().copied().try_for_each(validate_rank)?;
+        if self.is_empty() {
+            return Ok(None);
+        }
+        if ranks.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        Ok(Some(
+            self.sorted_view().quantiles_at_valid_ranks(ranks, criteria),
+        ))
     }
 
     /// Returns the approximate CDF for the given split points.
@@ -379,7 +427,17 @@ impl<T: Clone + Ord> KllSketch<T> {
         split_points: &[T],
         criteria: SearchCriteria,
     ) -> Result<Option<Vec<f64>>, Error> {
-        self.sorted_view().cdf(split_points, criteria)
+        validate_split_points(split_points)?;
+        if self.is_empty() {
+            return Ok(None);
+        }
+        if split_points.is_empty() {
+            return Ok(Some(vec![1.0]));
+        }
+        Ok(Some(
+            self.sorted_view()
+                .cdf_at_valid_split_points(split_points, criteria),
+        ))
     }
 
     /// Returns the approximate PMF for the given split points.
@@ -396,7 +454,7 @@ impl<T: Clone + Ord> KllSketch<T> {
         split_points: &[T],
         criteria: SearchCriteria,
     ) -> Result<Option<Vec<f64>>, Error> {
-        self.sorted_view().pmf(split_points, criteria)
+        Ok(self.cdf(split_points, criteria)?.map(pmf_from_cdf))
     }
 
     /// Returns an owned, sorted snapshot of the current sketch state.
@@ -431,105 +489,89 @@ impl<T: Clone + Ord> KllSketch<T> {
     }
 }
 
-fn serialized_size<T: KllValue + Ord>(sketch: &KllSketch<T>) -> usize {
-    if sketch.is_empty() {
-        return EMPTY_SIZE_BYTES;
-    }
-    if sketch.n == 1 {
-        let item = &sketch.levels[0][0];
-        return DATA_START_SINGLE_ITEM + T::serialized_size(item);
-    }
-
-    let mut size = DATA_START + sketch.levels.len() * 4;
-    if let Some(min_item) = &sketch.min_item {
-        size += T::serialized_size(min_item);
-    }
-    if let Some(max_item) = &sketch.max_item {
-        size += T::serialized_size(max_item);
-    }
-    for level in &sketch.levels {
-        for item in level {
-            size += T::serialized_size(item);
-        }
-    }
-    size
-}
-
-fn serialize_with_serde<T: KllValue + Ord>(sketch: &KllSketch<T>) -> Vec<u8> {
-    let size = serialized_size(sketch);
-    let mut bytes = SketchBytes::with_capacity(size);
-
-    let is_empty = sketch.is_empty();
-    let is_single_item = sketch.n == 1;
-
-    let preamble_ints = if is_empty || is_single_item {
-        PREAMBLE_INTS_SHORT
-    } else {
-        PREAMBLE_INTS_FULL
-    };
-    let serial_version = if is_single_item {
-        SERIAL_VERSION_2
-    } else {
-        SERIAL_VERSION_1
-    };
-
-    let flags = (if is_empty { FLAG_EMPTY } else { 0 })
-        | (if sketch.is_level_zero_sorted {
-            FLAG_LEVEL_ZERO_SORTED
+impl<T: Value> KllSketch<T> {
+    /// Serializes this sketch into bytes in compact form.
+    ///
+    /// The serialized data can be read by other DataSketches implementations when both sides use
+    /// the same [`Value`] item encoding and ordering.
+    ///
+    /// # Panics
+    ///
+    /// Panics if encoding an item exceeds a length limit of its [`Value`] implementation (for
+    /// example, a `String` longer than `u32::MAX` bytes).
+    pub fn serialize(&self) -> Vec<u8> {
+        let is_empty = self.n == 0;
+        let is_single_item = self.n == 1;
+        let (preamble_ints, num_offsets, num_values) = if is_empty || is_single_item {
+            (PREAMBLE_INTS_SHORT, 0, self.num_retained)
         } else {
-            0
-        })
-        | (if is_single_item { FLAG_SINGLE_ITEM } else { 0 });
+            (PREAMBLE_INTS_FULL, self.levels.len(), self.num_retained + 2)
+        };
+        let fixed_bytes = (usize::from(preamble_ints) + num_offsets) * 4;
+        let mut bytes = BytesWriter::with_capacity_for::<T>(fixed_bytes, num_values);
 
-    bytes.write_u8(preamble_ints);
-    bytes.write_u8(serial_version);
-    bytes.write_u8(Family::KLL.id);
-    bytes.write_u8(flags);
-    bytes.write_u16_le(sketch.k);
-    bytes.write_u8(DEFAULT_M);
-    bytes.write_u8(0);
+        let serial_version = if is_single_item {
+            SERIAL_VERSION_2
+        } else {
+            SERIAL_VERSION_1
+        };
 
-    if is_empty {
-        return bytes.into_bytes();
-    }
+        let flags = (if is_empty { FLAG_EMPTY } else { 0 })
+            | (if self.is_level_zero_sorted {
+                FLAG_LEVEL_ZERO_SORTED
+            } else {
+                0
+            })
+            | (if is_single_item { FLAG_SINGLE_ITEM } else { 0 });
 
-    if !is_single_item {
-        bytes.write_u64_le(sketch.n);
-        bytes.write_u16_le(sketch.min_k);
-        bytes.write_u8(sketch.levels.len() as u8);
+        bytes.write_u8(preamble_ints);
+        bytes.write_u8(serial_version);
+        bytes.write_u8(Family::KLL.id);
+        bytes.write_u8(flags);
+        bytes.write_u16_le(self.k);
+        bytes.write_u8(DEFAULT_M);
         bytes.write_u8(0);
 
-        let level_offsets = sketch.level_offsets();
-        for offset in level_offsets.iter().take(sketch.levels.len()) {
-            bytes.write_u32_le(*offset);
+        if is_empty {
+            return bytes.into_bytes();
         }
 
-        if let Some(min_item) = &sketch.min_item {
-            T::serialize(min_item, &mut bytes);
-        }
-        if let Some(max_item) = &sketch.max_item {
-            T::serialize(max_item, &mut bytes);
-        }
-    }
+        if !is_single_item {
+            bytes.write_u64_le(self.n);
+            bytes.write_u16_le(self.min_k);
+            bytes.write_u8(self.levels.len() as u8);
+            bytes.write_u8(0);
 
-    for (level_index, level) in sketch.levels.iter().enumerate() {
-        if level_index == 0 && !sketch.is_level_zero_sorted {
-            for item in level.iter().rev() {
-                T::serialize(item, &mut bytes);
+            // The offsets index a full buffer whose free space precedes level zero.
+            let mut offset = self
+                .capacity
+                .checked_sub(self.num_retained)
+                .expect("KLL retained item count exceeds capacity");
+            for level in &self.levels {
+                bytes.write_u32_le(offset as u32);
+                offset += level.len();
             }
-        } else {
-            for item in level {
-                T::serialize(item, &mut bytes);
+            self.min_item.as_ref().unwrap().encode(&mut bytes);
+            self.max_item.as_ref().unwrap().encode(&mut bytes);
+        }
+
+        for (level_index, level) in self.levels.iter().enumerate() {
+            if level_index == 0 && !self.is_level_zero_sorted {
+                for item in level.iter().rev() {
+                    item.encode(&mut bytes);
+                }
+            } else {
+                for item in level {
+                    item.encode(&mut bytes);
+                }
             }
         }
-    }
 
-    bytes.into_bytes()
+        bytes.into_bytes()
+    }
 }
 
-fn deserialize_with_serde<T: KllValue + Ord>(
-    cursor: &mut SketchSlice<'_>,
-) -> Result<KllSketch<T>, Error> {
+fn decode<T: Clone + Ord + Value>(cursor: &mut BytesReader<'_>) -> Result<KllSketch<T>, Error> {
     let preamble_ints = cursor
         .read_u8()
         .map_err(insufficient_data("preamble_ints"))?;
@@ -556,19 +598,12 @@ fn deserialize_with_serde<T: KllValue + Ord>(
             "empty and single-item flags must not both be set",
         ));
     }
-    if is_empty || is_single_item {
-        if preamble_ints != PREAMBLE_INTS_SHORT {
-            return Err(Error::invalid_preamble_ints(
-                PREAMBLE_INTS_SHORT,
-                preamble_ints,
-            ));
-        }
-    } else if preamble_ints != PREAMBLE_INTS_FULL {
-        return Err(Error::invalid_preamble_ints(
-            PREAMBLE_INTS_FULL,
-            preamble_ints,
-        ));
-    }
+    let expected_preamble_ints = if is_empty || is_single_item {
+        PREAMBLE_INTS_SHORT
+    } else {
+        PREAMBLE_INTS_FULL
+    };
+    ensure_preamble_ints_is(expected_preamble_ints, preamble_ints)?;
     let expected_version = if is_single_item {
         SERIAL_VERSION_2
     } else {
@@ -652,42 +687,20 @@ fn deserialize_with_serde<T: KllValue + Ord>(
     let min_item = if is_single_item {
         None
     } else {
-        Some(T::deserialize(cursor).map_err(|error| error.with_context("KLL item", "minimum"))?)
+        Some(T::decode(cursor).map_err(|error| error.with_context("KLL item", "minimum"))?)
     };
     let max_item = if is_single_item {
         None
     } else {
-        Some(T::deserialize(cursor).map_err(|error| error.with_context("KLL item", "maximum"))?)
+        Some(T::decode(cursor).map_err(|error| error.with_context("KLL item", "maximum"))?)
     };
-
-    let num_retained = (level_offsets[num_levels] - level_offsets[0]) as usize;
-    let min_item_bytes = num_retained
-        .checked_mul(T::MIN_SERIALIZED_SIZE)
-        .ok_or_else(|| {
-            Error::deserial(format!(
-                "minimum serialized size overflows usize: {num_retained} retained items, {} bytes per item",
-                T::MIN_SERIALIZED_SIZE
-            ))
-        })?;
-    let available_item_bytes = cursor.remaining().len();
-    if available_item_bytes < min_item_bytes {
-        return Err(Error::insufficient_data_of(
-            "KLL item payload",
-            format_args!("expected {min_item_bytes} bytes, got {available_item_bytes}"),
-        ));
-    }
 
     let mut levels = Vec::with_capacity(num_levels);
     for level in 0..num_levels {
         let size = (level_offsets[level + 1] - level_offsets[level]) as usize;
-        let mut items = Vec::with_capacity(size);
-        for index in 0..size {
-            items.push(T::deserialize(cursor).map_err(|error| {
-                error
-                    .with_context("KLL level", level)
-                    .with_context("item index", index)
-            })?);
-        }
+        let items = cursor
+            .read_values::<T>(size)
+            .map_err(|error| error.with_context("KLL level", level))?;
         levels.push(items);
     }
     if !is_level_zero_sorted {
@@ -716,41 +729,34 @@ fn deserialize_with_serde<T: KllValue + Ord>(
     Ok(sketch)
 }
 
-impl<T: KllValue + Ord> KllSketch<T> {
-    /// Serializes the sketch to bytes in compact form.
-    ///
-    /// The serialized data can be read by other DataSketches implementations when both
-    /// sides use the same [`KllValue`] item encoding.
-    pub fn serialize(&self) -> Vec<u8> {
-        serialize_with_serde(self)
-    }
-
+impl<T: Clone + Ord + Value> KllSketch<T> {
     /// Deserializes a sketch from bytes in compact form.
     ///
-    /// Also accepts data serialized by other DataSketches implementations when both
-    /// sides use the same [`KllValue`] item encoding.
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer.
+    ///
+    /// Also accepts data serialized by other DataSketches implementations when both sides use the
+    /// same [`Value`] item encoding and ordering.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is truncated, malformed, or contains values that are not
-    /// totally ordered.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. Item
+    /// values must be totally ordered. Errors from [`Value::decode`] are propagated.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_from(&mut cursor)?;
-        ensure_consumed(&cursor, "KLL")?;
-        Ok(sketch)
+        BytesReader::decode_complete(bytes, "KLL", decode)
     }
 
-    /// Deserializes one sketch from `input`, advancing past it on success.
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the
+    /// decoded sketch and the remaining unread bytes.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let mut cursor = *input;
-        let sketch = deserialize_with_serde(&mut cursor)?;
-        *input = cursor;
-        Ok(sketch)
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the sketch's invariants. Errors from
+    /// [`Value::decode`] are propagated.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        BytesReader::decode_frame(bytes, decode)
     }
 }
 
@@ -768,6 +774,7 @@ impl<T: Clone + Ord> KllSketch<T> {
         let capacity = total_capacity(k, levels.len()) as usize;
         Self {
             k,
+            rng: SplitMix64::from_thread_rng(),
             min_k,
             n,
             num_retained,
@@ -777,24 +784,6 @@ impl<T: Clone + Ord> KllSketch<T> {
             min_item,
             max_item,
         }
-    }
-
-    fn level_offsets(&self) -> Vec<u32> {
-        let capacity = self.capacity as u32;
-        let retained = self.num_retained() as u32;
-        assert!(
-            capacity >= retained,
-            "KLL retained item count must not exceed capacity: retained {retained}, capacity {capacity}"
-        );
-
-        let mut offsets = Vec::with_capacity(self.levels.len() + 1);
-        let mut offset = capacity - retained;
-        offsets.push(offset);
-        for level in &self.levels {
-            offset += level.len() as u32;
-            offsets.push(offset);
-        }
-        offsets
     }
 
     fn update_min_max(&mut self, item: &T) {
@@ -866,7 +855,7 @@ impl<T: Clone + Ord> KllSketch<T> {
             current,
             level,
             self.is_level_zero_sorted,
-            random_bit(),
+            self.rng.random_bit(),
             use_up,
         );
         if above.is_empty() {
@@ -916,7 +905,12 @@ impl<T: Clone + Ord> KllSketch<T> {
             merge_slice_into_level(work_level, other_level);
         }
 
-        self.levels = general_compress(work_levels, self.k, self.is_level_zero_sorted);
+        self.levels = general_compress(
+            work_levels,
+            self.k,
+            self.is_level_zero_sorted,
+            &mut self.rng,
+        );
         self.refresh_capacity_state();
     }
 
@@ -953,6 +947,7 @@ impl<T: Clone + Ord> KllSketch<T> {
                 std::mem::take(&mut self.levels),
                 self.k,
                 self.is_level_zero_sorted,
+                &mut self.rng,
             );
             self.refresh_capacity_state();
         }
@@ -1027,22 +1022,38 @@ impl<T: Clone + Ord> KllSketch<T> {
 
             // A sorted level lies within its first and last items; fall back to the full scan
             // for unsorted level zero or to locate the first out-of-bounds item.
-            let within_bounds = must_be_sorted
-                && level
-                    .first()
-                    .is_none_or(|first| first.cmp(min_item) != Ordering::Less)
-                && level
-                    .last()
-                    .is_none_or(|last| last.cmp(max_item) != Ordering::Greater);
+            let within_bounds = if must_be_sorted {
+                let first = level.first().map(|item| item.cmp(min_item));
+                let last = level.last().map(|item| item.cmp(max_item));
+                if self.levels.len() == 1
+                    && (first != Some(Ordering::Equal) || last != Some(Ordering::Equal))
+                {
+                    return Err(Error::deserial(
+                        "exact sketch must retain both the minimum and maximum items",
+                    ));
+                }
+                first != Some(Ordering::Less) && last != Some(Ordering::Greater)
+            } else {
+                false
+            };
             if !within_bounds {
+                let mut has_min = false;
+                let mut has_max = false;
                 for (item_index, item) in level.iter().enumerate() {
-                    if item.cmp(min_item) == Ordering::Less
-                        || item.cmp(max_item) == Ordering::Greater
-                    {
+                    let cmp_min = item.cmp(min_item);
+                    let cmp_max = item.cmp(max_item);
+                    if cmp_min == Ordering::Less || cmp_max == Ordering::Greater {
                         return Err(Error::deserial(format!(
                             "retained item at level {level_index}, index {item_index} is outside the serialized minimum and maximum"
                         )));
                     }
+                    has_min |= cmp_min == Ordering::Equal;
+                    has_max |= cmp_max == Ordering::Equal;
+                }
+                if self.levels.len() == 1 && !(has_min && has_max) {
+                    return Err(Error::deserial(
+                        "exact sketch must retain both the minimum and maximum items",
+                    ));
                 }
             }
 
@@ -1193,6 +1204,7 @@ fn general_compress<T: Ord>(
     mut levels_in: Vec<Vec<T>>,
     k: u16,
     is_level_zero_sorted: bool,
+    rng: &mut SplitMix64,
 ) -> Vec<Vec<T>> {
     let mut current_num_levels = levels_in.len();
     let mut current_item_count: usize = levels_in.iter().map(|level| level.len()).sum();
@@ -1218,7 +1230,7 @@ fn general_compress<T: Ord>(
                 current,
                 current_level,
                 is_level_zero_sorted,
-                random_bit(),
+                rng.random_bit(),
                 use_up,
             );
             let promoted_len = promoted.len();

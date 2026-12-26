@@ -15,15 +15,28 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use std::fmt;
+use std::ops::AddAssign;
+
+use crate::codec::Value;
 use crate::error::Error;
 
-/// Combines the value arrays of keys shared by two ArrayOfDoubles sketches during intersection.
-pub trait ArrayOfDoublesCombiner {
-    /// Combines `incoming` into `existing` in place.
-    ///
-    /// Both slices have length equal to the intersection operator's configured `num_values`.
-    fn combine(&self, existing: &mut [f64], incoming: &[f64]);
+/// An element type for ArrayOfNumbers summaries.
+///
+/// Implemented for `f32` and `f64`.
+pub trait ArrayOfNumbersValue: ArrayOfNumbersValueOps {}
+
+// The compact format requires each value to encode to exactly size_of::<Self>() bytes.
+pub trait ArrayOfNumbersValueOps:
+    Copy + Default + AddAssign + Value + Send + Sync + fmt::Debug + PartialEq + 'static
+{
 }
+
+impl ArrayOfNumbersValueOps for f32 {}
+impl ArrayOfNumbersValueOps for f64 {}
+
+impl ArrayOfNumbersValue for f32 {}
+impl ArrayOfNumbersValue for f64 {}
 
 pub fn validate_num_values(num_values: u8) -> Result<(), Error> {
     if num_values == 0 {

@@ -19,17 +19,19 @@
 //!
 //! [`DensitySketch`] maintains a weighted coreset of multidimensional floating-point vectors so
 //! kernel density estimates can be evaluated at arbitrary query points using bounded memory. It is
-//! based on [Discrepancy, Coresets, and Sketches in Machine Learning](https://proceedings.mlr.press/v99/karnin19a/karnin19a.pdf)
-//! by Zohar Karnin and Edo Liberty.
+//! based on [Discrepancy, Coresets, and Sketches in Machine
+//! Learning](https://proceedings.mlr.press/v99/karnin19a/karnin19a.pdf) by Zohar Karnin and
+//! Edo Liberty.
 //!
-//! Point coordinates use `f32` or `f64` ([`DensityValue`]). [`DensitySketch::new`] uses the
-//! default [`GaussianKernel`]; supply a custom [`Kernel`] with [`DensitySketch::with_kernel`].
+//! Point coordinates use `f32` or `f64` ([`DensityValue`]). [`DensitySketch::new`] uses the default
+//! [`GaussianKernel`]; supply a custom [`Kernel`] with [`DensitySketch::with_kernel`].
 //!
 //! # Cross-language compatibility
 //!
-//! The binary serialization format supports cross-language interchange when both sides use the
-//! same coordinate type and an equivalent [`Kernel`]; kernel configuration is not stored in the
-//! serialized image.
+//! The binary serialization format supports cross-language interchange when both sides use the same
+//! coordinate type and an equivalent [`Kernel`]; kernel configuration is not stored in the
+//! serialized image. Supply that kernel to [`DensitySketch::deserialize_with`] using
+//! [`DensityDeserializer::new`].
 //!
 //! Earlier DataSketches C++ and DataSketches Python releases wrote Density snapshots using a
 //! conflicting format; Rust rejects those snapshots.
@@ -37,13 +39,18 @@
 //! # Examples
 //!
 //! ```
+//! use datasketches::density::DensityDeserializer;
 //! use datasketches::density::DensitySketch;
+//! use datasketches::density::GaussianKernel;
 //!
 //! let mut sketch = DensitySketch::<f64>::new(100, 2)?;
 //! sketch.update(&[0.0, 0.0])?;
 //! sketch.update(&[1.0, 1.0])?;
 //!
-//! let Some(density) = sketch.estimate(&[0.0, 0.0])? else {
+//! let bytes = sketch.serialize();
+//! let decoder = DensityDeserializer::new(GaussianKernel);
+//! let restored = DensitySketch::<f64>::deserialize_with(&bytes, decoder)?;
+//! let Some(density) = restored.estimate(&[0.0, 0.0])? else {
 //!     return Ok(());
 //! };
 //! assert!(density > 0.5 && density <= 1.0);
@@ -59,6 +66,7 @@ mod value;
 pub use self::iter::DensitySketchIter;
 pub use self::kernel::GaussianKernel;
 pub use self::kernel::Kernel;
+pub use self::sketch::DensityDeserializer;
 pub use self::sketch::DensitySketch;
 pub use self::value::DensityValue;
 

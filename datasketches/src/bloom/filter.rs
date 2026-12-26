@@ -19,9 +19,8 @@ use std::fmt;
 use std::hash::Hash;
 use std::hash::Hasher;
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
-use crate::codec::assert::ensure_consumed;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::ensure_preamble_longs_in;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
@@ -32,9 +31,11 @@ use crate::hash::DEFAULT_UPDATE_SEED;
 use crate::hash::XxHash64;
 
 const SERIAL_VERSION: u8 = 1;
+const PREAMBLE_LONGS_EMPTY: u8 = 3;
+const PREAMBLE_LONGS_NONEMPTY: u8 = 4;
 const EMPTY_FLAG_MASK: u8 = 1 << 2;
 const MIN_NUM_BITS: u64 = 1;
-const MAX_WORDS: u64 = i32::MAX as u64 - Family::BLOOMFILTER.max_pre_longs as u64;
+const MAX_WORDS: u64 = i32::MAX as u64 - PREAMBLE_LONGS_NONEMPTY as u64;
 const MAX_NUM_BITS: u64 = MAX_WORDS * 64;
 const MAX_ALLOCATABLE_WORDS: u64 = (isize::MAX as usize / size_of::<u64>()) as u64;
 const MIN_NUM_HASHES: u16 = 1;
@@ -188,8 +189,8 @@ impl BloomFilterBuilder {
 /// A Bloom filter for probabilistic set membership testing.
 ///
 /// A `false` result from [`contains`](Self::contains) proves that the item was not inserted; a
-/// `true` result may be a false positive. Unlike resizing sketches, a Bloom filter has a fixed
-/// bit capacity chosen at construction.
+/// `true` result may be a false positive. Unlike resizing sketches, a Bloom filter has a fixed bit
+/// capacity chosen at construction.
 ///
 /// See [`BloomFilterBuilder`] and the [module level documentation](super) for more.
 #[derive(Clone)]
@@ -202,6 +203,7 @@ pub struct BloomFilter {
 impl BloomFilter {
     /// Returns `true` if `item` is possibly in the filter, or `false` if it was definitely not
     /// inserted.
+    #[doc(alias = "query")]
     #[inline]
     pub fn contains<T: Hash>(&self, item: T) -> bool {
         if self.is_empty() {
@@ -212,6 +214,7 @@ impl BloomFilter {
     }
 
     /// Inserts `item` and returns `true` if all of its probe bits were already set.
+    #[doc(alias = "queryAndUpdate")]
     #[inline]
     pub fn contains_and_insert<T: Hash>(&mut self, item: T) -> bool {
         let (h0, h1) = self.hash_pair(item);
@@ -219,6 +222,7 @@ impl BloomFilter {
     }
 
     /// Inserts `item` into the filter.
+    #[doc(alias = "update")]
     #[inline]
     pub fn insert<T: Hash>(&mut self, item: T) {
         let (h0, h1) = self.hash_pair(item);
@@ -235,8 +239,8 @@ impl BloomFilter {
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidArgument`](ErrorKind::InvalidArgument) without modifying `self` if
-    /// `self` and `other` have different capacities, hash counts, or seeds.
+    /// Returns [`InvalidArgument`](ErrorKind::InvalidArgument) without modifying `self` if `self`
+    /// and `other` have different capacities, hash counts, or seeds.
     pub fn union(&mut self, other: &Self) -> Result<(), Error> {
         self.ensure_compatible(other)?;
         self.bits
@@ -248,8 +252,8 @@ impl BloomFilter {
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidArgument`](ErrorKind::InvalidArgument) without modifying `self` if
-    /// `self` and `other` have different capacities, hash counts, or seeds.
+    /// Returns [`InvalidArgument`](ErrorKind::InvalidArgument) without modifying `self` if `self`
+    /// and `other` have different capacities, hash counts, or seeds.
     pub fn intersect(&mut self, other: &Self) -> Result<(), Error> {
         self.ensure_compatible(other)?;
         self.bits
@@ -259,13 +263,13 @@ impl BloomFilter {
 
     /// Excludes `other` from `self` via bitwise AND-NOT (`self & !other`).
     ///
-    /// Items inserted into `other` return `false` afterward; items inserted only into `self`
-    /// remain present unless one of their bit positions is set in `other`.
+    /// Items inserted into `other` return `false` afterward; items inserted only into `self` remain
+    /// present unless one of their bit positions is set in `other`.
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidArgument`](ErrorKind::InvalidArgument) without modifying `self` if
-    /// `self` and `other` have different capacities, hash counts, or seeds.
+    /// Returns [`InvalidArgument`](ErrorKind::InvalidArgument) without modifying `self` if `self`
+    /// and `other` have different capacities, hash counts, or seeds.
     pub fn difference(&mut self, other: &Self) -> Result<(), Error> {
         self.ensure_compatible(other)?;
         self.bits
@@ -314,15 +318,15 @@ impl BloomFilter {
         size_of_val::<[u64]>(&self.bits.words)
     }
 
-    /// Serializes the filter in the DataSketches binary format.
+    /// Serializes this filter into bytes in the DataSketches binary format.
     ///
     /// The serialized data can be read by other DataSketches implementations.
     pub fn serialize(&self) -> Vec<u8> {
         let is_empty = self.is_empty();
         let preamble_longs = if is_empty {
-            Family::BLOOMFILTER.min_pre_longs
+            PREAMBLE_LONGS_EMPTY
         } else {
-            Family::BLOOMFILTER.max_pre_longs
+            PREAMBLE_LONGS_NONEMPTY
         };
         let payload_bytes = if is_empty {
             0
@@ -330,7 +334,7 @@ impl BloomFilter {
             size_of_val::<[u64]>(&self.bits.words)
         };
         let capacity = usize::from(preamble_longs) * size_of::<u64>() + payload_bytes;
-        let mut bytes = SketchBytes::with_capacity(capacity);
+        let mut bytes = BytesWriter::with_capacity(capacity);
 
         bytes.write_u8(preamble_longs);
         bytes.write_u8(SERIAL_VERSION);
@@ -344,34 +348,34 @@ impl BloomFilter {
         bytes.into_bytes()
     }
 
-    /// Deserializes a filter from DataSketches binary bytes.
+    /// Deserializes a filter from bytes in the DataSketches binary format.
+    ///
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer.
     ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidData`](ErrorKind::InvalidData) if the header, bit count, or payload is
-    /// malformed, truncated, or exceeds supported limits.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the filter's invariants, or contains trailing bytes. The
+    /// header, bit count, and payload must stay within supported limits.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        let mut cursor = SketchSlice::new(bytes);
-        let sketch = Self::deserialize_inner(&mut cursor, true)?;
-        ensure_consumed(&cursor, "Bloom filter")?;
-        Ok(sketch)
+        BytesReader::decode_complete(bytes, "Bloom filter", Self::deserialize_inner)
     }
 
-    /// Deserializes one filter from `input`, advancing past it on success.
+    /// Deserializes one self-delimiting filter frame from the front of `bytes`, returning the
+    /// decoded filter and the remaining unread bytes.
     ///
     /// # Errors
     ///
-    /// Leaves `input` unchanged if decoding fails.
-    pub fn deserialize_from(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        let mut cursor = *input;
-        let sketch = Self::deserialize_inner(&mut cursor, false)?;
-        *input = cursor;
-        Ok(sketch)
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the filter's invariants.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        BytesReader::decode_frame(bytes, Self::deserialize_inner)
     }
 
-    fn deserialize_inner(cursor: &mut SketchSlice<'_>, require_eof: bool) -> Result<Self, Error> {
+    fn deserialize_inner(cursor: &mut BytesReader<'_>) -> Result<Self, Error> {
         let preamble_longs = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_longs"))?;
@@ -385,9 +389,9 @@ impl BloomFilter {
         ensure_serial_version_is(SERIAL_VERSION, serial_version)?;
         let is_empty = (flags & EMPTY_FLAG_MASK) != 0;
         let expected_preamble_longs = if is_empty {
-            Family::BLOOMFILTER.min_pre_longs
+            PREAMBLE_LONGS_EMPTY
         } else {
-            Family::BLOOMFILTER.max_pre_longs
+            PREAMBLE_LONGS_NONEMPTY
         };
         ensure_preamble_longs_in(&[expected_preamble_longs], preamble_longs)?;
 
@@ -403,7 +407,7 @@ impl BloomFilter {
             .read_u16_le()
             .map_err(insufficient_data("unused_header"))?;
         let seed = cursor.read_u64_le().map_err(insufficient_data("seed"))?;
-        let bits = BitArray::deserialize(cursor, is_empty, require_eof)?;
+        let bits = BitArray::deserialize(cursor, is_empty)?;
 
         Ok(Self {
             seed,
@@ -483,11 +487,7 @@ impl BitArray {
         Ok(Self::from_words(0, words))
     }
 
-    fn deserialize(
-        cursor: &mut SketchSlice<'_>,
-        is_empty: bool,
-        require_eof: bool,
-    ) -> Result<Self, Error> {
+    fn deserialize(cursor: &mut BytesReader<'_>, is_empty: bool) -> Result<Self, Error> {
         let num_longs = cursor
             .read_i32_le()
             .map_err(insufficient_data("num_longs"))?;
@@ -502,50 +502,41 @@ impl BitArray {
         let word_len = allocatable_len(num_words, ErrorKind::InvalidData)?;
 
         if is_empty {
-            if require_eof {
-                ensure_consumed(cursor, "Bloom filter")?;
-            }
-        } else {
-            let payload_bytes = num_words
-                .checked_add(1)
-                .and_then(|words| words.checked_mul(size_of::<u64>() as u64))
-                .and_then(|bytes| usize::try_from(bytes).ok())
-                .ok_or_else(|| Error::deserial("Bloom filter payload length overflows"))?;
-            let available_bytes = cursor.remaining().len();
-            if available_bytes < payload_bytes {
-                return Err(Error::insufficient_data_of(
-                    "Bloom filter payload",
-                    format_args!("expected {payload_bytes} bytes, got {available_bytes}"),
-                ));
-            }
+            return Ok(Self::from_words(
+                0,
+                vec![0_u64; word_len].into_boxed_slice(),
+            ));
         }
 
-        let mut words = vec![0_u64; word_len].into_boxed_slice();
-        let bits_used = if is_empty {
-            0
-        } else {
-            let serialized_num_bits_set = cursor
-                .read_u64_le()
-                .map_err(insufficient_data("num_bits_set"))?;
-            let mut ones = 0_u64;
-            for word in &mut words {
-                *word = cursor
-                    .read_u64_le()
-                    .map_err(insufficient_data("bit_array"))?;
+        let payload_bytes = num_words
+            .checked_add(1)
+            .and_then(|words| words.checked_mul(size_of::<u64>() as u64))
+            .and_then(|bytes| usize::try_from(bytes).ok())
+            .ok_or_else(|| Error::deserial("Bloom filter payload length overflows"))?;
+        let payload = cursor
+            .read_slice(payload_bytes)
+            .map_err(insufficient_data("Bloom filter payload"))?;
+        let (bits_set_bytes, word_bytes) = payload.split_at(size_of::<u64>());
+        let serialized_num_bits_set = u64::from_le_bytes(bits_set_bytes.try_into().unwrap());
+        let mut ones = 0_u64;
+        let words: Box<[u64]> = word_bytes
+            .chunks_exact(size_of::<u64>())
+            .map(|chunk| {
+                let word = u64::from_le_bytes(chunk.try_into().unwrap());
                 ones += u64::from(word.count_ones());
-            }
-            if serialized_num_bits_set != u64::MAX && serialized_num_bits_set != ones {
-                return Err(Error::deserial(format!(
-                    "invalid num_bits_set: expected {ones}, got {serialized_num_bits_set}"
-                )));
-            }
-            ones
-        };
+                word
+            })
+            .collect();
+        if serialized_num_bits_set != u64::MAX && serialized_num_bits_set != ones {
+            return Err(Error::deserial(format!(
+                "invalid num_bits_set: expected {ones}, got {serialized_num_bits_set}"
+            )));
+        }
 
-        Ok(Self::from_words(bits_used, words))
+        Ok(Self::from_words(ones, words))
     }
 
-    fn serialize(&self, bytes: &mut SketchBytes) {
+    fn serialize(&self, bytes: &mut BytesWriter) {
         bytes.write_i32_le(self.words.len() as i32);
         bytes.write_u32_le(0);
         if self.bits_used != 0 {

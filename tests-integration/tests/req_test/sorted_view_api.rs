@@ -19,9 +19,8 @@ use datasketches::common::SearchCriteria;
 use datasketches::error::ErrorKind;
 use datasketches::req::ReqSketch;
 use datasketches::req::SortedView;
-
-use super::ReqF64;
-use super::req_f64;
+use tests_integration::ReqF64;
+use tests_integration::req_f64;
 
 fn populated_sketch(n: i64) -> ReqSketch<ReqF64> {
     let mut sketch = ReqSketch::default();

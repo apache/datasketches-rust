@@ -17,15 +17,15 @@
 
 //! KLL sketch implementation for estimating quantiles and ranks.
 //!
-//! KLL is a compact, streaming quantiles sketch with lazy compaction and
-//! near-optimal accuracy per retained item. It supports one-pass updates,
-//! approximate quantiles, ranks, PMF, and CDF queries.
+//! KLL is a compact, streaming quantiles sketch with lazy compaction and near-optimal accuracy per
+//! retained item. It supports one-pass updates, approximate quantiles, ranks, PMF, and CDF queries.
+//! Use [`kolmogorov_smirnov`](crate::kolmogorov_smirnov) to compare two sketched distributions.
 //!
 //! The compact binary serialization format supports cross-language interchange.
 //!
-//! Items must implement [`Ord`]. Wrap `f32` or `f64` values in [`KllFloat`], which rejects NaN and
-//! provides their ordinary numerical order. Custom ordering should be expressed with a newtype
-//! that implements [`Ord`], keeping the ordering semantics part of the item type.
+//! Items must implement [`Ord`]. For `f32` and `f64`, use
+//! [`NonNanFloat`](crate::common::NonNanFloat). It rejects NaN and provides ordinary numerical
+//! ordering. Use a newtype that implements [`Ord`] for custom ordering.
 //!
 //! # Examples
 //!
@@ -47,12 +47,10 @@ mod capacity;
 mod serialization;
 mod sketch;
 mod sorted_view;
-mod value;
 
 pub use self::sketch::KllSketch;
 pub use self::sorted_view::SortedView;
-pub use self::value::KllFloat;
-pub use self::value::KllValue;
+
 /// Default value of parameter k.
 const DEFAULT_K: u16 = 200;
 /// Fixed minimum level capacity encoded in the KLL wire format.

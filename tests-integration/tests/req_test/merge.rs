@@ -24,9 +24,8 @@ use datasketches::req::ReqSketch;
 use googletest::assert_that;
 use googletest::prelude::lt;
 use googletest::prelude::near;
-
-use super::ReqF64;
-use super::req_f64;
+use tests_integration::ReqF64;
+use tests_integration::req_f64;
 
 #[test]
 fn merge_into_empty_preserves_source_distribution() {

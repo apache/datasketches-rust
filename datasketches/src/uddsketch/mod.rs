@@ -32,23 +32,26 @@
 //! [`UddSketch`] uses a deterministic fixed-point binary logarithm mapping and integer parent
 //! bucket collapsing. For sketches configured with identical `max_buckets` and `initial_alpha`,
 //! insertion-only streams (via [`UddSketch::update`], [`UddSketch::update_with_weight`],
-//! [`UddSketch::merge`], and unmodified [`UddSketch::serialize`] / [`UddSketch::deserialize`]
-//! roundtrips) produce identical states, serialized bytes, and quantile estimates regardless of
+//! [`UddSketch::merge`], [`UddSketch::merge_all`], and lossless serialization roundtrips) produce
+//! identical states, serialized bytes for a given format, and quantile estimates regardless of
 //! input order, partitioning, or merge tree topology.
 //!
-//! Quantile queries target the lower discrete `q`-quantile at zero-based sorted index
-//! `floor(q * (total_weight - 1))`. Ranks `0.0` and `1.0` return the exact stream minimum and
-//! maximum, ranks falling in the zero bucket return `0.0`, and interior nonzero bucket estimates
-//! are clamped to `[min_value, max_value]`. For nonzero estimates over normal `f64` values,
-//! [`UddSketch::alpha`] reports the effective relative value error bound after any uniform
-//! collapses.
+//! Quantile queries target the lower discrete `q`-quantile at zero-based sorted index `floor(q *
+//! (total_weight - 1))`. Ranks `0.0` and `1.0` return the exact stream minimum and maximum, ranks
+//! falling in the zero bucket return `0.0`, and interior nonzero bucket estimates are clamped to
+//! `[min_value, max_value]`. For nonzero estimates over normal `f64` values, [`UddSketch::alpha`]
+//! reports the effective relative value error bound after any uniform collapses.
 //!
 //! # Serialization
 //!
-//! [`UddSketch::serialize`] and [`UddSketch::deserialize`] use this crate's native `UDDSKETCH`
-//! binary format (`Family::UDDSKETCH`, ID `24`). Peer DataSketches implementations in Java, C++,
-//! Go, and Python do not currently implement UDDSketch, and this native format is experimental and
-//! may change in future releases while cross-language DataSketches standardization is underway.
+//! [`UddSketch::serialize`] writes version 1 of this crate's native `UDDSKETCH` format (family ID
+//! `24`). [`UddSketch::serialize_compressed`] can also write version 2. Both
+//! [`UddSketch::deserialize`] and [`UddSketch::deserialize_frame`] accept either version. Upgrade
+//! readers before enabling compression on writers.
+//!
+//! Peer DataSketches implementations in Java, C++, Go, and Python do not currently implement
+//! UDDSketch. This native format is experimental and may change in future releases while
+//! cross-language DataSketches standardization is underway.
 //!
 //! [uddsketch]: https://arxiv.org/abs/2004.08604
 //! [mergeability]: https://arxiv.org/abs/2101.06758

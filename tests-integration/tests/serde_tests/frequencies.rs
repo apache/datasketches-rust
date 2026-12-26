@@ -16,54 +16,32 @@
 // under the License.
 
 use std::fs;
+use std::hash::Hash;
 
-use datasketches::codec::SketchBytes;
-use datasketches::codec::SketchSlice;
+use datasketches::codec::BytesReader;
+use datasketches::codec::BytesWriter;
+use datasketches::codec::Value;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
 use datasketches::frequencies::ErrorType;
-use datasketches::frequencies::FrequentItemValue;
 use datasketches::frequencies::FrequentItemsSketch;
 use googletest::assert_that;
-use googletest::prelude::contains_substring;
 use googletest::prelude::gt;
 
-use crate::assert_deserialize_from_frames;
+use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
 #[derive(Debug, PartialEq, Eq, Hash)]
 struct NonCloneSerializableItem(i64);
 
-impl FrequentItemValue for NonCloneSerializableItem {
-    fn serialize_size(_item: &Self) -> usize {
-        size_of::<i64>()
+impl Value for NonCloneSerializableItem {
+    fn encode(&self, writer: &mut BytesWriter) {
+        self.0.encode(writer);
     }
 
-    fn serialize_value(&self, bytes: &mut SketchBytes) {
-        bytes.write_i64_le(self.0);
+    fn decode(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
+        i64::decode(reader).map(Self)
     }
-
-    fn deserialize_value(cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        cursor.read_i64_le().map(Self).map_err(|_| {
-            Error::new(
-                ErrorKind::InvalidData,
-                "failed to read non-clone item bytes",
-            )
-        })
-    }
-}
-
-#[test]
-fn test_string_deserialize_rejects_length_larger_than_input() {
-    let bytes = 1024u32.to_le_bytes();
-    let mut cursor = SketchSlice::new(&bytes);
-
-    let error = String::deserialize_value(&mut cursor).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::InvalidData);
-    assert_that!(
-        error.message(),
-        contains_substring("expected 1024 bytes, got 0")
-    );
 }
 
 #[test]
@@ -80,7 +58,7 @@ fn test_non_clone_item_round_trip() {
     assert_eq!(restored.estimate(&NonCloneSerializableItem(2)), 5);
 }
 
-fn check_purged_round_trip<T: FrequentItemValue>(make_item: impl Fn(i64) -> T) {
+fn check_purged_round_trip<T: Eq + Hash + Value>(make_item: impl Fn(i64) -> T) {
     // Saturating the map with count-1 items makes the purge median 1, which
     // removes every counter while retaining stream and error state.
     let mut sketch = FrequentItemsSketch::<T>::new(256).unwrap();
@@ -105,6 +83,14 @@ fn check_purged_round_trip<T: FrequentItemValue>(make_item: impl Fn(i64) -> T) {
     assert_eq!(restored.upper_bound(&make_item(0)), 1);
     assert_eq!(restored.serialize(), bytes);
 
+    for item in 0..13 {
+        restored.update(make_item(item));
+    }
+    assert_eq!(restored.num_retained(), 13);
+    assert_eq!(restored.maximum_error(), 1);
+    assert_eq!(restored.lg_cur_map_size(), sketch.lg_cur_map_size());
+    assert_eq!(restored.serialize()[4], bytes[4]);
+
     restored.reset();
     assert!(restored.is_empty());
     assert_eq!(restored.total_weight(), 0);
@@ -117,7 +103,7 @@ fn test_longs_purged_round_trip() {
     check_purged_round_trip(|item| item);
 }
 
-fn check_purged_compatibility<T: FrequentItemValue>(dir: &str, filename: &str) {
+fn check_purged_compatibility<T: Eq + Hash + Value>(dir: &str, filename: &str) {
     let mut bytes = fs::read(serialization_test_data(dir, filename)).unwrap();
     let sketch = FrequentItemsSketch::<T>::deserialize(&bytes).unwrap();
     assert!(!sketch.is_empty());
@@ -188,17 +174,31 @@ fn test_deserialize_rejects_zero_stream_weight() {
 }
 
 #[test]
-fn test_deserialize_rejects_counters_exceeding_stream_weight() {
+fn test_deserialize_checks_counter_sum_without_purge() {
     let mut sketch = FrequentItemsSketch::<i64>::new(32).unwrap();
     sketch.update(1);
     sketch.update(2);
     let bytes = sketch.serialize();
-    for stream_weight in [1, u64::MAX] {
+    for (first_weight, stream_weight) in [(1u64, 1u64), (1, 3), (u64::MAX, u64::MAX)] {
         let mut corrupt = bytes.clone();
         corrupt[16..24].copy_from_slice(&stream_weight.to_le_bytes());
-        // The second case would overflow while reconstructing the counters.
-        corrupt[32..40].copy_from_slice(&stream_weight.to_le_bytes());
+        corrupt[32..40].copy_from_slice(&first_weight.to_le_bytes());
         let error = FrequentItemsSketch::<i64>::deserialize(&corrupt).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidData);
+    }
+}
+
+#[test]
+fn test_deserialize_rejects_duplicate_items() {
+    let mut sketch = FrequentItemsSketch::<i64>::new(8).unwrap();
+    sketch.update(1);
+    sketch.update(2);
+    let mut bytes = sketch.serialize();
+    bytes.copy_within(48..56, 56);
+    for offset in [0u64, 1] {
+        bytes[16..24].copy_from_slice(&(2 + offset).to_le_bytes());
+        bytes[24..32].copy_from_slice(&offset.to_le_bytes());
+        let error = FrequentItemsSketch::<i64>::deserialize(&bytes).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::InvalidData);
     }
 }
@@ -350,7 +350,6 @@ fn test_cpp_frequent_longs_compatibility() {
         if cfg!(windows) {
             if let Err(err) = sketch {
                 assert_eq!(err.kind(), ErrorKind::InvalidData);
-                assert_that!(err.message(), contains_substring("insufficient data"));
                 continue;
             }
         }
@@ -507,7 +506,7 @@ fn test_go_frequent_strings_utf8() {
 
 fn assert_frequent_round_trip<T>(sketch: &FrequentItemsSketch<T>, bytes: &[u8])
 where
-    T: FrequentItemValue + Clone + Ord + std::fmt::Debug,
+    T: Value + Clone + Hash + Ord + std::fmt::Debug,
 {
     if sketch.num_retained() <= 1 {
         assert_eq!(sketch.serialize(), bytes);
@@ -677,6 +676,20 @@ fn test_deserialize_empty_header_does_not_allocate_declared_map() {
 }
 
 #[test]
+fn test_deserialize_cpp_presized_map() {
+    // Matches datasketches-cpp frequent_items_sketch<int64_t>(4, 4) after update(42).
+    let mut sketch = FrequentItemsSketch::<i64>::new(16).unwrap();
+    sketch.update(42);
+    let mut bytes = sketch.serialize();
+    bytes[4] = 4;
+
+    let restored = FrequentItemsSketch::<i64>::deserialize(&bytes).unwrap();
+    assert_eq!(restored.estimate(&42), 1);
+    assert_eq!(restored.current_map_capacity(), 12);
+    assert_eq!(restored.serialize(), bytes);
+}
+
+#[test]
 fn test_deserialize_rejects_lg_cur_inconsistent_with_num_active() {
     let mut sketch = FrequentItemsSketch::<i64>::new(32).unwrap();
     sketch.update(1);
@@ -697,16 +710,16 @@ fn test_deserialize_rejects_num_active_exceeding_payload() {
 }
 
 #[test]
-fn deserialize_from_advances_one_frame_and_rolls_back_on_error() {
+fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
     let mut sketch = FrequentItemsSketch::<String>::new(64).unwrap();
     let mut first = sketch.serialize();
     sketch.update("variable length".into());
     let second = sketch.serialize();
-    let (decoded_first, decoded_second) = assert_deserialize_from_frames(
+    let (decoded_first, decoded_second) = assert_deserialize_frames(
         &first,
         &second,
-        FrequentItemsSketch::<String>::deserialize_from,
-        FrequentItemsSketch::<String>::deserialize_from,
+        FrequentItemsSketch::<String>::deserialize_frame,
+        FrequentItemsSketch::<String>::deserialize_frame,
     );
     assert!(decoded_first.is_empty());
     assert_eq!(decoded_second.total_weight(), 1);

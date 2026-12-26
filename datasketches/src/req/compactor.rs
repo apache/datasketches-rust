@@ -19,17 +19,17 @@
 //!
 //! Each level compacts a selected range, retaining one item from each pair at twice the weight.
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
+use crate::codec::Value;
 use crate::codec::assert::insufficient_data;
-use crate::common::random::random_bit;
+use crate::common::random::SplitMix64;
 use crate::error::Error;
 use crate::req::INITIAL_SECTIONS_PER_COMPACTOR;
 use crate::req::MIN_K;
 use crate::req::RankAccuracy;
 use crate::req::nearest_even_section_size;
 use crate::req::serialization::validate_compactor_state;
-use crate::req::value::ReqValue;
 
 /// A compactor maintains items at a specific level of the REQ sketch.
 ///
@@ -48,6 +48,41 @@ pub struct Compactor<T> {
     /// Preserves fractional section sizes across successive divisions by sqrt(2).
     section_size_raw: f32,
     coin: bool,
+}
+
+impl<T> Compactor<T> {
+    /// Returns the number of items currently in this compactor.
+    pub fn num_items(&self) -> usize {
+        self.items.len()
+    }
+
+    /// Returns whether the items are currently sorted.
+    pub fn is_sorted(&self) -> bool {
+        self.is_sorted
+    }
+
+    /// Returns an iterator over the items in this compactor.
+    pub fn iter(&self) -> impl Iterator<Item = &T> {
+        self.items.iter()
+    }
+
+    /// Serialize this compactor (preamble + items) into the byte buffer.
+    pub fn serialize_into(&self, bytes: &mut BytesWriter)
+    where
+        T: Value,
+    {
+        let num_items =
+            u32::try_from(self.num_items()).expect("REQ compactor item count exceeds u32::MAX");
+        bytes.write_u64_le(self.state);
+        bytes.write_f32_le(self.section_size_raw);
+        bytes.write_u8(self.lg_weight);
+        bytes.write_u8(self.num_sections);
+        bytes.write_u16_le(0); // padding
+        bytes.write_u32_le(num_items);
+        for item in self.iter() {
+            item.encode(bytes);
+        }
+    }
 }
 
 impl<T> Compactor<T>
@@ -78,19 +113,9 @@ where
         }
     }
 
-    /// Returns the number of items currently in this compactor.
-    pub fn num_items(&self) -> usize {
-        self.items.len()
-    }
-
     /// Returns the nominal capacity of this compactor.
     pub fn nominal_capacity(&self) -> usize {
         2 * self.section_size * usize::from(self.num_sections)
-    }
-
-    /// Returns whether the items are currently sorted.
-    pub fn is_sorted(&self) -> bool {
-        self.is_sorted
     }
 
     /// Appends an item to this compactor.
@@ -124,9 +149,9 @@ where
 
     /// Counts the items at-or-below (`inclusive`) or strictly below `item`.
     ///
-    /// Uses binary search when this compactor is sorted, and a linear scan
-    /// otherwise. This lets [`ReqSketch::rank`](crate::req::ReqSketch::rank) sum
-    /// per-level weights directly without first building a sorted view.
+    /// Uses binary search when this compactor is sorted, and a linear scan otherwise. This lets
+    /// [`ReqSketch::rank`](crate::req::ReqSketch::rank) sum per-level weights directly without
+    /// first building a sorted view.
     pub fn count_below(&self, item: &T, inclusive: bool) -> usize {
         if self.is_sorted {
             if inclusive {
@@ -193,7 +218,7 @@ where
 
     /// Writes promoted samples into `out` and removes their source range from this level.
     #[inline(always)]
-    pub fn compact_into(&mut self, out: &mut Vec<T>) {
+    pub fn compact_into(&mut self, out: &mut Vec<T>, rng: &mut SplitMix64) {
         out.clear();
         self.sort();
 
@@ -208,7 +233,7 @@ where
         if (self.state & 1) == 1 {
             self.coin = !self.coin;
         } else {
-            self.coin = random_bit();
+            self.coin = rng.random_bit();
         }
 
         let mut i = start + usize::from(self.coin);
@@ -225,11 +250,6 @@ where
 
         self.state = self.state.wrapping_add(1);
         self.ensure_enough_sections();
-    }
-
-    /// Returns an iterator over the items in this compactor.
-    pub fn iter(&self) -> impl Iterator<Item = &T> {
-        self.items.iter()
     }
 
     /// Returns a slice of items for zero-allocation iteration.
@@ -290,34 +310,17 @@ where
         }
     }
 
-    /// Serialize this compactor (preamble + items) into the byte buffer.
-    pub fn serialize_into(&self, bytes: &mut SketchBytes)
-    where
-        T: ReqValue,
-    {
-        let num_items =
-            u32::try_from(self.num_items()).expect("REQ compactor item count exceeds u32::MAX");
-        bytes.write_u64_le(self.state);
-        bytes.write_f32_le(self.section_size_raw);
-        bytes.write_u8(self.lg_weight);
-        bytes.write_u8(self.num_sections);
-        bytes.write_u16_le(0); // padding
-        bytes.write_u32_le(num_items);
-        for item in self.iter() {
-            item.serialize_value(bytes);
-        }
-    }
-
     /// Deserialize a compactor (preamble + items) from the byte cursor.
     pub fn deserialize(
-        cursor: &mut SketchSlice<'_>,
+        cursor: &mut BytesReader<'_>,
         k: u16,
         expected_lg_weight: u8,
         rank_accuracy: RankAccuracy,
         sorted: bool,
+        max_items: u64,
     ) -> Result<Self, Error>
     where
-        T: ReqValue,
+        T: Value,
     {
         let state = cursor
             .read_u64_le()
@@ -350,15 +353,12 @@ where
             num_sections,
         )?;
 
-        // Don't trust `num_items` for the allocation: a malformed length could request
-        // a multi-gigabyte reservation before the per-item reads below fail. The buffer
-        // holds at most `remaining` more items (each item is ≥ 1 byte), so cap the
-        // pre-allocation there; `push` still grows the Vec as the validated data needs.
-        let capacity = num_items.min(cursor.remaining().len());
-        let mut items = Vec::with_capacity(capacity);
-        for _ in 0..num_items {
-            items.push(T::deserialize_value(cursor)?);
+        if num_items as u64 > max_items {
+            return Err(Error::deserial(
+                "REQ compactor exceeds the remaining item limit",
+            ));
         }
+        let items = cursor.read_values::<T>(num_items)?;
         let sorted = sorted && items.is_sorted();
 
         Ok(Compactor::from_serialized_state(
@@ -374,10 +374,10 @@ where
 
     /// Build a level-0 compactor from raw items (used by the `RAW_ITEMS` deserialize path).
     ///
-    /// The wire format omits the compactor preamble for tiny sketches (n ≤ 4); this
-    /// helper synthesises a fresh compactor and seeds it with the deserialized items.
-    /// A false wire flag stays false for byte-stable datasketches-cpp and datasketches-java round
-    /// trips; a true flag is cleared if the items are not actually sorted.
+    /// The wire format omits the compactor preamble for tiny sketches (n ≤ 4); this helper
+    /// synthesises a fresh compactor and seeds it with the deserialized items. A false wire flag
+    /// stays false for byte-stable datasketches-cpp and datasketches-java round trips; a true flag
+    /// is cleared if the items are not actually sorted.
     pub fn raw_items_compactor(
         k: u16,
         rank_accuracy: RankAccuracy,
@@ -393,10 +393,9 @@ where
 
     /// Reconstruct a Compactor from deserialized state.
     ///
-    /// Used by [`Compactor::deserialize`]. Transient state (random coin, scratch
-    /// buffer) is reset; the deterministic `state` counter and the persistent
-    /// configuration (`lg_weight`, `section_size_raw`, `num_sections`) are preserved
-    /// from the wire data.
+    /// Used by [`Compactor::deserialize`]. Transient state (random coin, scratch buffer) is reset;
+    /// the deterministic `state` counter and the persistent configuration (`lg_weight`,
+    /// `section_size_raw`, `num_sections`) are preserved from the wire data.
     fn from_serialized_state(
         lg_weight: u8,
         section_size_raw: f32,

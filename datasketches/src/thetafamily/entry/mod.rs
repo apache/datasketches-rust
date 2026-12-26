@@ -17,6 +17,14 @@
 
 //! Per-entry (Array-of-Structs) traits and state machines shared by Theta and Tuple sketches.
 
+use std::borrow::Borrow;
+
+use crate::codec::BytesReader;
+use crate::codec::assert::insufficient_data;
+use crate::error::Error;
+use crate::error::ErrorKind;
+use crate::hash::check_seed_hash;
+use crate::thetafamily::common::constants::MAX_THETA;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
 use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
 use crate::thetafamily::entry::sketch_state::sort_copy_by_hash;
@@ -27,6 +35,44 @@ pub mod intersection;
 pub mod jaccard_similarity;
 pub mod sketch_state;
 pub mod union;
+
+pub fn read_theta(cursor: &mut BytesReader<'_>) -> Result<u64, Error> {
+    let theta = cursor.read_u64_le().map_err(insufficient_data("theta"))?;
+    if !(1..=MAX_THETA).contains(&theta) {
+        return Err(Error::deserial(format!(
+            "corrupted: theta must be in [1, {MAX_THETA}], got {theta}"
+        )));
+    }
+    Ok(theta)
+}
+
+/// Reads the remaining words of a two- or three-word uncompressed preamble.
+pub fn read_count_and_theta(
+    cursor: &mut BytesReader<'_>,
+    pre_longs: u8,
+) -> Result<(usize, u64), Error> {
+    let count = cursor
+        .read_u32_le()
+        .map_err(insufficient_data("num_entries"))? as usize;
+    cursor
+        .read_u32_le()
+        .map_err(insufficient_data("<unused_u32>"))?;
+    let theta = if pre_longs == 3 {
+        read_theta(cursor)?
+    } else {
+        MAX_THETA
+    };
+    Ok((count, theta))
+}
+
+/// The exclusive lower bound is zero for unordered images and the preceding hash for ordered ones.
+#[inline]
+pub fn check_retained_hash(hash: u64, lower_bound: u64, theta: u64) -> Result<(), Error> {
+    if hash <= lower_bound || hash >= theta {
+        return Err(Error::deserial("corrupted: invalid retained hash value"));
+    }
+    Ok(())
+}
 
 /// Minimal entry behavior required by the shared hash table, compaction, and set operations.
 pub trait SketchEntry: Sized {
@@ -57,17 +103,49 @@ impl<E: SketchEntry> SketchEntry for &E {
     }
 }
 
-pub trait KeySketch: Copy {
-    fn metadata(self) -> ThetaFamilySketchMetadata;
-
-    fn hashes(self) -> impl Iterator<Item = u64>;
-
-    /// Returns the backing hash table when this sketch stores entries in one.
-    fn hash_table(&self) -> Option<&SketchHashTable<impl SketchEntry>>;
-}
-
-pub trait EntrySketch: KeySketch {
+/// A read-only input to Theta and Tuple set operations.
+pub trait SketchView: Copy {
+    /// The entry stored in a result. Iteration may yield it by value or by reference.
     type Entry: SketchEntry;
 
-    fn entries(self) -> impl Iterator<Item = Self::Entry>;
+    fn metadata(self) -> ThetaFamilySketchMetadata;
+
+    fn checked_metadata(
+        self,
+        expected: u16,
+        name: &'static str,
+    ) -> Result<ThetaFamilySketchMetadata, Error> {
+        let metadata = self.metadata();
+        if let ThetaFamilySketchMetadata::NonEmpty { seed_hash, .. } = metadata {
+            check_seed_hash(expected, seed_hash, name, ErrorKind::InvalidArgument)?;
+        }
+        Ok(metadata)
+    }
+
+    fn entries(self) -> impl Iterator<Item: Borrow<Self::Entry>>;
+
+    fn hashes(self) -> impl Iterator<Item = u64> {
+        self.entries().map(|entry| entry.borrow().hash())
+    }
+
+    /// Returns the backing table when the view stores its entries in one.
+    fn hash_table(&self) -> Option<&SketchHashTable<Self::Entry>> {
+        None
+    }
+}
+
+/// Projects a sketch onto its hashes for set operations that ignore summaries.
+#[derive(Clone, Copy)]
+pub struct HashView<S>(pub S);
+
+impl<S: SketchView> SketchView for HashView<S> {
+    type Entry = u64;
+
+    fn metadata(self) -> ThetaFamilySketchMetadata {
+        self.0.metadata()
+    }
+
+    fn entries(self) -> impl Iterator<Item: Borrow<Self::Entry>> {
+        self.0.hashes()
+    }
 }

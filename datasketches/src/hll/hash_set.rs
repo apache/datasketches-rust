@@ -15,14 +15,13 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
 use crate::error::Error;
 use crate::hll::Coupon;
 use crate::hll::HllType;
-use crate::hll::KEY_MASK_26;
 use crate::hll::container::Container;
 use crate::hll::serialization::COMPACT_FLAG_MASK;
 use crate::hll::serialization::CUR_MODE_SET;
@@ -52,13 +51,13 @@ impl HashSet {
 
     #[inline]
     pub fn update(&mut self, coupon: Coupon) {
-        let mask = u32::try_from(self.container.capacity() - 1).unwrap();
-
-        let mut probe = coupon.raw() & mask;
-        let starting_position = probe;
+        let key = coupon.slot() as usize;
+        let mask = self.container.capacity() - 1;
+        let starting_position = key & mask;
+        let mut probe = starting_position;
 
         loop {
-            let slot = &mut self.container.coupons[probe as usize];
+            let slot = &mut self.container.coupons[probe];
             if slot.is_empty() {
                 *slot = coupon;
                 self.container.len += 1;
@@ -68,7 +67,7 @@ impl HashSet {
             }
 
             // An odd stride visits every slot in a power-of-two table.
-            let stride = ((coupon.raw() & KEY_MASK_26) >> self.container.lg_size()) | 1;
+            let stride = (key >> self.container.lg_size()) | 1;
             probe = (probe + stride) & mask;
             if probe == starting_position {
                 // HllSketch must grow or promote the set before it runs out of empty slots.
@@ -82,7 +81,7 @@ impl HashSet {
     }
 
     pub fn deserialize(
-        cursor: &mut SketchSlice<'_>,
+        cursor: &mut BytesReader<'_>,
         lg_arr: usize,
         compact: bool,
     ) -> Result<Self, Error> {
@@ -99,23 +98,15 @@ impl HashSet {
         }
         let read_count = if compact { coupon_count } else { array_size };
         let required_bytes = read_count * size_of::<u32>();
-        let available_bytes = cursor.remaining().len();
-        if available_bytes < required_bytes {
-            return Err(Error::insufficient_data_of(
-                "HLL SET mode coupons",
-                format_args!("expected {required_bytes} bytes, got {available_bytes}"),
-            ));
-        }
+        let payload = cursor
+            .read_slice(required_bytes)
+            .map_err(insufficient_data("HLL SET mode coupons"))?;
 
         if compact {
             // Compact images omit empty slots, so probe positions must be rebuilt.
             let mut hash_set = HashSet::new(lg_arr);
-            for i in 0..coupon_count {
-                let coupon = cursor.read_u32_le().map_err(|error| {
-                    Error::insufficient_data_of("HLL SET mode coupon", error)
-                        .with_context("index", i)
-                })?;
-                hash_set.update(Coupon(coupon));
+            for chunk in payload.chunks_exact(size_of::<u32>()) {
+                hash_set.update(Coupon(u32::from_le_bytes(chunk.try_into().unwrap())));
             }
             if hash_set.container.len() != coupon_count {
                 return Err(Error::deserial("SET mode contains duplicate coupons"));
@@ -123,14 +114,10 @@ impl HashSet {
             Ok(hash_set)
         } else {
             // Updatable images contain the probe positions; preserve their table layout.
-            let mut coupons = vec![Coupon::EMPTY; array_size];
-            for (i, coupon) in coupons.iter_mut().enumerate() {
-                let raw = cursor.read_u32_le().map_err(|error| {
-                    Error::insufficient_data_of("HLL SET mode coupon", error)
-                        .with_context("index", i)
-                })?;
-                *coupon = Coupon(raw);
-            }
+            let coupons: Box<[Coupon]> = payload
+                .chunks_exact(size_of::<u32>())
+                .map(|chunk| Coupon(u32::from_le_bytes(chunk.try_into().unwrap())))
+                .collect();
             if coupons.iter().filter(|coupon| !coupon.is_empty()).count() != coupon_count {
                 return Err(Error::deserial(
                     "SET mode coupon count does not match occupied slots",
@@ -138,7 +125,7 @@ impl HashSet {
             }
 
             Ok(Self {
-                container: Container::from_coupons(coupons.into_boxed_slice(), coupon_count),
+                container: Container::from_coupons(coupons, coupon_count),
             })
         }
     }
@@ -149,7 +136,7 @@ impl HashSet {
         let lg_arr = self.container.lg_size();
         let total_size = SET_PREAMBLE_SIZE + (coupon_count * size_of::<u32>());
 
-        let mut bytes = SketchBytes::with_capacity(total_size);
+        let mut bytes = BytesWriter::with_capacity(total_size);
 
         bytes.write_u8(HASH_SET_PREINTS);
         bytes.write_u8(SERIAL_VERSION);

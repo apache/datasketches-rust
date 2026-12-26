@@ -17,11 +17,11 @@
 
 use super::sketch::QuantilesSketch;
 use super::sorted_view::SortedView;
-use super::sorted_view::pmf_from_cdf;
 use super::sorted_view::rank;
-use super::sorted_view::validate_rank;
-use super::sorted_view::validate_split_points;
 use crate::common::SearchCriteria;
+use crate::common::quantile::pmf_from_cdf;
+use crate::common::quantile::validate_rank;
+use crate::common::quantile::validate_split_points;
 use crate::error::Error;
 
 impl<T: Clone + Ord> QuantilesSketch<T> {
@@ -44,14 +44,14 @@ impl<T: Clone + Ord> QuantilesSketch<T> {
         )
     }
 
-    /// Returns an observed item as the estimated quantile at `rank`.
-    /// Returns `Ok(None)` if the sketch is empty.
+    /// Returns an observed item as the estimated quantile at `rank`. Returns `Ok(None)` if the
+    /// sketch is empty.
     ///
-    /// For interior ranks, the target weight is `rank * total_weight`, computed in `f64`.
-    /// Above `2^53`, rounding the total weight can change which item is selected.
-    /// `Inclusive` selects the first item whose cumulative weight is at least the target.
-    /// `Exclusive` selects the first item whose cumulative weight exceeds it.
-    /// Both criteria return the recorded minimum at rank `0.0` and maximum at rank `1.0`.
+    /// For interior ranks, the target weight is `rank * total_weight`, computed in `f64`. Above
+    /// `2^53`, rounding the total weight can change which item is selected. `Inclusive` selects the
+    /// first item whose cumulative weight is at least the target. `Exclusive` selects the first
+    /// item whose cumulative weight exceeds it. Both criteria return the recorded minimum at rank
+    /// `0.0` and maximum at rank `1.0`.
     ///
     /// # Errors
     ///

@@ -18,10 +18,12 @@
 //! Data structures and functions that may be used across all the sketch families.
 
 mod jaccard_similarity;
+mod non_nan_float;
 mod num_std_dev;
 mod resize;
 mod search_criteria;
 pub use self::jaccard_similarity::JaccardSimilarity;
+pub use self::non_nan_float::NonNanFloat;
 pub use self::num_std_dev::NumStdDev;
 pub use self::resize::ResizeFactor;
 pub use self::search_criteria::SearchCriteria;
@@ -29,12 +31,19 @@ pub use self::search_criteria::SearchCriteria;
 #[cfg(any(feature = "cpc", feature = "hll"))]
 pub(crate) mod inv_pow2;
 #[cfg(any(
-    feature = "aod",
+    feature = "ddsketch",
+    feature = "kll",
+    feature = "quantiles",
+    feature = "req",
+    feature = "tdigest",
+    feature = "uddsketch"
+))]
+pub(crate) mod quantile;
+#[cfg(any(
     feature = "density",
     feature = "kll",
     feature = "quantiles",
     feature = "req",
-    feature = "theta",
-    feature = "tuple",
+    feature = "xor"
 ))]
 pub(crate) mod random;

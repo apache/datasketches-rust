@@ -19,14 +19,14 @@ use std::hint::black_box;
 
 use benchmarks::Bencher;
 use benchmarks::Runner;
+use datasketches::common::NonNanFloat;
 use datasketches::common::SearchCriteria;
-use datasketches::req::ReqFloat;
 
 use super::support::prepared_sketch;
 
 fn rank(bencher: Bencher) {
     let sketch = prepared_sketch();
-    let item = ReqFloat::<f64>::new(500_000.0).unwrap();
+    let item = NonNanFloat::<f64>::new(500_000.0).unwrap();
 
     bencher.bench_local(|| black_box(&sketch).rank(black_box(&item), SearchCriteria::Inclusive));
 }

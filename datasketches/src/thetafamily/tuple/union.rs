@@ -15,103 +15,105 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Tuple sketch union.
-//!
-//! [`TupleUnion`] computes the union (set OR) of any number of Tuple sketches. It shares its state
-//! machine with the Theta union; the only Tuple-specific behavior is that when an incoming key
-//! already exists in the union, the two summaries are combined with a [`SummaryCombinePolicy`]
-//! instead of one being dropped.
-
 use std::fmt;
+use std::ops::AddAssign;
 
+use crate::codec::Value;
 use crate::common::ResizeFactor;
 use crate::error::Error;
 use crate::hash::DEFAULT_UPDATE_SEED;
 use crate::thetafamily::common::constants::DEFAULT_LG_K;
 use crate::thetafamily::entry::union::UnionState;
 use crate::tuple::hash_table::TupleEntry;
-use crate::tuple::policy::SummaryCombinePolicy;
-use crate::tuple::serialization::TupleSummaryValue;
 use crate::tuple::serialization::serialize_compact_uncompressed;
 use crate::tuple::sketch::CompactTupleSketch;
 use crate::tuple::sketch::TupleSketchView;
 
 /// Union (set OR) of Tuple sketches.
 ///
-/// `P` is the [`SummaryCombinePolicy`] applied when a key is present in more than one input. For
-/// additive summaries the built-in
-/// [`DefaultUnionPolicy`](crate::tuple::DefaultUnionPolicy) can be used.
+/// For shared keys, [`TupleUnionBuilder::build`] adds the incoming summary to the existing one.
+/// [`TupleUnionBuilder::build_with`] fixes a custom combiner for the lifetime of the union,
+/// including after [`reset`](Self::reset).
 ///
 /// # Examples
 ///
 /// ```
-/// use datasketches::tuple::DefaultUnionPolicy;
-/// use datasketches::tuple::DefaultUpdatePolicy;
 /// use datasketches::tuple::TupleSketchBuilder;
 /// use datasketches::tuple::TupleUnionBuilder;
 ///
-/// let update_policy = DefaultUpdatePolicy::<u64>::default();
-/// let mut a = TupleSketchBuilder::new(update_policy).build().unwrap();
+/// let mut a = TupleSketchBuilder::default().build::<u64>().unwrap();
 /// a.update("apple", 1);
 /// a.update("banana", 1);
 ///
-/// let mut b = TupleSketchBuilder::new(update_policy).build().unwrap();
+/// let mut b = TupleSketchBuilder::default().build::<u64>().unwrap();
 /// b.update("banana", 1);
 /// b.update("cherry", 1);
 ///
-/// let mut union = TupleUnionBuilder::new(DefaultUnionPolicy::<u64>::default())
-///     .build()
-///     .unwrap();
+/// let mut union = TupleUnionBuilder::default().build::<u64>().unwrap();
 /// union.update(&a).unwrap();
 /// union.update(&b).unwrap();
 ///
 /// let result = union.to_sketch(true);
 /// assert_eq!(result.num_retained(), 3); // apple, banana, cherry
 /// ```
-pub struct TupleUnion<P>
-where
-    P: SummaryCombinePolicy,
-{
-    state: UnionState<TupleEntry<P::Summary>, P>,
+#[derive(Clone)]
+pub struct TupleUnion<S, Combine = ()> {
+    state: UnionState<TupleEntry<S>>,
+    combine_summaries: Combine,
 }
 
-impl<P: SummaryCombinePolicy> fmt::Debug for TupleUnion<P> {
+impl<S, Combine> fmt::Debug for TupleUnion<S, Combine> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.state.fmt_debug(f, "TupleUnion")
     }
 }
 
-impl<P> TupleUnion<P>
-where
-    P: SummaryCombinePolicy,
-{
-    /// Merges a sketch into the union.
-    ///
-    /// Accepts either an [`TupleSketch`](crate::tuple::TupleSketch) or a
-    /// [`CompactTupleSketch`] through [`TupleSketchView`]. Keys present in both the running union
-    /// and `sketch` have their summaries combined via the union policy.
+impl<S: for<'a> AddAssign<&'a S>> TupleUnion<S> {
+    /// Merges a mutable or compact sketch, adding the incoming summary for each shared key.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if a non-empty `sketch` has a different seed hash from this
-    /// union.
+    /// Returns `InvalidArgument` if a non-empty input has a different seed hash.
+    pub fn update<'a>(&mut self, sketch: impl Into<TupleSketchView<'a, S>>) -> Result<(), Error>
+    where
+        S: Clone + 'a,
+    {
+        self.state.update(sketch.into(), |existing, incoming| {
+            *existing.summary_mut() += incoming.summary();
+        })
+    }
+}
+
+impl<Summary, Combine> TupleUnion<Summary, Combine>
+where
+    Combine: Fn(&mut Summary, &Summary),
+{
+    /// Merges a mutable or compact sketch, calling the combiner supplied to
+    /// [`TupleUnionBuilder::build_with`] for each shared key.
+    ///
+    /// # Errors
+    ///
+    /// Returns `InvalidArgument` if a non-empty input has a different seed hash.
     pub fn update<'a>(
         &mut self,
-        sketch: impl Into<TupleSketchView<'a, P::Summary>>,
+        sketch: impl Into<TupleSketchView<'a, Summary>>,
     ) -> Result<(), Error>
     where
-        P::Summary: Clone + 'a,
+        Summary: Clone + 'a,
     {
-        let sketch = sketch.into();
-        self.state.update(sketch)
+        self.state.update(sketch.into(), |existing, incoming| {
+            (self.combine_summaries)(existing.summary_mut(), incoming.summary());
+        })
     }
+}
 
+impl<S, Combine> TupleUnion<S, Combine> {
     /// Returns the union as a [`CompactTupleSketch`].
     ///
     /// If `ordered` is `true`, retained entries are sorted ascending by hash.
-    pub fn to_sketch(&self, ordered: bool) -> CompactTupleSketch<P::Summary>
+    pub fn to_sketch(&self, ordered: bool) -> CompactTupleSketch<S>
     where
-        P::Summary: Clone,
+        S: Clone,
     {
         CompactTupleSketch::from_compact_state(self.state.to_compact_sketch_state(ordered))
     }
@@ -120,27 +122,28 @@ where
     ///
     /// The result is the same as `self.to_sketch(ordered).serialize()`: the same retained entries,
     /// theta, and seed hash, and identical bytes when `ordered` is `true`. Unordered results may
-    /// list the retained entries in a different order. Summaries are encoded in
-    /// place instead of being cloned into an intermediate sketch, so `P::Summary` does not need to
-    /// implement [`Clone`].
+    /// list the retained entries in a different order. Summaries are encoded in place instead of
+    /// being cloned into an intermediate sketch, so `S` does not need to implement [`Clone`].
+    ///
+    /// The serialized data can be read by other DataSketches implementations when both sides use
+    /// the same [`Value`] summary encoding.
+    ///
+    /// # Panics
+    ///
+    /// Panics if encoding a summary exceeds a length limit of its [`Value`] implementation (for
+    /// example, a `String` longer than `u32::MAX` bytes).
     ///
     /// # Examples
     ///
     /// ```
     /// use datasketches::tuple::CompactTupleSketch;
-    /// use datasketches::tuple::DefaultUnionPolicy;
-    /// use datasketches::tuple::DefaultUpdatePolicy;
     /// use datasketches::tuple::TupleSketchBuilder;
     /// use datasketches::tuple::TupleUnionBuilder;
     ///
-    /// let mut sketch = TupleSketchBuilder::new(DefaultUpdatePolicy::<u64>::default())
-    ///     .build()
-    ///     .unwrap();
+    /// let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
     /// sketch.update("apple", 1);
     ///
-    /// let mut union = TupleUnionBuilder::new(DefaultUnionPolicy::<u64>::default())
-    ///     .build()
-    ///     .unwrap();
+    /// let mut union = TupleUnionBuilder::default().build::<u64>().unwrap();
     /// union.update(&sketch).unwrap();
     ///
     /// let bytes = union.serialize(true);
@@ -149,7 +152,7 @@ where
     /// ```
     pub fn serialize(&self, ordered: bool) -> Vec<u8>
     where
-        P::Summary: TupleSummaryValue,
+        S: Value,
     {
         serialize_compact_uncompressed(&self.state.to_borrowed_compact_sketch_state(ordered))
     }
@@ -161,56 +164,40 @@ where
 
     /// Returns an estimate of the union's memory usage in bytes.
     pub fn estimated_size(&self) -> usize {
-        self.state.estimated_size()
+        size_of::<Combine>() + self.state.estimated_size()
+    }
+
+    /// Iterates over the retained entries by reference.
+    #[cfg(feature = "aos")]
+    pub(crate) fn iter_entries(&self) -> impl Iterator<Item = &TupleEntry<S>> {
+        self.state.iter_entries()
     }
 }
 
 /// Builder for [`TupleUnion`].
 ///
-/// Every builder carries a concrete [`SummaryCombinePolicy`]. Use
-/// [`DefaultUnionPolicy`](crate::tuple::DefaultUnionPolicy) for additive summaries, or supply a
-/// custom combine policy.
-///
-/// Configuration is stored without validation and checked when [`build()`](Self::build) is called.
+/// Configuration is checked when [`build`](Self::build) or [`build_with`](Self::build_with) is
+/// called.
 #[derive(Debug, Clone)]
-pub struct TupleUnionBuilder<P>
-where
-    P: SummaryCombinePolicy,
-{
+pub struct TupleUnionBuilder {
     lg_k: u8,
     resize_factor: ResizeFactor,
     sampling_probability: f32,
     seed: u64,
-    policy: P,
 }
 
-impl<P> TupleUnionBuilder<P>
-where
-    P: SummaryCombinePolicy,
-{
-    /// Creates a builder with the given combine policy.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use datasketches::tuple::DefaultUnionPolicy;
-    /// use datasketches::tuple::TupleUnionBuilder;
-    ///
-    /// let union = TupleUnionBuilder::new(DefaultUnionPolicy::<u64>::default())
-    ///     .lg_k(12)
-    ///     .build()
-    ///     .unwrap();
-    /// ```
-    pub fn new(policy: P) -> Self {
+impl Default for TupleUnionBuilder {
+    fn default() -> Self {
         Self {
             lg_k: DEFAULT_LG_K,
             resize_factor: ResizeFactor::X8,
             sampling_probability: 1.0,
             seed: DEFAULT_UPDATE_SEED,
-            policy,
         }
     }
+}
 
+impl TupleUnionBuilder {
     /// Sets `lg_k`, the base-2 logarithm of the nominal capacity.
     pub fn lg_k(mut self, lg_k: u8) -> Self {
         self.lg_k = lg_k;
@@ -223,7 +210,7 @@ where
         self
     }
 
-    /// Sets the sampling probability.
+    /// Sets the initial uniform sampling probability in `[2^-63, 1.0]`.
     pub fn sampling_probability(mut self, probability: f32) -> Self {
         self.sampling_probability = probability;
         self
@@ -235,21 +222,56 @@ where
         self
     }
 
-    /// Builds the [`TupleUnion`].
+    /// Builds an additive union. Each shared key accumulates summaries with `existing += incoming`.
     ///
     /// # Errors
     ///
-    /// Returns an error if `lg_k` is outside `[5, 26]`, `sampling_probability` is outside
-    /// `(0.0, 1.0]`, or the computed seed hash is zero.
-    pub fn build(self) -> Result<TupleUnion<P>, Error> {
+    /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside `[2^-63,
+    /// 1.0]`, or the computed seed hash is zero.
+    pub fn build<S: for<'a> AddAssign<&'a S>>(self) -> Result<TupleUnion<S>, Error> {
+        self.build_inner(())
+    }
+
+    /// Builds a union that calls `combine_summaries(existing, incoming)` for each shared key. The
+    /// first occurrence supplies the initial summary. Later occurrences update it in place.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside `[2^-63,
+    /// 1.0]`, or the computed seed hash is zero.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use datasketches::tuple::TupleUnionBuilder;
+    ///
+    /// let union = TupleUnionBuilder::default()
+    ///     .lg_k(12)
+    ///     .build_with(|existing: &mut u64, incoming| *existing = (*existing).max(*incoming))
+    ///     .unwrap();
+    /// ```
+    pub fn build_with<Summary, Combine>(
+        self,
+        combine_summaries: Combine,
+    ) -> Result<TupleUnion<Summary, Combine>, Error>
+    where
+        Combine: Fn(&mut Summary, &Summary),
+    {
+        self.build_inner(combine_summaries)
+    }
+
+    fn build_inner<S, Combine>(
+        self,
+        combine_summaries: Combine,
+    ) -> Result<TupleUnion<S, Combine>, Error> {
         Ok(TupleUnion {
             state: UnionState::new(
                 self.lg_k,
                 self.resize_factor,
                 self.sampling_probability,
                 self.seed,
-                self.policy,
             )?,
+            combine_summaries,
         })
     }
 }

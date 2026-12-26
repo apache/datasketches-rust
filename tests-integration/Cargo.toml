@@ -22,9 +22,10 @@ publish = false
 edition.workspace = true
 rust-version.workspace = true
 
-[dev-dependencies]
+[dependencies]
 datasketches = { workspace = true, features = [
   "aod",
+  "aos",
   "bloom",
   "countmin",
   "cpc",
@@ -41,6 +42,8 @@ datasketches = { workspace = true, features = [
   "uddsketch",
   "xor",
 ] }
+
+[dev-dependencies]
 googletest = { workspace = true }
 insta = { workspace = true }
 quickcheck = { workspace = true }

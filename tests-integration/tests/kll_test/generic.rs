@@ -15,48 +15,9 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use std::cmp::Ordering;
-
-use datasketches::codec::SketchBytes;
-use datasketches::codec::SketchSlice;
 use datasketches::common::SearchCriteria;
-use datasketches::error::Error;
 use datasketches::kll::KllSketch;
-use datasketches::kll::KllValue;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct NumericString(String);
-
-impl Ord for NumericString {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.0
-            .parse::<u64>()
-            .unwrap()
-            .cmp(&other.0.parse::<u64>().unwrap())
-    }
-}
-
-impl PartialOrd for NumericString {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl KllValue for NumericString {
-    const MIN_SERIALIZED_SIZE: usize = String::MIN_SERIALIZED_SIZE;
-
-    fn serialized_size(value: &Self) -> usize {
-        String::serialized_size(&value.0)
-    }
-
-    fn serialize(value: &Self, bytes: &mut SketchBytes) {
-        String::serialize(&value.0, bytes);
-    }
-
-    fn deserialize(input: &mut SketchSlice<'_>) -> Result<Self, Error> {
-        String::deserialize(input).map(Self)
-    }
-}
+use tests_integration::NumericString;
 
 #[test]
 fn custom_item_order_controls_queries_and_survives_roundtrip() {

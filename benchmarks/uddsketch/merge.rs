@@ -22,6 +22,8 @@ use benchmarks::Runner;
 use datasketches::uddsketch::UddSketch;
 
 use crate::uddsketch::support::DEFAULT_ALPHA;
+use crate::uddsketch::support::FINE_ALPHA;
+use crate::uddsketch::support::FINE_MAX_BUCKETS;
 use crate::uddsketch::support::build_sketch;
 use crate::uddsketch::support::values;
 
@@ -45,8 +47,6 @@ fn merge_batch(bencher: Bencher, partials: usize, rows_per_partial: usize, max_b
 // `max_buckets = 16_384`), where the accumulator grows across partitions without saturating on the
 // first partial sketch.
 fn merge_fine_partials(bencher: Bencher, partials: usize, rows_per_partial: usize) {
-    const FINE_MAX_BUCKETS: u32 = 16_384;
-    const FINE_ALPHA: f64 = 1e-4;
     let all = values(partials * rows_per_partial);
     let sketches: Vec<UddSketch> = all
         .chunks_exact(rows_per_partial)

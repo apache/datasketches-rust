@@ -52,13 +52,13 @@
 //! Specifically, `(UB - LB) ≤ W * epsilon`, where `W` denotes the sum of all item counts, and
 //! `epsilon = 3.5/M`, where `M` is the `max_map_size`.
 //!
-//! This is the worst case guarantee that applies to arbitrary inputs. [^1]
-//! For inputs typically seen in practice (`UB - LB`) is usually much smaller.
+//! This is the worst case guarantee that applies to arbitrary inputs. [^1] For inputs typically
+//! seen in practice (`UB - LB`) is usually much smaller.
 //!
 //! [^1]: For speed we do employ some randomization that introduces a small probability that our
 //! proof of the worst-case bound might not apply to a given run. However, we have ensured that this
-//! probability is extremely small. For example, if the stream causes one table purge (rebuild),
-//! our proof of the worst case bound applies with probability at least `1 - 1E-14`. If the stream
+//! probability is extremely small. For example, if the stream causes one table purge (rebuild), our
+//! proof of the worst case bound applies with probability at least `1 - 1E-14`. If the stream
 //! causes `1E9` purges, our proof applies with probability at least `1 - 1E-5`.
 //!
 //! # Background
@@ -89,7 +89,7 @@
 //! ## Serialization
 //!
 //! The built-in serialization methods are available when the item type implements
-//! [`FrequentItemValue`].
+//! [`Value`](crate::codec::Value).
 //!
 //! ```
 //! use datasketches::frequencies::FrequentItemsSketch;
@@ -106,7 +106,6 @@ mod reverse_purge_item_hash_map;
 mod serialization;
 mod sketch;
 
-pub use self::serialization::FrequentItemValue;
 pub use self::sketch::ErrorType;
 pub use self::sketch::FrequentItemsSketch;
 pub use self::sketch::Row;
