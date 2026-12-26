@@ -151,6 +151,64 @@ fn compact_and_view_preserve_entries_and_state() {
 }
 
 #[test]
+fn filter_preserves_entries_and_sampling_metadata() {
+    for (lg_k, num_updates, estimation_mode) in [(12, 20, false), (5, 5_000, true)] {
+        let mut sketch = ArrayOfNumbersSketchBuilder::default()
+            .lg_k(lg_k)
+            .seed(42)
+            .num_values(2)
+            .build::<f64>()
+            .unwrap();
+        let empty = sketch.as_view().filter(|_| panic!("no values"), false);
+        assert!(empty.is_empty());
+        assert_eq!(empty.seed_hash(), sketch.seed_hash());
+        assert_eq!(empty.num_values(), sketch.num_values());
+        for key in 0u64..num_updates {
+            sketch.update(key, [key as f64, (key % 2) as f64]).unwrap();
+        }
+        assert_eq!(sketch.is_estimation_mode(), estimation_mode);
+
+        let source_entries = aod_entries(sketch.iter());
+        let expected: Vec<_> = source_entries
+            .iter()
+            .copied()
+            .filter(|&(_, values)| values[1] == 0.0)
+            .collect();
+        assert!(!expected.is_empty() && expected.len() < source_entries.len());
+        let ordered = sketch.compact(true);
+        for (view, request_order) in [(sketch.as_view(), true), (ordered.as_view(), false)] {
+            let std_dev = NumStdDev::One;
+            assert_eq!(view.lower_bound(std_dev), sketch.lower_bound(std_dev));
+            assert_eq!(view.upper_bound(std_dev), sketch.upper_bound(std_dev));
+
+            let selected = view.filter(|values| values[1] == 0.0, request_order);
+            assert_eq!(
+                selected
+                    .iter()
+                    .map(|entry| (entry.hash(), entry.values()))
+                    .collect::<Vec<_>>(),
+                expected
+            );
+            assert!(selected.is_ordered());
+            assert_eq!(selected.theta64(), view.theta64());
+            assert_eq!(selected.seed_hash(), view.seed_hash());
+            assert_eq!(selected.num_values(), view.num_values());
+
+            let rejected = view.filter(|_| false, request_order);
+            assert_eq!(rejected.num_retained(), 0);
+            assert_eq!(rejected.theta64(), view.theta64());
+            assert_eq!(rejected.seed_hash(), view.seed_hash());
+            assert_eq!(rejected.num_values(), view.num_values());
+            assert_eq!(rejected.is_empty(), !estimation_mode);
+            assert_eq!(rejected.is_estimation_mode(), estimation_mode);
+            assert_eq!(rejected.lower_bound(std_dev), 0.0);
+            assert_eq!(rejected.upper_bound(std_dev) > 0.0, estimation_mode);
+        }
+        assert_eq!(aod_entries(sketch.iter()), source_entries);
+    }
+}
+
+#[test]
 fn sampled_non_empty_sketch_without_entries_is_not_empty() {
     let screened_key = (0_u64..)
         .find(|key| {

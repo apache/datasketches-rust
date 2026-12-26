@@ -22,7 +22,7 @@ All significant changes to this project will be documented in this file.
 * Add `CpcUnion::{is_empty, estimate, lower_bound, upper_bound}` to query merged cardinality without constructing an intermediate `CpcSketch`.
 * Add `DdSketch::merge_datadog_binary` to merge sketches in Datadog's compact binary format directly into an existing sketch.
 * Add `kolmogorov_smirnov::{distance, threshold, test}` to compare distributions within and across KLL and Classic Quantiles sketches.
-* Add `TupleSketchView::filter` to create a compact Tuple sketch from entries matching a summary predicate while preserving sampling metadata.
+* Add `TupleSketchView::filter`, `ArrayOfNumbersSketchView::filter`, and `ArrayOfStringsSketchView::filter` to create compact sketches from entries matching a summary predicate while preserving sampling metadata.
 * Add `aos` (`ArrayOfStringsSketch`, `ArrayOfStringsUnion`, `ArrayOfStringsIntersection`, `ArrayOfStringsANotB`, `ArrayOfStringsSummary`, and `CompactArrayOfStringsSketch`) for Theta distinct-count estimation with a variable-size array of UTF-8 string summaries attached to each retained key, sharing the compact Tuple binary format with DataSketches Java, C++, and Go, including cross-language multi-string key hashing.
 * Add `kll::SortedView::iter` to read items in sorted order with their individual integer weights.
 * Add `UddSketch::serialize_compressed` to reduce the size of sketches with many nearby weighted buckets. Upgrade readers to support version 2 before enabling compression. `UddSketch::serialize` continues to write version 1.
@@ -33,7 +33,8 @@ All significant changes to this project will be documented in this file.
 
 ### Improvements
 
-* Implement `Clone` for `ThetaSketch`, `ThetaUnion`, `ThetaIntersection`, `ArrayOfNumbersSketch`, `ArrayOfNumbersUnion`, `ArrayOfNumbersIntersection`, `TupleSketch`, `TupleUnion`, `TupleIntersection`, and `ReqSketchIterator`.
+* Implement `Clone` for `ThetaSketch`, `ThetaUnion`, `ThetaIntersection`, `ArrayOfNumbersSketch`, `ArrayOfNumbersUnion`, `ArrayOfNumbersIntersection`, `TupleSketch`, `TupleUnion`, `TupleIntersection`, and `ReqSketchIterator`, and derive `PartialEq`, `Eq`, and `Hash` for `ThetaEntry`, `TupleEntry`, `ArrayOfStringsEntry`, and `ArrayOfStringsSummary`.
+* Add cardinality and bound query methods (`theta`, `is_estimation_mode`, `estimate`, `lower_bound`, `upper_bound`) across `ThetaSketchView`, `TupleSketchView`, `ArrayOfNumbersSketchView`, and `ArrayOfStringsSketchView`, and add `new()` constructors to parameterless Theta-family operators (`ThetaIntersection`, `ThetaANotB`, `ThetaJaccardSimilarity`, `TupleANotB`, `TupleJaccardSimilarity`, `ArrayOfNumbersANotB`, and `ArrayOfStringsANotB`).
 * Relax trait bounds on `ReqSketch::serialize` and `FrequentItemsSketch::serialize` to require only `T: codec::Value` instead of `Clone + Ord` or `Eq + Hash`.
 * Preserve exact `min_value`, `max_value`, and `sum` when `DdSketch<f64>` reads, writes, or merges sketches whose bucket weights all round to `0.0` in Datadog's compact binary format. `is_empty()` still returns `true` for zero total bucket weight.
 

@@ -20,9 +20,9 @@ use std::fmt;
 use crate::error::Error;
 use crate::hash::DEFAULT_UPDATE_SEED;
 use crate::thetafamily::entry::intersection::IntersectionState;
-use crate::tuple::hash_table::TupleEntry;
-use crate::tuple::sketch::CompactTupleSketch;
-use crate::tuple::sketch::TupleSketchView;
+use crate::thetafamily::tuple::hash_table::TupleEntry;
+use crate::thetafamily::tuple::sketch::CompactTupleSketch;
+use crate::thetafamily::tuple::sketch::TupleSketchView;
 
 /// Stateful intersection operator for Tuple sketches.
 ///
@@ -36,6 +36,8 @@ use crate::tuple::sketch::TupleSketchView;
 /// # Examples
 ///
 /// ```
+/// # #[cfg(feature = "tuple")]
+/// # {
 /// use datasketches::tuple::TupleIntersection;
 /// use datasketches::tuple::TupleSketchBuilder;
 ///
@@ -55,6 +57,7 @@ use crate::tuple::sketch::TupleSketchView;
 /// let result = intersection.to_sketch(true).unwrap();
 /// assert_eq!(result.num_retained(), 1); // only "shared"
 /// assert_eq!(result.iter().next().unwrap().summary(), &7); // 3 + 4
+/// # }
 /// ```
 #[derive(Clone)]
 pub struct TupleIntersection<S, Combine> {
@@ -113,6 +116,11 @@ where
 }
 
 impl<S, Combine> TupleIntersection<S, Combine> {
+    #[cfg(feature = "aos")]
+    pub(crate) fn fmt_debug(&self, f: &mut fmt::Formatter<'_>, name: &'static str) -> fmt::Result {
+        self.state.fmt_debug(f, name)
+    }
+
     /// Returns `true` after the first successful [`update`](Self::update).
     pub fn has_result(&self) -> bool {
         self.state.has_result()

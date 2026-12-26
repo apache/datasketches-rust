@@ -42,11 +42,16 @@ impl fmt::Debug for ThetaIntersection {
 
 impl Default for ThetaIntersection {
     fn default() -> Self {
-        Self::with_seed(DEFAULT_UPDATE_SEED).unwrap()
+        Self::new()
     }
 }
 
 impl ThetaIntersection {
+    /// Creates an intersection operator with the default seed.
+    pub fn new() -> Self {
+        Self::with_seed(DEFAULT_UPDATE_SEED).unwrap()
+    }
+
     /// Creates a new intersection operator for the given `seed`.
     ///
     /// # Errors

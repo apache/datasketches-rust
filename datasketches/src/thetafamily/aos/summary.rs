@@ -43,7 +43,7 @@ pub const MAX_NUM_STRINGS: usize = 127;
 /// Each entry of an ArrayOfStrings sketch pairs a 63-bit key hash with one `ArrayOfStringsSummary`.
 /// Repeated updates with the same key replace the retained summary in full, so the last update
 /// wins. Union and intersection keep the left-hand (first-seen) summary unchanged.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq, Eq, Hash)]
 pub struct ArrayOfStringsSummary {
     values: Box<[String]>,
 }
@@ -91,21 +91,9 @@ impl ArrayOfStringsSummary {
     /// byte capacity of each retained string. It excludes the fixed inline size of the
     /// [`ArrayOfStringsSummary`] itself, which callers account for via the enclosing sketch's
     /// per-entry overhead.
-    pub fn heap_size(&self) -> usize {
+    pub(super) fn heap_size(&self) -> usize {
         self.values.len() * size_of::<String>()
             + self.values.iter().map(String::capacity).sum::<usize>()
-    }
-}
-
-impl From<Vec<String>> for ArrayOfStringsSummary {
-    /// Creates a summary from `values`.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `values.len()` exceeds [`MAX_NUM_STRINGS`]. Use [`ArrayOfStringsSummary::new`]
-    /// for a fallible constructor.
-    fn from(values: Vec<String>) -> Self {
-        Self::new(values).expect("summary length within MAX_NUM_STRINGS")
     }
 }
 
