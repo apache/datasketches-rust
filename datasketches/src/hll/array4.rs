@@ -77,7 +77,8 @@ impl Array4 {
         }
     }
 
-    pub fn from_array8(src: &Array8, lg_config_k: u8) -> Self {
+    pub fn from_array8(src: &Array8) -> Self {
+        let lg_config_k = src.lg_config_k();
         let cur_min = src.values().iter().copied().min().unwrap_or(0);
         let mut bytes = vec![0u8; 1 << (lg_config_k - 1)].into_boxed_slice();
         let mut num_at_cur_min = 0;
@@ -112,11 +113,21 @@ impl Array4 {
 
     pub fn to_array8(&self) -> Array8 {
         let mut bytes = vec![0u8; 1 << self.lg_config_k].into_boxed_slice();
+        let decode = |slot, raw| {
+            if raw < AUX_TOKEN {
+                self.cur_min + raw
+            } else {
+                self.aux_map
+                    .as_ref()
+                    .and_then(|map| map.get(slot))
+                    .unwrap_or(self.cur_min)
+            }
+        };
         let mut num_zeros = 0;
         for (i, &byte) in self.bytes.iter().enumerate() {
             let slot = (2 * i) as u32;
-            let v0 = self.decode(slot, byte & 15);
-            let v1 = self.decode(slot + 1, byte >> 4);
+            let v0 = decode(slot, byte & 15);
+            let v1 = decode(slot + 1, byte >> 4);
             bytes[2 * i] = v0;
             bytes[2 * i + 1] = v1;
             num_zeros += u32::from(v0 == 0) + u32::from(v1 == 0);
@@ -133,11 +144,8 @@ impl Array4 {
     }
 
     pub fn get(&self, slot: u32) -> u8 {
-        self.decode(slot, self.get_raw(slot))
-    }
+        let raw = self.get_raw(slot);
 
-    #[inline]
-    fn decode(&self, slot: u32, raw: u8) -> u8 {
         if raw < AUX_TOKEN {
             self.cur_min + raw
         } else {
@@ -274,7 +282,7 @@ impl Array4 {
         if let Some(old_aux) = self.aux_map.take() {
             let mut new_aux = None;
 
-            for (slot, old_actual_val) in old_aux {
+            for (slot, old_actual_val) in old_aux.iter() {
                 debug_assert_eq!(
                     self.get_raw(slot),
                     AUX_TOKEN,
@@ -428,8 +436,8 @@ impl Array4 {
     }
 
     /// Writes packed registers followed by compact auxiliary entries.
-    pub fn serialize(&self, lg_config_k: u8) -> Vec<u8> {
-        let num_bytes = 1 << (lg_config_k - 1);
+    pub fn serialize(&self) -> Vec<u8> {
+        let num_bytes = 1 << (self.lg_config_k - 1);
 
         let aux_count = self.aux_map.as_ref().map_or(0, AuxMap::len) as u32;
         let total_size = HLL_PREAMBLE_SIZE + num_bytes + (aux_count as usize * COUPON_SIZE_BYTES);
@@ -437,7 +445,7 @@ impl Array4 {
 
         write_hll_preamble(
             &mut bytes,
-            lg_config_k,
+            self.lg_config_k,
             HllType::Hll4,
             self.cur_min,
             self.num_at_cur_min,
@@ -458,7 +466,12 @@ impl Array4 {
 
     /// Returns an estimate of memory usage in bytes.
     pub fn estimated_size(&self) -> usize {
-        self.bytes.len() + self.aux_map.as_ref().map_or(0, AuxMap::estimated_size)
+        self.bytes.len()
+            + self
+                .aux_map
+                .as_ref()
+                .map(|a| a.estimated_size())
+                .unwrap_or(0)
     }
 }
 

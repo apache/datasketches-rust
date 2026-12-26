@@ -25,11 +25,8 @@ use datasketches::hll::Coupon;
 use datasketches::hll::HllSketch;
 use datasketches::hll::HllType;
 use datasketches::hll::HllUnion;
-use simple_hll::FrozenAHash;
-use simple_hll::Hasher as _;
 
 use super::LG_K;
-use super::SimpleHll;
 use super::bench_estimate;
 use super::hll8;
 use crate::hash_inputs::ITEMS;
@@ -103,32 +100,16 @@ fn distinct<T: Hash>(
     inputs: impl Fn() -> Vec<T>,
     reads: usize,
 ) {
-    runner.compare_peers(
-        name,
-        rounds,
-        &[
-            ("DataSketches", &|b| {
-                let values = inputs();
-                bench_estimate(b, values.len() * reads, || {
-                    let mut sketch = hll8();
-                    for value in black_box(&values) {
-                        sketch.update(value);
-                    }
-                    (0..reads).map(|_| black_box(&sketch).estimate()).sum()
-                });
-            }),
-            ("simple_hll", &|b| {
-                let values = inputs();
-                bench_estimate(b, values.len() * reads, || {
-                    let mut sketch = SimpleHll::new();
-                    for value in black_box(&values) {
-                        sketch.add_object(value);
-                    }
-                    (0..reads).map(|_| black_box(&sketch).estimate()).sum()
-                });
-            }),
-        ],
-    );
+    runner.case(name, rounds, |b| {
+        let values = inputs();
+        bench_estimate(b, values.len() * reads, || {
+            let mut sketch = hll8();
+            for value in black_box(&values) {
+                sketch.update(value);
+            }
+            (0..reads).map(|_| black_box(&sketch).estimate()).sum()
+        });
+    });
 }
 
 fn raw_str(bencher: Bencher, update: impl Fn(&mut HllSketch, &[String])) {
@@ -158,7 +139,7 @@ fn post_union_coupons(bencher: Bencher, update: impl Fn(&mut HllSketch, &[Coupon
     });
 }
 
-// Amortize each library's hash over repeated builds from its own reusable inputs.
+// Reuse precomputed coupons across repeated builds.
 fn precomputed_coupons(bencher: Bencher, update: impl Fn(&mut HllSketch, &[Coupon])) {
     let coupons: Vec<_> = (0..1_000_000_u64).map(Coupon::from_value).collect();
     bench_estimate(bencher, coupons.len(), || {
@@ -168,32 +149,16 @@ fn precomputed_coupons(bencher: Bencher, update: impl Fn(&mut HllSketch, &[Coupo
     });
 }
 
-fn precomputed_hashes(bencher: Bencher) {
-    let hashes: Vec<_> = (0..1_000_000_u64).map(FrozenAHash::hll_hash).collect();
-    bench_estimate(bencher, hashes.len(), || {
-        let mut sketch = SimpleHll::new();
-        for &hash in black_box(&hashes) {
-            sketch.add_hash(hash);
-        }
-        sketch.estimate()
-    });
-}
-
 // Batches of 8,192 values at `lg_k` 14 match DataFusion's default batch size and
 // `approx_distinct` precision. Each implementation hashes its inputs inside the loop.
-fn u64_batches<S>(
-    bencher: Bencher,
-    new: impl Fn() -> S,
-    update: impl Fn(&mut S, &[u64]),
-    estimate: impl Fn(&S) -> f64,
-) {
+fn u64_batches(bencher: Bencher, hll_type: HllType, update: impl Fn(&mut HllSketch, &[u64])) {
     let values: Vec<_> = (0..400_000_u64).collect();
     bench_estimate(bencher, values.len(), || {
-        let mut sketch = new();
+        let mut sketch = HllSketch::new(LG_K, hll_type).unwrap();
         for batch in black_box(&values).chunks(8_192) {
             update(&mut sketch, batch);
         }
-        estimate(&sketch)
+        sketch.estimate()
     });
 }
 
@@ -205,12 +170,6 @@ fn scalar_update(sketch: &mut HllSketch, batch: &[u64]) {
 
 fn batch_update(sketch: &mut HllSketch, batch: &[u64]) {
     sketch.update_with_coupons(batch.iter().copied().map(Coupon::from_value));
-}
-
-fn simple_update(sketch: &mut SimpleHll, batch: &[u64]) {
-    for value in batch {
-        sketch.add_object(value);
-    }
 }
 
 pub fn register(runner: &mut Runner) {
@@ -299,7 +258,7 @@ pub fn register(runner: &mut Runner) {
         ],
     );
 
-    runner.compare_peers(
+    runner.compare(
         "hll::update::prehashed/1000000",
         300,
         &[
@@ -315,7 +274,6 @@ pub fn register(runner: &mut Runner) {
                     sketch.update_with_coupons(coupons.iter().copied());
                 })
             }),
-            ("simple_hll", &precomputed_hashes),
         ],
     );
 
@@ -324,24 +282,9 @@ pub fn register(runner: &mut Runner) {
         ("hll6", HllType::Hll6, 150),
         ("hll8", HllType::Hll8, 250),
     ] {
-        let new = || HllSketch::new(LG_K, hll_type).unwrap();
-        let scalar = |b| u64_batches(b, new, scalar_update, HllSketch::estimate);
-        let batch = |b| u64_batches(b, new, batch_update, HllSketch::estimate);
+        let scalar = |b| u64_batches(b, hll_type, scalar_update);
+        let batch = |b| u64_batches(b, hll_type, batch_update);
         let name = format!("hll::update::u64_batches/{label}");
-        if hll_type == HllType::Hll8 {
-            runner.compare_peers(
-                &name,
-                rounds,
-                &[
-                    ("scalar", &scalar),
-                    ("batch", &batch),
-                    ("simple_hll", &|b| {
-                        u64_batches(b, SimpleHll::new, simple_update, SimpleHll::estimate)
-                    }),
-                ],
-            );
-        } else {
-            runner.compare(&name, rounds, &[("scalar", &scalar), ("batch", &batch)]);
-        }
+        runner.compare(&name, rounds, &[("scalar", &scalar), ("batch", &batch)]);
     }
 }

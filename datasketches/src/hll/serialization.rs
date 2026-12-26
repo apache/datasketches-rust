@@ -55,7 +55,12 @@ pub fn extract_tgt_hll_type(mode_byte: u8) -> u8 {
 
 /// The mode byte stores `CUR_MODE_*` in bits 0–1 and `TGT_HLL*` in bits 2–3.
 #[inline]
-pub fn encode_mode_byte(cur_mode: u8, tgt_type: u8) -> u8 {
+pub fn encode_mode_byte(cur_mode: u8, hll_type: HllType) -> u8 {
+    let tgt_type = match hll_type {
+        HllType::Hll4 => TGT_HLL4,
+        HllType::Hll6 => TGT_HLL6,
+        HllType::Hll8 => TGT_HLL8,
+    };
     (cur_mode & 0x3) | ((tgt_type & 0x3) << 2)
 }
 
@@ -82,12 +87,6 @@ pub fn write_hll_preamble(
     aux_count: u32,
     estimator: &Estimator,
 ) {
-    let tgt_type = match hll_type {
-        HllType::Hll4 => TGT_HLL4,
-        HllType::Hll6 => TGT_HLL6,
-        HllType::Hll8 => TGT_HLL8,
-    };
-
     bytes.write_u8(HLL_PREINTS);
     bytes.write_u8(SERIAL_VERSION);
     bytes.write_u8(Family::HLL.id);
@@ -100,7 +99,7 @@ pub fn write_hll_preamble(
     }
     bytes.write_u8(flags);
     bytes.write_u8(cur_min);
-    bytes.write_u8(encode_mode_byte(CUR_MODE_HLL, tgt_type));
+    bytes.write_u8(encode_mode_byte(CUR_MODE_HLL, hll_type));
 
     bytes.write_f64_le(estimator.hip_accum());
     bytes.write_f64_le(estimator.kxq0());

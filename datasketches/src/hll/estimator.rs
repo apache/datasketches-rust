@@ -184,14 +184,13 @@ impl Estimator {
         let raw_estimate = self.raw_estimate(lg_config_k);
 
         let x_arr = composite_interpolation::get_x_arr(lg_config_k);
-        let x_arr_len = composite_interpolation::get_x_arr_length();
         let y_stride = composite_interpolation::get_y_stride(lg_config_k) as f64;
 
         if raw_estimate < x_arr[0] {
             return 0.0;
         }
 
-        let x_arr_len_m1 = x_arr_len - 1;
+        let x_arr_len_m1 = x_arr.len() - 1;
 
         // Above interpolation range: extrapolate linearly
         if raw_estimate > x_arr[x_arr_len_m1] {

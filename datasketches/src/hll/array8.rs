@@ -167,8 +167,8 @@ impl Array8 {
         &self.bytes
     }
 
-    pub fn num_registers(&self) -> usize {
-        1 << self.lg_config_k
+    pub fn lg_config_k(&self) -> u8 {
+        self.lg_config_k
     }
 
     pub fn estimate_state(&self) -> EstimateState {
@@ -323,15 +323,15 @@ impl Array8 {
         ))
     }
 
-    pub fn serialize(&self, lg_config_k: u8) -> Vec<u8> {
+    pub fn serialize(&self) -> Vec<u8> {
         let estimation = self.estimation();
-        let k = 1usize << lg_config_k;
+        let k = 1usize << self.lg_config_k;
         let total_size = HLL_PREAMBLE_SIZE + k;
         let mut bytes = BytesWriter::with_capacity(total_size);
 
         write_hll_preamble(
             &mut bytes,
-            lg_config_k,
+            self.lg_config_k,
             HllType::Hll8,
             0,
             estimation.num_zeros,
@@ -344,24 +344,24 @@ impl Array8 {
         bytes.into_bytes()
     }
 
-    pub fn serialize_as(&self, lg_config_k: u8, hll_type: HllType) -> Vec<u8> {
+    pub fn serialize_as(&self, hll_type: HllType) -> Vec<u8> {
         match hll_type {
-            HllType::Hll4 => self.serialize_as_hll4(lg_config_k),
-            HllType::Hll6 => self.serialize_as_hll6(lg_config_k),
-            HllType::Hll8 => self.serialize(lg_config_k),
+            HllType::Hll4 => self.serialize_as_hll4(),
+            HllType::Hll6 => self.serialize_as_hll6(),
+            HllType::Hll8 => self.serialize(),
         }
     }
 
-    fn serialize_as_hll6(&self, lg_config_k: u8) -> Vec<u8> {
+    fn serialize_as_hll6(&self) -> Vec<u8> {
         let estimation = self.estimation();
-        let k = 1u32 << lg_config_k;
+        let k = 1u32 << self.lg_config_k;
         let num_bytes = num_bytes_for_k(k);
         let total_size = HLL_PREAMBLE_SIZE + num_bytes;
         let mut bytes = BytesWriter::with_capacity(total_size);
 
         write_hll_preamble(
             &mut bytes,
-            lg_config_k,
+            self.lg_config_k,
             HllType::Hll6,
             0,
             estimation.num_zeros,
@@ -376,9 +376,9 @@ impl Array8 {
         bytes
     }
 
-    fn serialize_as_hll4(&self, lg_config_k: u8) -> Vec<u8> {
+    fn serialize_as_hll4(&self) -> Vec<u8> {
         let estimation = self.estimation();
-        let k = 1usize << lg_config_k;
+        let k = 1usize << self.lg_config_k;
 
         let cur_min = self.bytes.iter().copied().min().unwrap_or(0);
         let mut num_at_cur_min = 0u32;
@@ -394,7 +394,7 @@ impl Array8 {
 
         write_hll_preamble(
             &mut bytes,
-            lg_config_k,
+            self.lg_config_k,
             HllType::Hll4,
             cur_min,
             num_at_cur_min,
