@@ -19,6 +19,7 @@ use std::fmt;
 
 use crate::codec::BytesReader;
 use crate::codec::Deserializer;
+use crate::common::quantile::validate_rank;
 use crate::ddsketch::DEFAULT_RELATIVE_ACCURACY;
 use crate::ddsketch::iter::DdSketchIter;
 use crate::ddsketch::mapping::IndexMapping;
@@ -699,7 +700,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// # Ok::<(), datasketches::error::Error>(())
     /// ```
     pub fn quantile(&self, rank: f64) -> Result<Option<f64>, Error> {
-        check_rank(rank)?;
+        validate_rank(rank)?;
         if self.is_empty() {
             return Ok(None);
         }
@@ -731,9 +732,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// # Ok::<(), datasketches::error::Error>(())
     /// ```
     pub fn quantiles(&self, ranks: &[f64]) -> Result<Option<Vec<f64>>, Error> {
-        for &rank in ranks {
-            check_rank(rank)?;
-        }
+        ranks.iter().copied().try_for_each(validate_rank)?;
         if self.is_empty() {
             return Ok(None);
         }
@@ -1159,16 +1158,6 @@ fn validate_store_domain<W: DdSketchWeight>(
                 "cannot merge DDSketch bucket range [{lo}, {hi}] outside destination mapping domain"
             )));
         }
-    }
-    Ok(())
-}
-
-#[inline]
-fn check_rank(rank: f64) -> Result<(), Error> {
-    if !(0.0..=1.0).contains(&rank) {
-        return Err(Error::invalid_argument(format!(
-            "rank must be in [0.0, 1.0], got {rank}"
-        )));
     }
     Ok(())
 }

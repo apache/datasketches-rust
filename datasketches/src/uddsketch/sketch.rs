@@ -18,6 +18,8 @@
 use std::fmt;
 
 use crate::codec::BytesReader;
+use crate::common::quantile::lower_quantile_index;
+use crate::common::quantile::validate_rank;
 use crate::error::Error;
 use crate::uddsketch::DEFAULT_ALPHA;
 use crate::uddsketch::DEFAULT_MAX_BUCKETS;
@@ -440,7 +442,7 @@ impl UddSketch {
     /// # Ok::<(), datasketches::error::Error>(())
     /// ```
     pub fn quantile(&self, rank: f64) -> Result<Option<f64>, Error> {
-        check_rank(rank)?;
+        validate_rank(rank)?;
         if self.is_empty() {
             return Ok(None);
         }
@@ -459,7 +461,7 @@ impl UddSketch {
     pub fn quantiles(&self, ranks: &[f64]) -> Result<Option<Vec<f64>>, Error> {
         let mut interior = 0;
         for &rank in ranks {
-            check_rank(rank)?;
+            validate_rank(rank)?;
             interior += usize::from(rank > 0.0 && rank < 1.0);
         }
         if self.is_empty() {
@@ -711,49 +713,5 @@ impl UddSketch {
             let estimate = self.mapping.value_at_level(key, self.num_collapses);
             estimate.clamp(self.min, self.max)
         }
-    }
-}
-
-#[inline]
-fn check_rank(rank: f64) -> Result<(), Error> {
-    if !(0.0..=1.0).contains(&rank) {
-        return Err(Error::invalid_argument(format!(
-            "rank must be in [0.0, 1.0], got {rank}"
-        )));
-    }
-    Ok(())
-}
-
-const MAX_EXACT_F64_INT: u64 = (1_u64 << 53) - 1;
-
-/// Computes `floor(rank * (total_weight - 1))` for `rank in (0.0, 1.0)` and `total_weight >= 1`,
-/// using the standard `f64` product when `total_weight - 1 <= 2^53 - 1` (matching `DdSketch`,
-/// `KllSketch`, `ReqSketch`, and `TDigest`) and exact `u128` IEEE-754 significand scaling above
-/// `2^53 - 1`.
-fn lower_quantile_index(rank: f64, total_weight: u64) -> u64 {
-    let last = total_weight - 1;
-    if rank <= 0.0 || last == 0 {
-        return 0;
-    }
-    if rank >= 1.0 {
-        return last;
-    }
-    if last <= MAX_EXACT_F64_INT {
-        return ((rank * (last as f64)).floor() as u64).min(last);
-    }
-
-    let bits = rank.to_bits();
-    let biased_exp = ((bits >> 52) & 0x7ff) as u32;
-    if biased_exp == 0 {
-        return 0;
-    }
-    // A normal rank equals its 53-bit significand times 2^(biased_exp - 1075).
-    let significand = (bits & 0x000f_ffff_ffff_ffff) | (1_u64 << 52);
-    let product = u128::from(significand) * u128::from(last);
-    let shift = 1075 - biased_exp;
-    if shift >= 128 {
-        0
-    } else {
-        ((product >> shift) as u64).min(last)
     }
 }

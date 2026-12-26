@@ -18,6 +18,9 @@
 use std::fmt;
 
 use crate::common::SearchCriteria;
+use crate::common::quantile::pmf_from_cdf;
+use crate::common::quantile::validate_rank;
+use crate::common::quantile::validate_split_points;
 use crate::error::Error;
 
 #[derive(Debug, Clone)]
@@ -73,35 +76,6 @@ fn merge_sorted_runs<T: Ord>(runs: &mut [Vec<Entry<T>>]) -> Vec<Entry<T>> {
             merge_sorted_entries(merge_sorted_runs(left), merge_sorted_runs(right))
         }
     }
-}
-
-pub fn validate_rank(rank: f64) -> Result<(), Error> {
-    if !(0.0..=1.0).contains(&rank) {
-        return Err(Error::invalid_argument(format!(
-            "rank must be in [0.0, 1.0], got {rank}"
-        )));
-    }
-    Ok(())
-}
-
-pub fn validate_split_points<T: Ord>(split_points: &[T]) -> Result<(), Error> {
-    for (index, pair) in split_points.windows(2).enumerate() {
-        if pair[0] >= pair[1] {
-            return Err(Error::invalid_argument(format!(
-                "split points at indices {index} and {} must be strictly increasing",
-                index + 1
-            )));
-        }
-    }
-    Ok(())
-}
-
-#[inline]
-pub fn pmf_from_cdf(mut buckets: Vec<f64>) -> Vec<f64> {
-    for index in (1..buckets.len()).rev() {
-        buckets[index] -= buckets[index - 1];
-    }
-    buckets
 }
 
 /// An owned snapshot of a sketch's weighted items in sorted order.
