@@ -304,10 +304,8 @@ pub fn lower_bound(num_samples: u64, theta: f64, num_std_dev: NumStdDev) -> Resu
 /// * `num_samples`: The number of samples in the sample set.
 /// * `theta`: The sampling probability. Must be in the range `(0.0, 1.0]`.
 /// * `num_std_dev`: The number of standard deviations for confidence bounds.
-/// * `no_data_seen`: This is normally false. However, in the case where you have zero samples and a
-///   theta < 1.0, this flag enables the distinction between a virgin case when no actual data has
-///   been seen and the case where the estimate may be zero but an upper error bound may still
-///   exist.
+/// * `no_data_seen`: Set to `true` if the stream was empty. When `theta < 1.0`, a non-empty stream
+///   can yield zero samples and still have a positive upper bound.
 ///
 /// # Returns
 ///
@@ -480,12 +478,9 @@ fn cont_classic_ub(num_samples: u64, theta: f64, num_std_devs: f64) -> f64 {
 ///
 /// # Limitations
 ///
-/// Outside of the valid input range, two different bad things will happen:
-///
-/// 1. Because we are not using logarithms, the values of intermediate quantities will exceed the
-///    dynamic range of doubles.
-/// 2. Even if that problem were fixed, the running time of this procedure is essentially linear in
-///    `est = (num_samples / p)`, and that can be Very, Very Big.
+/// Outside the valid input range, intermediate values can exceed the range of `f64` because
+/// the calculation does not use logarithms. The running time also grows linearly with
+/// `num_samples / p`, which can be very large.
 ///
 /// # Arguments
 ///

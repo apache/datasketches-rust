@@ -210,20 +210,10 @@ fn hip_confidence_ub(lg_k: u8, num_coupons: u32, hip_est_accum: f64, kappa: NumS
     result.ceil() // widening for coverage
 }
 
-// The ICON estimator for FM85 sketches is defined by the arXiv paper.
-//
-// The current file provides exact and approximate implementations of this estimator. The exact
-// version works for any value of K, but is quite slow.
-//
-// The much faster approximate version works for K values that are powers of two ranging from 2^4
-// to 2^32.
-//
-// At a high-level, this approximation can be described as using an exponential approximation when
-// C > K * (5.6 or 5.7), while smaller values of C are handled by a degree-19 polynomial
-// approximation of a pre-conditioned version of the true ICON mapping from C to N_hat.
-//
-// This file also provides a validation procedure that compares its approximate and exact
-// implementations of the FM85 ICON estimator.
+// The ICON approximation covers K = 2^4 through 2^26. Beyond the exact cases of zero and one
+// coupon, a degree-19 polynomial approximates the preconditioned mapping from C to N_hat.
+// The estimator switches to an exponential approximation above 5.7 * K coupons for lg_k < 14
+// and above 5.6 * K otherwise. Tests compare both regimes with the exact FM85 ICON estimator.
 
 const ICON_MIN_LOG_K: usize = 4;
 const ICON_MAX_LOG_K: usize = 26;
@@ -772,11 +762,11 @@ mod tests {
         // `2.4e-13`.
         //
         // The approximation `A * K * 2^(C/K)` has relative error `(A / D) * exp(ln(2) * P) - 1`.
-        // Choosing `A` so that this error averages to zero over a period of `C / K` gives
-        // `A = D / <exp(ln(2) * P)> = D * (1 - a^2 / 4)` up to `O(a^3)`, where
-        // `a^2 / 4 = |Gamma(i * y)|^2 = pi / (y * sinh(pi * y))` with `y = 2 * pi / ln 2`. This
-        // value rounds to the runtime constant, which explains its last digits; whether the
-        // original fitting script used this criterion is not known.
+        // Averaging this error to zero over one period of `C / K` gives
+        // `A = D / <exp(ln(2) * P)> = D * (1 - a^2 / 4)` up to `O(a^3)`.
+        // Here `a^2 / 4 = |Gamma(i * y)|^2 = pi / (y * sinh(pi * y))` with `y = 2 * pi / ln 2`.
+        // This value rounds to the runtime constant. It is unknown whether the original fitting
+        // script used this criterion.
         let d = SQRT_2 * (-EULER_MASCHERONI).exp();
         let y = 2.0 * PI / LN_2;
         let zero_mean_error_constant = d * (1.0 - PI / (y * (PI * y).sinh()));

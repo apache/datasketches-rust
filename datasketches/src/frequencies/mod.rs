@@ -52,14 +52,12 @@
 //! Specifically, `(UB - LB) ≤ W * epsilon`, where `W` denotes the sum of all item counts, and
 //! `epsilon = 3.5/M`, where `M` is the `max_map_size`.
 //!
-//! This is the worst case guarantee that applies to arbitrary inputs. [^1] For inputs typically
-//! seen in practice (`UB - LB`) is usually much smaller.
+//! This worst-case bound applies to arbitrary inputs.[^1] In practice, `UB - LB` is usually much
+//! smaller.
 //!
-//! [^1]: For speed we do employ some randomization that introduces a small probability that our
-//! proof of the worst-case bound might not apply to a given run. However, we have ensured that this
-//! probability is extremely small. For example, if the stream causes one table purge (rebuild), our
-//! proof of the worst case bound applies with probability at least `1 - 1E-14`. If the stream
-//! causes `1E9` purges, our proof applies with probability at least `1 - 1E-5`.
+//! [^1]: Randomized table purges introduce a small chance that the proof of the bound does not
+//! apply to a run. The proof applies with probability at least `1 - 1E-14` for one purge and at
+//! least `1 - 1E-5` for `1E9` purges.
 //!
 //! # Background
 //!

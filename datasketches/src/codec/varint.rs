@@ -15,19 +15,18 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Variable-length 64-bit integer codecs using Datadog's 9-byte `uvarint64` and ZigZag `varint64`
-//! encodings.
+//! Datadog's variable-length 64-bit integer encodings, `uvarint64` and ZigZag `varint64`.
 
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
 use crate::error::Error;
 
-/// Maximum encoded byte length of a 64-bit Datadog varint (9 bytes, where the 9th byte carries all
-/// 8 top bits).
+/// Maximum length of a 64-bit Datadog varint in bytes. The ninth byte carries the eight most
+/// significant bits.
 pub const MAX_VAR_LEN_64: usize = 9;
 
-/// Encodes `v` as a 9-byte Datadog unsigned varint into `dst[..MAX_VAR_LEN_64]` and returns the
-/// number of bytes written (`1..=MAX_VAR_LEN_64`).
+/// Encodes `v` as a Datadog unsigned varint in `dst[..MAX_VAR_LEN_64]` and returns the number of
+/// bytes written (`1..=MAX_VAR_LEN_64`).
 ///
 /// # Panics
 ///
@@ -59,8 +58,8 @@ pub fn encode_uvarint64(out: &mut BytesWriter, mut v: u64) {
     out.write_u8(v as u8);
 }
 
-/// Decodes a Datadog unsigned varint from `cursor`, preserving lenient 9th-byte and overlong
-/// semantics.
+/// Decodes a Datadog unsigned varint from `cursor`. Accepts overlong encodings and uses all
+/// eight bits of the ninth byte when present.
 #[inline(always)]
 pub fn decode_uvarint64(cursor: &mut BytesReader<'_>, tag: &'static str) -> Result<u64, Error> {
     let src = cursor.slice_mut();

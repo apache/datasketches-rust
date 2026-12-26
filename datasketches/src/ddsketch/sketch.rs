@@ -56,14 +56,20 @@ impl DatadogDeserializer {
     ///
     /// # Errors
     ///
-    /// Decoding returns [`ErrorKind::InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if
-    /// `store` has an invalid `max_num_bins` bound, or
-    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is empty,
-    /// ends partway through a block, lacks an index mapping, encodes a mapping that cannot index up
-    /// to [`f64::MAX`] within 32-bit bucket bounds, contains unsupported flags or invalid summary
-    /// statistics or counts (fractional or `>= 2^64` for `u64`, negative or non-finite for `f64`),
-    /// overflows index or weight bounds, or spans more than `67_108_864` total bins across negative
-    /// and positive stores when `store` is [`StoreKind::UnboundedDense`].
+    /// Decoding returns [`ErrorKind::InvalidArgument`](crate::error::ErrorKind::InvalidArgument)
+    /// if `store` has an invalid `max_num_bins` bound.
+    ///
+    /// The following conditions cause decoding to return
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData).
+    ///
+    /// * The image is empty, ends partway through a block, or contains unsupported flags.
+    /// * The index mapping is missing or cannot index up to [`f64::MAX`] within 32-bit bucket
+    ///   bounds.
+    /// * Summary statistics or counts are invalid. Counts must be finite and nonnegative. For
+    ///   `u64`, they must also be integers below `2^64`.
+    /// * An index or weight overflows.
+    /// * With [`StoreKind::UnboundedDense`], the negative and positive stores together span more
+    ///   than `67_108_864` bins.
     ///
     /// # Cross-language compatibility
     ///
@@ -386,9 +392,9 @@ impl<W: DdSketchWeight> DdSketch<W> {
 
     /// Returns `true` if this sketch has zero accumulated bucket weight.
     ///
-    /// For `DdSketch<f64>` decoded from a Datadog binary image whose weights all rounded to `0.0`
-    /// under `varfloat64` encoding, `is_empty()` is `true` while [`min_value`](Self::min_value),
-    /// [`max_value`](Self::max_value), and [`sum`](Self::sum) may still retain the exact summary.
+    /// Datadog's `varfloat64` encoding can round every bucket weight in a `DdSketch<f64>` to
+    /// `0.0`. The decoded sketch then returns `true` even if [`min_value`](Self::min_value),
+    /// [`max_value`](Self::max_value), and [`sum`](Self::sum) retain the exact summary.
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.negative.is_empty() && self.zero_weight.is_zero() && self.positive.is_empty()
@@ -461,7 +467,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// `u64`, or non-finite for `f64`), or if [`StoreKind::UnboundedDense`] would exceed
     /// addressable slice capacity.
     ///
-    /// # Compatibility with reference implementations
+    /// # Cross-language compatibility
     ///
     /// In the reference DDSketch implementations, Go rejects `NaN`, infinite, and negative-count
     /// inputs with an error, whereas Java rejects out-of-range finite/infinite and negative-count
@@ -549,23 +555,22 @@ impl<W: DdSketchWeight> DdSketch<W> {
 
     /// Merges `other` into `self`, retaining `self`'s [`StoreKind`].
     ///
-    /// Sketches that share an equivalent index mapping can be merged even when they use different
-    /// [`StoreKind`] strategies. Merging a non-empty sketch whose exact summary statistics are
-    /// unknown (decoded from a bare Datadog binary image without summary blocks) makes `self`'s
-    /// [`min_value`](Self::min_value), [`max_value`](Self::max_value), and [`sum`](Self::sum)
-    /// `None` and disables quantile clamping until [`reset`](Self::reset) is called.
-    /// Exact summary statistics in `other` contribute to the merged summary even if all its bucket
-    /// weights rounded to zero.
+    /// Sketches with equivalent index mappings can use different [`StoreKind`] strategies.
+    /// A non-empty sketch decoded from a Datadog binary image without summary blocks lacks
+    /// exact summary statistics. Merging such a sketch makes [`min_value`](Self::min_value),
+    /// [`max_value`](Self::max_value), and [`sum`](Self::sum) return `None` and disables quantile
+    /// clamping until [`reset`](Self::reset). Exact summary statistics in `other` contribute to
+    /// the merged summary even if all its bucket weights rounded to zero.
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) without modifying
-    /// `self` if `other` uses an incompatible index mapping (even when either sketch is empty), if
-    /// `other` contains a bucket index outside `self`'s valid range, if the combined
-    /// [`total_weight`](Self::total_weight) would overflow `W`, or if merging into
+    /// Returns [`ErrorKind::InvalidArgument`](crate::error::ErrorKind::InvalidArgument) without
+    /// modifying `self` if the index mappings are incompatible, even when either sketch is empty.
+    /// The same error applies if a bucket index falls outside the destination mapping's domain,
+    /// the combined [`total_weight`](Self::total_weight) would overflow `W`, or merging into
     /// [`StoreKind::UnboundedDense`] would exceed addressable slice capacity.
     ///
-    /// # Compatibility with reference implementations
+    /// # Cross-language compatibility
     ///
     /// Pairwise compatibility requires the same [`MappingKind`], continuous bucket-coordinate drift
     /// `<= 1e-4` bins, and scaled coordinate drift `drift / min_multiplier <= 1e-10` across the
@@ -652,11 +657,8 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
     /// malformed or exceeds the limits of [`DatadogDeserializer::binary`] for this sketch's store.
     ///
-    /// Returns [`ErrorKind::InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if the
-    /// index mappings are incompatible (even when either sketch is empty), a bucket index falls
-    /// outside the destination mapping's domain, the combined [`total_weight`](Self::total_weight)
-    /// would overflow `W`, or merging into [`StoreKind::UnboundedDense`] would exceed addressable
-    /// slice capacity.
+    /// Returns [`ErrorKind::InvalidArgument`](crate::error::ErrorKind::InvalidArgument) under the
+    /// same conditions as [`merge`](Self::merge).
     ///
     /// # Cross-language compatibility
     ///
@@ -719,9 +721,9 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// present (on a fresh empty sketch, or after decoding from or merging a Datadog binary image
     /// without exact summary blocks).
     ///
-    /// Accumulated with standard IEEE 754 `f64` addition (`value * weight`); the Java and Go
-    /// reference implementations use compensated (Kahan) summation in memory, so `sum` can differ
-    /// in the last bits on long or cancelling streams.
+    /// Accumulates `value * weight` with standard IEEE 754 `f64` addition. The Java and Go
+    /// implementations use compensated (Kahan) summation in memory. The last bits can differ
+    /// on long streams or when positive and negative values nearly cancel.
     #[inline]
     pub fn sum(&self) -> Option<f64> {
         match self.summary {
@@ -751,7 +753,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if `rank` is NaN or
     /// outside `[0.0, 1.0]`, even if this sketch is empty.
     ///
-    /// # Compatibility with reference implementations
+    /// # Cross-language compatibility
     ///
     /// Rank scaling matches `sketches-java` (`rank * (count - 1)`) for both `u64` (up to `2^53`)
     /// and `f64` weights. On negative buckets, `sketches-go` mirrors the floating-point rank
@@ -969,12 +971,11 @@ impl<W: DdSketchWeight> DdSketch<W> {
     ///
     /// # Errors
     ///
-    /// For `u64` weights, returns
+    /// For `u64` weights, Datadog's `v + 1.0` counter encoding preserves every integer up to
+    /// `2^53 - 1` (`9_007_199_254_740_991`). Returns
     /// [`ErrorKind::InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if
-    /// [`zero_weight`](Self::zero_weight), any retained bucket weight, or (when exact summary
-    /// statistics are present) [`total_weight`](Self::total_weight) exceeds `2^53 - 1`
-    /// (`9_007_199_254_740_991`), the maximum integer representable without rounding in Datadog's
-    /// compact binary format's `v + 1.0` floating-point counter encoding.
+    /// [`zero_weight`](Self::zero_weight) or any retained bucket weight exceeds this limit.
+    /// With exact summary statistics, the same limit applies to [`total_weight`](Self::total_weight).
     ///
     /// For `f64` weights, returns
     /// [`ErrorKind::InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if
