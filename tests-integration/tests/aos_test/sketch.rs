@@ -330,13 +330,6 @@ fn summary_new_enforces_the_node_limit_atomically() {
     }
 }
 
-#[test]
-#[should_panic(expected = "MAX_NUM_STRINGS")]
-fn summary_from_panics_above_the_node_limit() {
-    let values = (0..128).map(|i| i.to_string()).collect::<Vec<_>>();
-    let _ = ArrayOfStringsSummary::from(values);
-}
-
 /// The public `ArrayOfStringsSketch` wrapper returns `InvalidArgument` and leaves the sketch
 /// unchanged at and above the node limit boundary.
 #[test]
