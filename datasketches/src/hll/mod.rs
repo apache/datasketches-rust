@@ -179,13 +179,9 @@ impl Coupon {
         value.hash(&mut hasher);
         let (lo, hi) = hasher.finish128();
 
-        let addr26 = lo as u32 & KEY_MASK_26;
-        let lz = hi.leading_zeros();
-        // Register values must fit in six bits; zero is reserved for empty slots.
-        let capped = lz.min(62);
-        let value = capped + 1;
-
-        Coupon((value << KEY_BITS_26) | addr26)
+        // The one-based register rank must fit in six bits.
+        let rank = hi.leading_zeros() as u8 + 1;
+        Self::pack(lo as u32, rank.min(63))
     }
 
     #[inline(always)]

@@ -34,6 +34,7 @@ All significant changes to this project will be documented in this file.
 
 ### Performance improvements
 
+* Speed up `HllSketch` updates in sparse set mode and for high-cardinality `HllType::Hll8` streams.
 * Speed up `ArrayOfNumbersIntersection` for overlapping sketches and reduce temporary memory for wide summaries.
 * Speed up `ThetaIntersection` and `TupleIntersection` when the first input is a large compact sketch.
 * Avoid cloning incoming summaries for shared keys in `TupleUnion`, subsequent inputs to `TupleIntersection`, and entries excluded by `TupleANotB`.

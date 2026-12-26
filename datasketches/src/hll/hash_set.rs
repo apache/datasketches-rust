@@ -22,7 +22,6 @@ use crate::codec::family::Family;
 use crate::error::Error;
 use crate::hll::Coupon;
 use crate::hll::HllType;
-use crate::hll::KEY_MASK_26;
 use crate::hll::container::Container;
 use crate::hll::serialization::COMPACT_FLAG_MASK;
 use crate::hll::serialization::CUR_MODE_SET;
@@ -52,13 +51,13 @@ impl HashSet {
 
     #[inline]
     pub fn update(&mut self, coupon: Coupon) {
-        let mask = u32::try_from(self.container.capacity() - 1).unwrap();
-
-        let mut probe = coupon.raw() & mask;
-        let starting_position = probe;
+        let key = coupon.slot() as usize;
+        let mask = self.container.capacity() - 1;
+        let starting_position = key & mask;
+        let mut probe = starting_position;
 
         loop {
-            let slot = &mut self.container.coupons[probe as usize];
+            let slot = &mut self.container.coupons[probe];
             if slot.is_empty() {
                 *slot = coupon;
                 self.container.len += 1;
@@ -68,7 +67,7 @@ impl HashSet {
             }
 
             // An odd stride visits every slot in a power-of-two table.
-            let stride = ((coupon.raw() & KEY_MASK_26) >> self.container.lg_size()) | 1;
+            let stride = (key >> self.container.lg_size()) | 1;
             probe = (probe + stride) & mask;
             if probe == starting_position {
                 // HllSketch must grow or promote the set before it runs out of empty slots.
