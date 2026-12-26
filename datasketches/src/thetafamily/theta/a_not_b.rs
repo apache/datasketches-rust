@@ -84,6 +84,7 @@ impl ThetaANotB {
     ///
     /// Returns an error if either non-trivial input has a seed hash that differs from this
     /// operator's seed.
+    #[doc(alias = "aNotB")]
     pub fn compute<'a, 'b>(
         &self,
         a: impl Into<ThetaSketchView<'a>>,

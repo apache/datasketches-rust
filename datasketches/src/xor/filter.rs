@@ -420,6 +420,7 @@ impl XorFilter {
     ///
     /// A `false` result means the item was definitely absent; a `true` result may be a false
     /// positive.
+    #[doc(alias = "query")]
     #[inline]
     pub fn contains<T: Hash>(&self, item: T) -> bool {
         self.contains_hash(hash_item(item))

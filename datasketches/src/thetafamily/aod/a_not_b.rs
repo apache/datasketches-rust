@@ -54,7 +54,6 @@ use crate::thetafamily::common::fold_hash::FoldHashState;
 /// # Ok::<(), datasketches::error::Error>(())
 /// ```
 #[doc(alias = "ArrayOfDoublesANotB")]
-#[doc(alias = "ArrayOfDoublesAnotB")]
 #[derive(Debug, Clone, Copy)]
 pub struct ArrayOfNumbersANotB {
     seed_hash: u16,

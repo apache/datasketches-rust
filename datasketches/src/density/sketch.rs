@@ -259,6 +259,7 @@ impl<T: DensityValue, K> DensitySketch<T, K> {
     }
 
     /// Returns the total stream weight.
+    #[doc(alias = "get_n")]
     pub fn total_weight(&self) -> u64 {
         self.n
     }

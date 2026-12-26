@@ -97,11 +97,13 @@ where
     }
 
     /// Returns the number of distinct retained items in the view.
+    #[doc(alias = "getNumRetained")]
     pub fn len(&self) -> usize {
         self.items.len()
     }
 
     /// Returns the total weight (stream length captured) of all items.
+    #[doc(alias = "getN")]
     pub fn total_weight(&self) -> u64 {
         self.total_weight
     }

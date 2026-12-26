@@ -128,6 +128,7 @@ impl<T> QuantilesSketch<T> {
     }
 
     /// Returns the number of input items represented by the sketch, including merged streams.
+    #[doc(alias = "getN")]
     pub fn total_weight(&self) -> u64 {
         self.total_weight
     }

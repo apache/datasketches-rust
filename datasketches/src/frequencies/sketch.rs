@@ -206,6 +206,7 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
     }
 
     /// Returns the number of retained items currently tracked in the map.
+    #[doc(alias = "getNumActiveItems")]
     pub fn num_retained(&self) -> usize {
         self.hash_map.num_active()
     }
@@ -214,6 +215,7 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
     ///
     /// This is the sum of all weights passed to `update`, `update_with_weight`, `update_ref`, and
     /// `update_with_weight_ref`.
+    #[doc(alias = "getStreamLength")]
     pub fn total_weight(&self) -> u64 {
         self.stream_weight
     }

@@ -161,6 +161,7 @@ where
     }
 
     /// Returns the total stream weight.
+    #[doc(alias = "getN")]
     pub fn total_weight(&self) -> u64 {
         self.n
     }

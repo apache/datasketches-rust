@@ -158,11 +158,13 @@ impl<T: Clone + Ord> SortedView<T> {
     ///
     /// The view includes both stream extrema, so it can have up to two more entries than the sketch
     /// retains.
+    #[doc(alias = "getNumRetained")]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
     /// Returns the total stream weight represented by the view.
+    #[doc(alias = "getN")]
     pub fn total_weight(&self) -> u64 {
         self.total_weight
     }

@@ -215,7 +215,7 @@ impl<'a, T: ArrayOfNumbersValue> ArrayOfNumbersSketchView<'a, T> {
 /// assert_eq!(sketch.iter().next().unwrap().values(), &[2.0, 40.0]);
 /// # Ok::<(), datasketches::error::Error>(())
 /// ```
-#[doc(alias = "ArrayOfDoublesSketch")]
+#[doc(alias("ArrayOfDoublesSketch", "ArrayOfDoublesUpdatableSketch"))]
 #[derive(Clone)]
 pub struct ArrayOfNumbersSketch<T> {
     table: AodHashTable<T>,
@@ -389,7 +389,7 @@ impl<'a, T: ArrayOfNumbersValue> From<&'a ArrayOfNumbersSketch<T>>
 /// Compact, immutable ArrayOfNumbers sketch backed by contiguous hash and value arrays.
 ///
 /// Use `CompactArrayOfNumbersSketch<f64>` for compact `ArrayOfDoubles` sketches.
-#[doc(alias = "CompactArrayOfDoublesSketch")]
+#[doc(alias("CompactArrayOfDoublesSketch", "ArrayOfDoublesCompactSketch"))]
 #[derive(Clone)]
 pub struct CompactArrayOfNumbersSketch<T> {
     is_empty: bool,
@@ -743,7 +743,7 @@ impl<'a, T: ArrayOfNumbersValue> From<&'a CompactArrayOfNumbersSketch<T>>
 /// Configuration is stored without validation and checked when [`build`](Self::build) is called.
 ///
 /// Use `build::<f64>()` to build an `ArrayOfDoubles` sketch.
-#[doc(alias = "ArrayOfDoublesSketchBuilder")]
+#[doc(alias("ArrayOfDoublesSketchBuilder", "ArrayOfDoublesUpdatableSketchBuilder"))]
 #[derive(Debug, Clone)]
 pub struct ArrayOfNumbersSketchBuilder {
     lg_k: u8,

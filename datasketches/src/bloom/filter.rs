@@ -203,6 +203,7 @@ pub struct BloomFilter {
 impl BloomFilter {
     /// Returns `true` if `item` is possibly in the filter, or `false` if it was definitely not
     /// inserted.
+    #[doc(alias = "query")]
     #[inline]
     pub fn contains<T: Hash>(&self, item: T) -> bool {
         if self.is_empty() {
@@ -213,6 +214,7 @@ impl BloomFilter {
     }
 
     /// Inserts `item` and returns `true` if all of its probe bits were already set.
+    #[doc(alias = "queryAndUpdate")]
     #[inline]
     pub fn contains_and_insert<T: Hash>(&mut self, item: T) -> bool {
         let (h0, h1) = self.hash_pair(item);
@@ -220,6 +222,7 @@ impl BloomFilter {
     }
 
     /// Inserts `item` into the filter.
+    #[doc(alias = "update")]
     #[inline]
     pub fn insert<T: Hash>(&mut self, item: T) {
         let (h0, h1) = self.hash_pair(item);
