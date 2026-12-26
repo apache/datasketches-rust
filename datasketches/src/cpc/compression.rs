@@ -279,7 +279,6 @@ struct BitReader<'a> {
 }
 
 impl<'a> BitReader<'a> {
-    #[inline]
     fn new(bytes: &'a [u8]) -> Self {
         Self {
             bytes,
@@ -289,7 +288,6 @@ impl<'a> BitReader<'a> {
         }
     }
 
-    #[inline]
     fn fill(&mut self, needed: u8) -> Result<(), Error> {
         if self.buffered_bits < needed {
             let word = self
@@ -304,20 +302,17 @@ impl<'a> BitReader<'a> {
         Ok(())
     }
 
-    #[inline]
     fn peek(&mut self, count: u8) -> Result<u64, Error> {
         self.fill(count)?;
         Ok(self.buffer & ((1u64 << count) - 1))
     }
 
-    #[inline]
     fn consume(&mut self, count: u8) {
         debug_assert!(count <= self.buffered_bits);
         self.buffer >>= count;
         self.buffered_bits -= count;
     }
 
-    #[inline]
     fn read(&mut self, count: u8) -> Result<u64, Error> {
         if count == 0 {
             return Ok(0);
@@ -327,33 +322,21 @@ impl<'a> BitReader<'a> {
         Ok(value)
     }
 
-    #[inline]
     fn read_unary(&mut self) -> Result<u64, Error> {
-        if self.buffer != 0 {
-            let zeros = self.buffer.trailing_zeros() as u8;
-            self.consume(zeros + 1);
-            return Ok(u64::from(zeros));
-        }
-        self.read_unary_slow()
-    }
-
-    #[cold]
-    fn read_unary_slow(&mut self) -> Result<u64, Error> {
-        let mut value = u64::from(self.buffered_bits);
-        self.buffered_bits = 0;
+        let mut value = 0u64;
         loop {
-            self.fill(1)?;
-            if self.buffer != 0 {
-                let zeros = self.buffer.trailing_zeros() as u8;
+            let byte = self.peek(8)?;
+            let zeros = byte.trailing_zeros() as u8;
+            if zeros < 8 {
                 self.consume(zeros + 1);
                 return value
                     .checked_add(u64::from(zeros))
                     .ok_or_else(|| Error::deserial("CPC unary value overflows"));
             }
             value = value
-                .checked_add(32)
+                .checked_add(8)
                 .ok_or_else(|| Error::deserial("CPC unary value overflows"))?;
-            self.buffered_bits = 0;
+            self.consume(8);
         }
     }
 }
