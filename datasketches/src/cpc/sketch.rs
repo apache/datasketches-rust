@@ -666,40 +666,10 @@ impl CpcSketch {
             window_offset,
             num_coupons,
             table_num_entries,
-            table_data_words,
-            window_data_words,
             ..
         } = preamble;
 
-        // A pair requires at least one bit to encode, so the declared number of table entries can
-        // never exceed the number of bits available in the table data. This also bounds the size
-        // of the allocation made while decoding, rejecting corrupt inputs that claim an enormous
-        // entry count backed by only a few data words.
-        if (table_num_entries as usize) > table_data_words.saturating_mul(32) {
-            return Err(Error::deserial(format!(
-                "table_num_entries ({}) exceeds capacity of table data ({} words)",
-                table_num_entries, table_data_words
-            )));
-        }
-        let k = 1 << lg_k;
-        if matches!(flavor, Flavor::Pinned | Flavor::Sliding)
-            && window_data_words.saturating_mul(32) < k
-        {
-            return Err(Error::deserial(format!(
-                "window data ({} words) is too short for lg_k = {lg_k}",
-                window_data_words
-            )));
-        }
-
-        let window_data_bytes = window_data_words.checked_mul(4).ok_or_else(|| {
-            Error::deserial("CPC window data word count overflows payload length")
-        })?;
-        let table_data_bytes = table_data_words
-            .checked_mul(4)
-            .ok_or_else(|| Error::deserial("CPC table data word count overflows payload length"))?;
-        let payload_bytes = window_data_bytes
-            .checked_add(table_data_bytes)
-            .ok_or_else(|| Error::deserial("CPC payload length overflows"))?;
+        let (window_data_bytes, payload_bytes) = preamble.payload_lengths()?;
         let payload = cursor
             .read_slice(payload_bytes)
             .map_err(insufficient_data("CPC compressed payload"))?;

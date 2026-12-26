@@ -438,6 +438,10 @@ impl CpcUnion {
 
     /// Updates this union directly from one serialized [`CpcSketch`].
     ///
+    /// With this union's `seed`, this is equivalent to
+    /// `update(&CpcSketch::deserialize_with(bytes, SeededDeserializer::new(seed))?)`
+    /// except that a seed hash mismatch returns `InvalidArgument`.
+    ///
     /// # Errors
     ///
     /// Returns `InvalidArgument` if the serialized seed hash differs from this union's seed hash,
@@ -457,10 +461,10 @@ impl CpcUnion {
     /// let mut sketch = CpcSketch::new(12).unwrap();
     /// sketch.update("apple");
     /// let mut union = CpcUnion::new(12).unwrap();
-    /// union.update_bytes(&sketch.serialize()).unwrap();
+    /// union.update_serialized(&sketch.serialize()).unwrap();
     /// assert_eq!(union.to_sketch().estimate(), 1.0);
     /// ```
-    pub fn update_bytes(&mut self, bytes: &[u8]) -> Result<(), Error> {
+    pub fn update_serialized(&mut self, bytes: &[u8]) -> Result<(), Error> {
         // Finish the whole-image check before committing any changes, including a reduction in K.
         let (preamble, window_bytes, payload_bytes) =
             BytesReader::decode_complete(bytes, "CPC", |cursor| {
@@ -518,15 +522,19 @@ impl CpcUnion {
                 // Scatter sorted pairs to avoid long linear-probing runs.
                 let n = pairs.len().next_power_of_two();
                 let stride = ((0.6180339887498949 * n as f64) as usize) | 1;
-                let mut k = 0;
-                for _ in 0..n {
-                    if k < pairs.len() {
-                        sketch.row_col_update(pairs[k] & mask);
+                let mut scattered =
+                    (0..n).filter_map(|i| pairs.get(i.wrapping_mul(stride) & (n - 1)));
+                while let Some(&pair) = scattered.next() {
+                    sketch.row_col_update(pair & mask);
+                    if sketch.flavor() > Flavor::Sparse {
+                        let mut matrix = sketch.build_bit_matrix();
+                        let row_mask = matrix.len() - 1;
+                        for &pair in scattered {
+                            matrix[(pair >> 6) as usize & row_mask] |= 1u64 << (pair & 63);
+                        }
+                        self.state = UnionState::BitMatrix(matrix);
+                        return Ok(());
                     }
-                    k = (k + stride) & (n - 1);
-                }
-                if sketch.flavor() > Flavor::Sparse {
-                    self.state = UnionState::BitMatrix(sketch.build_bit_matrix());
                 }
                 return Ok(());
             }
@@ -541,74 +549,133 @@ impl CpcUnion {
             return Ok(());
         }
 
-        let permutation = (flavor == Flavor::Sliding).then(|| {
-            let phase = determine_pseudo_phase(src_lg_k, num_coupons);
-            &COLUMN_PERMUTATIONS_FOR_DECODING[phase as usize]
-        });
-        let mut early_pairs = 0u64;
-        for &pair in &pairs {
-            let col = (pair & 63) as usize;
-            if col >= 56 {
-                return Err(Error::deserial(format!(
-                    "CPC {flavor:?} table pair column index is invalid: {pair}"
-                )));
-            }
-            if let (false, Some(permutation)) = (empty, permutation) {
-                let decoded_col = (permutation[col] + window_offset + 8) & 63;
-                early_pairs += u64::from(decoded_col < window_offset);
-            }
-        }
-        let late_pairs = pairs.len() as u64 - early_pairs;
-        let validate_count = |actual_coupons: u64| {
-            if actual_coupons != u64::from(num_coupons) {
-                return Err(Error::deserial(format!(
-                    "CPC decoded coupon count ({actual_coupons}) differs from num_coupons ({num_coupons})"
-                )));
-            }
-            Ok(())
-        };
-        let flip_mask = (1u64 << window_offset) - 1;
-        let mut pairs = pairs.into_iter().peekable();
-        // Resolve all surprises in the source row before folding it. A missing early coupon must
-        // never clear a bit contributed by another row or a previous input.
-        let mut source_word = |row: usize, byte: u8| {
-            let mut word = flip_mask | (u64::from(byte) << window_offset);
-            while let Some(pair) = pairs.next_if(|&pair| (pair >> 6) as usize == row) {
-                let col = (pair & 63) as usize;
-                if let Some(permutation) = permutation {
-                    word ^= 1u64 << ((permutation[col] + window_offset + 8) & 63);
-                } else {
-                    word |= 1u64 << (col + 8);
+        if window_offset == 0 {
+            for &pair in &pairs {
+                if (pair & 63) >= 56 || pair + 8 == u32::MAX {
+                    return Err(Error::deserial(format!(
+                        "Invalid CPC pinned table pair: {pair}"
+                    )));
                 }
             }
-            word
-        };
 
-        let new_lg_k = self.lg_k.min(src_lg_k);
-        let row_mask = (1usize << new_lg_k) - 1;
-        if empty {
-            let mut matrix = vec![0; 1 << new_lg_k];
-            let mut actual_coupons = 0u64;
-            decode_window_with(window_data, src_lg_k, num_coupons, |row, byte| {
-                let word = source_word(row, byte);
-                actual_coupons += u64::from(word.count_ones());
-                matrix[row & row_mask] |= word;
+            if empty && src_lg_k <= self.lg_k {
+                let mut matrix = Vec::with_capacity(1 << src_lg_k);
+                decode_window_with(window_data, src_lg_k, num_coupons, |_, byte| {
+                    matrix.push(u64::from(byte));
+                })?;
+                for pair in pairs {
+                    matrix[(pair >> 6) as usize] |= 1u64 << ((pair & 63) + 8);
+                }
+                self.lg_k = src_lg_k;
+                self.state = UnionState::BitMatrix(matrix);
+                return Ok(());
+            }
+
+            let new_lg_k = self.lg_k.min(src_lg_k);
+            let row_mask = (1usize << new_lg_k) - 1;
+            if matches!(&self.state, UnionState::Accumulator(_)) || src_lg_k < self.lg_k {
+                let mut matrix = vec![0u64; 1 << new_lg_k];
+                decode_window_with(window_data, src_lg_k, num_coupons, |row, byte| {
+                    matrix[row & row_mask] |= u64::from(byte);
+                })?;
+                for pair in pairs {
+                    matrix[(pair >> 6) as usize & row_mask] |= 1u64 << ((pair & 63) + 8);
+                }
+                match &self.state {
+                    UnionState::Accumulator(sketch) => {
+                        if !sketch.is_empty() {
+                            or_table_into_matrix(
+                                &mut matrix,
+                                new_lg_k,
+                                sketch.surprising_value_table(),
+                            );
+                        }
+                    }
+                    UnionState::BitMatrix(old) => or_rows_into_matrix(&mut matrix, old),
+                }
+                self.lg_k = new_lg_k;
+                self.state = UnionState::BitMatrix(matrix);
+            } else {
+                let window = decode_window(window_data, src_lg_k, num_coupons)?;
+                let UnionState::BitMatrix(matrix) = &mut self.state else {
+                    unreachable!()
+                };
+                or_rows_into_matrix(matrix, &window);
+                for pair in pairs {
+                    matrix[(pair >> 6) as usize & row_mask] |= 1u64 << ((pair & 63) + 8);
+                }
+            }
+            return Ok(());
+        }
+
+        let phase = determine_pseudo_phase(src_lg_k, num_coupons);
+        let permutation = &COLUMN_PERMUTATIONS_FOR_DECODING[phase as usize];
+        let flip_mask = (1u64 << window_offset) - 1;
+        for pair in &mut pairs {
+            let col = (*pair & 63) as usize;
+            if col >= 56 {
+                return Err(Error::deserial(format!(
+                    "Invalid CPC sliding table pair: {pair}"
+                )));
+            }
+            let decoded_col = (permutation[col] + window_offset + 8) & 63;
+            let decoded = (*pair & !63) | u32::from(decoded_col);
+            if decoded == u32::MAX {
+                return Err(Error::deserial(
+                    "CPC pair uses the reserved empty-table sentinel",
+                ));
+            }
+            *pair = decoded;
+        }
+
+        if empty && src_lg_k <= self.lg_k {
+            let mut matrix = Vec::with_capacity(1 << src_lg_k);
+            decode_window_with(window_data, src_lg_k, num_coupons, |_, byte| {
+                matrix.push(flip_mask | (u64::from(byte) << window_offset));
             })?;
-            validate_count(actual_coupons)?;
-            self.lg_k = new_lg_k;
+            for pair in pairs {
+                matrix[(pair >> 6) as usize] ^= 1u64 << (pair & 63);
+            }
+            self.lg_k = src_lg_k;
             self.state = UnionState::BitMatrix(matrix);
-        } else {
-            let window = decode_window(window_data, src_lg_k, num_coupons)?;
-            let window_ones: u64 = window.iter().map(|&b| u64::from(b.count_ones())).sum();
-            // Pinned has no implicit early columns, so every pair adds a coupon.
-            let implicit_coupons = u64::from(window_offset) * (1u64 << src_lg_k);
-            let actual_coupons = implicit_coupons + window_ones + late_pairs - early_pairs;
-            validate_count(actual_coupons)?;
-            let matrix = self.matrix_for_merge(src_lg_k);
-            for (row, byte) in window.into_iter().enumerate() {
-                matrix[row & row_mask] |= source_word(row, byte);
+            return Ok(());
+        }
+
+        let window = decode_window(window_data, src_lg_k, num_coupons)?;
+        let matrix = self.matrix_for_merge(src_lg_k);
+        let row_mask = matrix.len() - 1;
+        // Late surprises only set bits. Resolve missing early coupons before folding each row.
+        let mut early_len = 0;
+        for i in 0..pairs.len() {
+            let pair = pairs[i];
+            if (pair & 63) >= u32::from(window_offset) {
+                matrix[(pair >> 6) as usize & row_mask] |= 1u64 << (pair & 63);
+            } else {
+                pairs[early_len] = pair;
+                early_len += 1;
             }
         }
+
+        let early = &pairs[..early_len];
+        let mut cursor = 0;
+        for group in early.chunk_by(|a, b| a >> 6 == b >> 6) {
+            let row = (group[0] >> 6) as usize;
+            or_shifted_window_run(
+                matrix,
+                &window[cursor..row],
+                cursor,
+                window_offset,
+                flip_mask,
+            );
+            let mut early_mask = 0u64;
+            for &pair in group {
+                early_mask |= 1u64 << (pair & 63);
+            }
+            matrix[row & row_mask] |=
+                (flip_mask ^ early_mask) | (u64::from(window[row]) << window_offset);
+            cursor = row + 1;
+        }
+        or_shifted_window_run(matrix, &window[cursor..], cursor, window_offset, flip_mask);
         Ok(())
     }
 
@@ -713,6 +780,24 @@ fn or_rows_into_matrix<T: Copy + Into<u64>>(dst: &mut [u64], src: &[T]) {
         for (row, &bits) in dst.iter_mut().zip(block) {
             *row |= bits.into();
         }
+    }
+}
+
+fn or_shifted_window_run(
+    matrix: &mut [u64],
+    mut window: &[u8],
+    cursor: usize,
+    window_offset: u8,
+    flip_mask: u64,
+) {
+    let mut start = cursor & (matrix.len() - 1);
+    while !window.is_empty() {
+        let (run, rest) = window.split_at(window.len().min(matrix.len() - start));
+        for (word, &byte) in matrix[start..].iter_mut().zip(run) {
+            *word |= flip_mask | (u64::from(byte) << window_offset);
+        }
+        window = rest;
+        start = 0;
     }
 }
 

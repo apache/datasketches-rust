@@ -88,7 +88,7 @@ fn test_custom_seed() {
     let mut union = CpcUnion::with_seed(11, 123).unwrap();
     union.update(&sketch).unwrap();
     let mut from_bytes = CpcUnion::with_seed(11, 123).unwrap();
-    from_bytes.update_bytes(&sketch.serialize()).unwrap();
+    from_bytes.update_serialized(&sketch.serialize()).unwrap();
     assert_eq!(from_bytes.serialize(), union.serialize());
     let result = union.to_sketch();
     assert!(!result.is_empty());
@@ -99,7 +99,7 @@ fn test_custom_seed() {
 }
 
 #[test]
-fn update_bytes_matches_deserialize_and_update() {
+fn update_serialized_matches_deserialize_and_update() {
     // Empty, Sparse, Hybrid, Pinned without and with a table, and Sliding.
     let images = [0, 16, 64, 256, 1_500, 8_192].map(|items| {
         let mut sketch = CpcSketch::new(8).unwrap();
@@ -117,7 +117,7 @@ fn update_bytes_matches_deserialize_and_update() {
                 prefix.update(value);
             }
             let mut base = CpcUnion::new(lg_k).unwrap();
-            base.update_bytes(&prefix.serialize()).unwrap();
+            base.update_serialized(&prefix.serialize()).unwrap();
             for bytes in &images {
                 let mut expected = CpcUnion::new(lg_k).unwrap();
                 expected.update(&prefix).unwrap();
@@ -126,7 +126,7 @@ fn update_bytes_matches_deserialize_and_update() {
                     .unwrap();
 
                 let mut actual = base.clone();
-                actual.update_bytes(bytes).unwrap();
+                actual.update_serialized(bytes).unwrap();
                 assert_eq!(actual.lg_k(), expected.lg_k());
                 assert_eq!(actual.serialize(), expected.serialize());
             }
@@ -135,7 +135,64 @@ fn update_bytes_matches_deserialize_and_update() {
 }
 
 #[test]
-fn update_bytes_errors_leave_union_unchanged() {
+fn update_serialized_downsamples_sparse_input_past_sparse_mode() {
+    let mut source = CpcSketch::new(14).unwrap();
+    for value in 0..1_000 {
+        source.update(value);
+    }
+    let bytes = source.serialize();
+    for initial in [0, 3] {
+        let mut prefix = CpcSketch::new(8).unwrap();
+        for value in -initial..0 {
+            prefix.update(value);
+        }
+        let mut expected = CpcUnion::new(8).unwrap();
+        expected.update(&prefix).unwrap();
+        let mut actual = expected.clone();
+        expected
+            .update(&CpcSketch::deserialize(&bytes).unwrap())
+            .unwrap();
+        actual.update_serialized(&bytes).unwrap();
+        assert_eq!(actual.serialize(), expected.serialize());
+    }
+}
+
+#[test]
+fn update_serialized_rejects_decoded_sentinel() {
+    let mut prefix = CpcSketch::new(8).unwrap();
+    prefix.update(1);
+    let mut union = CpcUnion::new(8).unwrap();
+    union.update(&prefix).unwrap();
+    let before = union.serialize();
+
+    let window_words = 1u32 << 21;
+    let mut bytes = vec![0u8; 24 + 4 * window_words as usize + 8];
+    bytes[..8].copy_from_slice(&CpcSketch::new(26).unwrap().serialize()[..8]);
+    bytes[0] = 6;
+    bytes[5] = (1 << 1) | (1 << 3) | (1 << 4); // Compressed, table, window, no HIP.
+    bytes[12..16].copy_from_slice(&1u32.to_le_bytes());
+    bytes[16..20].copy_from_slice(&2u32.to_le_bytes());
+    bytes[20..24].copy_from_slice(&window_words.to_le_bytes());
+
+    // Column 63 encodes as 55 for Pinned and 14 for Sliding at offset 1, phase 0.
+    // The 12-bit column code is followed by a unary stop bit and 26 one bits for the last row.
+    for (coupons, code) in [(1u32 << 25, 0x6ffu64), (4 << 26, 0xb3f)] {
+        bytes[8..12].copy_from_slice(&coupons.to_le_bytes());
+        let pair = code | (((1u64 << 27) - 1) << 12);
+        bytes
+            .last_chunk_mut::<8>()
+            .unwrap()
+            .copy_from_slice(&pair.to_le_bytes());
+        assert_eq!(
+            union.update_serialized(&bytes).unwrap_err().kind(),
+            ErrorKind::InvalidData
+        );
+        assert_eq!(union.serialize(), before);
+    }
+}
+
+#[test]
+fn update_serialized_errors_leave_union_unchanged() {
     let mut sparse = CpcSketch::new(8).unwrap();
     for value in 0..16 {
         sparse.update(value);
@@ -155,12 +212,6 @@ fn update_bytes_errors_leave_union_unchanged() {
     }
     let mut invalid_column = sparse.serialize();
     invalid_column[4] = 1;
-    // At lg_k = 4 and eight declared coupons, this word decodes to one 1 and 15 zeros.
-    let mut wrong_count = window.clone();
-    wrong_count[3] = 4;
-    wrong_count[8..12].copy_from_slice(&8u32.to_le_bytes());
-    let payload = 4 * usize::from(wrong_count[0]);
-    wrong_count[payload..].copy_from_slice(&1u32.to_le_bytes());
     let mut trailing = pinned.serialize();
     trailing.push(0);
     let mut empty = CpcSketch::new(8).unwrap().serialize();
@@ -185,12 +236,11 @@ fn update_bytes_errors_leave_union_unchanged() {
             (&pairs[..], ErrorKind::InvalidData),
             (&invalid_column[..], ErrorKind::InvalidData),
             (&window[..], ErrorKind::InvalidData),
-            (&wrong_count[..], ErrorKind::InvalidData),
             (&trailing[..], ErrorKind::InvalidData),
             (&other_empty[..], ErrorKind::InvalidArgument),
             (&other_nonempty[..], ErrorKind::InvalidArgument),
         ] {
-            assert_eq!(union.update_bytes(bytes).unwrap_err().kind(), kind);
+            assert_eq!(union.update_serialized(bytes).unwrap_err().kind(), kind);
             assert_eq!(union.lg_k(), 10);
             assert_eq!(union.serialize(), before);
         }
