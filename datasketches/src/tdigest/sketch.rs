@@ -261,8 +261,8 @@ impl TDigestMut {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing, even
-    /// if this t-digest is empty.
+    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing,
+    /// even if this t-digest is empty.
     ///
     /// # Examples
     ///
@@ -292,8 +292,8 @@ impl TDigestMut {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing, even
-    /// if this t-digest is empty.
+    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing,
+    /// even if this t-digest is empty.
     ///
     /// # Examples
     ///
@@ -359,8 +359,8 @@ impl TDigestMut {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`, even if this t-digest is
-    /// empty.
+    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`,
+    /// even if this t-digest is empty.
     ///
     /// # Examples
     ///
@@ -392,8 +392,8 @@ impl TDigestMut {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`, even if this t-digest
-    /// is empty.
+    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`,
+    /// even if this t-digest is empty.
     pub fn quantiles(&mut self, ranks: &[f64]) -> Result<Option<Vec<f64>>, Error> {
         ranks.iter().copied().try_for_each(validate_rank)?;
 
@@ -853,8 +853,8 @@ impl TDigest {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing, even
-    /// if this t-digest is empty.
+    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing,
+    /// even if this t-digest is empty.
     ///
     /// # Examples
     ///
@@ -892,8 +892,8 @@ impl TDigest {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing, even
-    /// if this t-digest is empty.
+    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing,
+    /// even if this t-digest is empty.
     ///
     /// # Examples
     ///
@@ -949,8 +949,8 @@ impl TDigest {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`, even if this t-digest is
-    /// empty.
+    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`,
+    /// even if this t-digest is empty.
     ///
     /// # Examples
     ///
@@ -981,8 +981,8 @@ impl TDigest {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`, even if this t-digest
-    /// is empty.
+    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`,
+    /// even if this t-digest is empty.
     ///
     /// # Examples
     ///

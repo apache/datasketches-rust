@@ -302,8 +302,8 @@ impl ThetaSketch {
 
     /// Returns theta as a `u64`.
     ///
-    /// An empty sketch reports `MAX_THETA` even when it was built with a sampling probability below
-    /// `1.0`.
+    /// An empty sketch reports `MAX_THETA` even when it was built with a sampling probability
+    /// below `1.0`.
     pub fn theta64(&self) -> u64 {
         if self.is_empty {
             MAX_THETA
@@ -602,8 +602,8 @@ impl CompactThetaSketch {
     ///
     /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
     /// to decode a single frame from a concatenated or padded buffer, or [`Self::deserialize_with`]
-    /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
-    /// seed.
+    /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply
+    /// a custom hash seed.
     ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
@@ -642,8 +642,8 @@ impl CompactThetaSketch {
     /// Deserializes one self-delimiting sketch frame from the front of `bytes` using the default
     /// hash seed, returning the decoded sketch and the remaining unread bytes.
     ///
-    /// Use [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
-    /// seed.
+    /// Use [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply
+    /// a custom hash seed.
     ///
     /// # Errors
     ///
@@ -1010,8 +1010,8 @@ impl ThetaSketchBuilder {
     ///
     /// # Errors
     ///
-    /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside `[2^-63,
-    /// 1.0]`, or the computed seed hash is zero.
+    /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside
+    /// `[2^-63, 1.0]`, or the computed seed hash is zero.
     ///
     /// # Examples
     ///

@@ -584,8 +584,8 @@ impl<T: ArrayOfNumbersValue> CompactArrayOfNumbersSketch<T> {
     ///
     /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
     /// to decode a single frame from a concatenated or padded buffer, or [`Self::deserialize_with`]
-    /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
-    /// seed.
+    /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply
+    /// a custom hash seed.
     ///
     /// # Errors
     ///
@@ -595,13 +595,13 @@ impl<T: ArrayOfNumbersValue> CompactArrayOfNumbersSketch<T> {
     ///
     /// # Cross-language compatibility
     ///
-    /// Also accepts data serialized by other DataSketches implementations when encoded in the
-    /// compact ArrayOfNumbers format (`sketch_type = 3`) and both sides use the same element type
-    /// `T`. Compact images do not tag `T`, so `T` must match the serialized values. DataSketches
-    /// Java supports only `f64` with `num_values` in `1..=127`; DataSketches C++ and Go also
-    /// support `f32` and `num_values` in `128..=255`. DataSketches Java's updatable (`sketch_type =
-    /// 2`) and union (`sketch_type = 4`) images must be compacted via `.compact()` or
-    /// `.getResult()` before exchange.
+    /// Also accepts data serialized by other DataSketches implementations when encoded
+    /// in the compact ArrayOfNumbers format (`sketch_type = 3`) and both sides use the same
+    /// element type `T`. Compact images do not tag `T`, so `T` must match the serialized values.
+    /// DataSketches Java supports only `f64` with `num_values` in `1..=127`; DataSketches C++
+    /// and Go also support `f32` and `num_values` in `128..=255`. DataSketches Java's updatable
+    /// (`sketch_type = 2`) and union (`sketch_type = 4`) images must be compacted via `.compact()`
+    /// or `.getResult()` before exchange.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         Self::deserialize_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
     }
@@ -640,8 +640,8 @@ impl<T: ArrayOfNumbersValue> CompactArrayOfNumbersSketch<T> {
     /// Deserializes one self-delimiting sketch frame from the front of `bytes` using the default
     /// hash seed, returning the decoded sketch and the remaining unread bytes.
     ///
-    /// Use [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
-    /// seed.
+    /// Use [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply
+    /// a custom hash seed.
     ///
     /// # Errors
     ///

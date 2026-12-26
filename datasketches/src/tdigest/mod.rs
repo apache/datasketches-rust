@@ -17,8 +17,8 @@
 
 //! T-Digest implementation for estimating quantiles and ranks.
 //!
-//! The implementation in this library is based on the MergingDigest described in [Computing
-//! Extremely Accurate Quantiles Using t-Digests][paper] by Ted Dunning and Otmar Ertl.
+//! The implementation in this library is based on the MergingDigest described in
+//! [Computing Extremely Accurate Quantiles Using t-Digests][paper] by Ted Dunning and Otmar Ertl.
 //!
 //! The implementation in this library has a few differences from the reference implementation
 //! associated with that paper:

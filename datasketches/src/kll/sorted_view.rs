@@ -67,8 +67,8 @@ impl<T: Clone + Ord> SortedView<T> {
 
     /// Returns the number of weighted entries in the view.
     ///
-    /// When compaction has discarded the stream minimum or maximum, the view inserts the missing
-    /// extrema with unit weight, so `len` may exceed
+    /// When compaction has discarded the stream minimum or maximum, the view
+    /// inserts the missing extrema with unit weight, so `len` may exceed
     /// [`KllSketch::num_retained`](super::KllSketch::num_retained) by up to `2`.
     #[doc(alias = "getNumRetained")]
     pub fn len(&self) -> usize {
@@ -125,8 +125,8 @@ impl<T: Clone + Ord> SortedView<T> {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`, even if the view is
-    /// empty.
+    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`,
+    /// even if the view is empty.
     pub fn quantile(&self, rank: f64, criteria: SearchCriteria) -> Result<Option<T>, Error> {
         validate_rank(rank)?;
         Ok(self.quantile_at_valid_rank(rank, criteria))
@@ -181,8 +181,8 @@ impl<T: Clone + Ord> SortedView<T> {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`, even if the view is
-    /// empty.
+    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`,
+    /// even if the view is empty.
     pub fn quantiles(
         &self,
         ranks: &[f64],
@@ -205,8 +205,8 @@ impl<T: Clone + Ord> SortedView<T> {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if the split points are not strictly increasing, even if the view
-    /// is empty.
+    /// Returns `InvalidArgument` if the split points are not strictly increasing,
+    /// even if the view is empty.
     pub fn cdf(
         &self,
         split_points: &[T],
@@ -242,8 +242,8 @@ impl<T: Clone + Ord> SortedView<T> {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if the split points are not strictly increasing, even if the view
-    /// is empty.
+    /// Returns `InvalidArgument` if the split points are not strictly increasing,
+    /// even if the view is empty.
     pub fn pmf(
         &self,
         split_points: &[T],

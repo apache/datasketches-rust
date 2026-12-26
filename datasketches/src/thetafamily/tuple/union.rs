@@ -226,8 +226,8 @@ impl TupleUnionBuilder {
     ///
     /// # Errors
     ///
-    /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside `[2^-63,
-    /// 1.0]`, or the computed seed hash is zero.
+    /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside
+    /// `[2^-63, 1.0]`, or the computed seed hash is zero.
     pub fn build<S: for<'a> AddAssign<&'a S>>(self) -> Result<TupleUnion<S>, Error> {
         self.build_inner(())
     }
@@ -237,8 +237,8 @@ impl TupleUnionBuilder {
     ///
     /// # Errors
     ///
-    /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside `[2^-63,
-    /// 1.0]`, or the computed seed hash is zero.
+    /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside
+    /// `[2^-63, 1.0]`, or the computed seed hash is zero.
     ///
     /// # Examples
     ///

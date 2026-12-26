@@ -129,9 +129,9 @@ impl<T> QuantilesSketch<T> {
     /// # Deserializers
     ///
     /// * [`QuantilesDeserializer`], created with [`QuantilesDeserializer::doubles()`], reads one
-    ///   compact or noncompact version `3` `f64` Classic Quantiles frame and returns `(sketch,
-    ///   remaining)`, where `sketch` is a `QuantilesSketch<NonNanFloat<f64>>` and `remaining`
-    ///   contains the unread bytes.
+    ///   compact or noncompact version `3` `f64` Classic Quantiles frame and returns the pair
+    ///   `(sketch, remaining)`, where `sketch` is a `QuantilesSketch<NonNanFloat<f64>>` and
+    ///   `remaining` contains the unread bytes.
     ///
     /// # Errors
     ///

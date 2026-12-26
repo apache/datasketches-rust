@@ -141,8 +141,8 @@ impl<T: DensityValue> DensitySketch<T, GaussianKernel> {
     /// [`Self::deserialize_with`] with [`DensityDeserializer`] for sketches built with a custom
     /// [`Kernel`].
     ///
-    /// Also accepts data serialized by other DataSketches implementations when both sides use the
-    /// same coordinate type and [`GaussianKernel`]. See the
+    /// Also accepts data serialized by other DataSketches implementations when
+    /// both sides use the same coordinate type and [`GaussianKernel`]. See the
     /// [module documentation](crate::density#cross-language-compatibility) for compatibility notes.
     ///
     /// # Errors
@@ -188,8 +188,8 @@ impl<T: DensityValue, K> DensitySketch<T, K> {
     ///
     /// # Cross-language compatibility
     ///
-    /// Also accepts data serialized by other DataSketches implementations when both sides use the
-    /// same coordinate type and an equivalent kernel. See the
+    /// Also accepts data serialized by other DataSketches implementations when
+    /// both sides use the same coordinate type and an equivalent kernel. See the
     /// [module documentation](crate::density#cross-language-compatibility) for compatibility notes.
     ///
     /// # Examples
@@ -521,8 +521,8 @@ impl<T: DensityValue, K: Kernel<T>> DensitySketch<T, K> {
     /// # Errors
     ///
     /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if
-    /// `point.len() != self.dim() as usize` or any coordinate is non-finite, even if the sketch is
-    /// empty.
+    /// `point.len() != self.dim() as usize` or any coordinate is non-finite,
+    /// even if the sketch is empty.
     ///
     /// # Examples
     ///

@@ -19,9 +19,9 @@
 //!
 //! # Overview
 //!
-//! This sketch is based on the paper ["A High-Performance Algorithm for Identifying Frequent Items
-//! in Data Streams"](https://arxiv.org/abs/1705.07001) by Daniel Anderson, Pryce Bevan, Kevin Lang,
-//! Edo Liberty, Lee Rhodes, and Justin Thaler.
+//! This sketch is based on the paper
+//! ["A High-Performance Algorithm for Identifying Frequent Items in Data Streams"][paper]
+//! by Daniel Anderson, Pryce Bevan, Kevin Lang, Edo Liberty, Lee Rhodes, and Justin Thaler.
 //!
 //! This sketch tracks approximate frequencies of items of type `T` that implement [`Eq`] and
 //! [`Hash`](std::hash::Hash), with optional associated counts (`T` item, `u64` count) that are
@@ -101,6 +101,8 @@
 //! let decoded = FrequentItemsSketch::<i64>::deserialize(&bytes).unwrap();
 //! assert!(decoded.estimate(&42) >= 2);
 //! ```
+//!
+//! [paper]: https://arxiv.org/abs/1705.07001
 
 mod reverse_purge_item_hash_map;
 mod serialization;
