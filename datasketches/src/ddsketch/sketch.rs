@@ -1102,22 +1102,12 @@ impl<W: DdSketchWeight> DdSketch<W> {
             + neg_end;
 
         if neg_end > 0 {
-            let mut last_idx: Option<(i32, f64)> = None;
             let iter = ranks[..neg_end]
                 .iter()
                 .enumerate()
                 .map(|(pos, &r)| (W::target_rank(r, total), pos));
-            self.negative.scan_ranks_desc(iter, |pos, idx| {
-                let val = match last_idx {
-                    Some((cached_idx, cached_val)) if cached_idx == idx => cached_val,
-                    _ => {
-                        let v = -self.mapping.value(idx);
-                        last_idx = Some((idx, v));
-                        v
-                    }
-                };
-                out[pos] = val;
-            });
+            self.negative
+                .scan_ranks_desc(iter, bucket_writer(out, |idx| -self.mapping.value(idx)));
         }
 
         if zero_end < ranks.len() {
@@ -1125,24 +1115,14 @@ impl<W: DdSketchWeight> DdSketch<W> {
                 let max_val = self.bucket_max_value();
                 out[zero_end..].fill(max_val);
             } else {
-                let mut last_idx: Option<(i32, f64)> = None;
                 let iter = ranks[zero_end..].iter().enumerate().map(|(offset, &r)| {
                     (
                         W::target_rank(r, total).saturating_sub(non_pos_weight),
                         zero_end + offset,
                     )
                 });
-                self.positive.scan_ranks_asc(iter, |pos, idx| {
-                    let val = match last_idx {
-                        Some((cached_idx, cached_val)) if cached_idx == idx => cached_val,
-                        _ => {
-                            let v = self.mapping.value(idx);
-                            last_idx = Some((idx, v));
-                            v
-                        }
-                    };
-                    out[pos] = val;
-                });
+                self.positive
+                    .scan_ranks_asc(iter, bucket_writer(out, |idx| self.mapping.value(idx)));
             }
         }
     }
@@ -1156,19 +1136,10 @@ impl<W: DdSketchWeight> DdSketch<W> {
             sorted[neg_end..].partition_point(|&(target, _)| target < non_pos_weight) + neg_end;
 
         if neg_end > 0 {
-            let mut last_idx: Option<(i32, f64)> = None;
-            self.negative
-                .scan_ranks_desc(sorted[..neg_end].iter().copied(), |pos, idx| {
-                    let val = match last_idx {
-                        Some((cached_idx, cached_val)) if cached_idx == idx => cached_val,
-                        _ => {
-                            let v = -self.mapping.value(idx);
-                            last_idx = Some((idx, v));
-                            v
-                        }
-                    };
-                    out[pos] = val;
-                });
+            self.negative.scan_ranks_desc(
+                sorted[..neg_end].iter().copied(),
+                bucket_writer(out, |idx| -self.mapping.value(idx)),
+            );
         }
 
         if zero_end < sorted.len() {
@@ -1178,23 +1149,28 @@ impl<W: DdSketchWeight> DdSketch<W> {
                     out[pos] = max_val;
                 }
             } else {
-                let mut last_idx: Option<(i32, f64)> = None;
                 let iter = sorted[zero_end..]
                     .iter()
                     .map(|&(target, pos)| (target.saturating_sub(non_pos_weight), pos));
-                self.positive.scan_ranks_asc(iter, |pos, idx| {
-                    let val = match last_idx {
-                        Some((cached_idx, cached_val)) if cached_idx == idx => cached_val,
-                        _ => {
-                            let v = self.mapping.value(idx);
-                            last_idx = Some((idx, v));
-                            v
-                        }
-                    };
-                    out[pos] = val;
-                });
+                self.positive
+                    .scan_ranks_asc(iter, bucket_writer(out, |idx| self.mapping.value(idx)));
             }
         }
+    }
+}
+
+// A rank scan visits each bucket once, but several output positions can share its value.
+fn bucket_writer(out: &mut [f64], value_at: impl Fn(i32) -> f64) -> impl FnMut(usize, i32) {
+    let mut cached = None;
+    move |pos, index| {
+        out[pos] = match cached {
+            Some((last, value)) if last == index => value,
+            _ => {
+                let value = value_at(index);
+                cached = Some((index, value));
+                value
+            }
+        };
     }
 }
 
