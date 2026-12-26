@@ -211,6 +211,17 @@ fn test_sketch_file(path: &Path, expected_cardinality: usize) -> CpcSketch {
     let sketch = CpcSketch::deserialize(&bytes).unwrap();
     assert_that!(sketch.estimate(), near(expected, expected * 0.02));
 
+    let mut expected_union = CpcUnion::new(sketch.lg_k()).unwrap();
+    expected_union.update(&sketch).unwrap();
+    let mut actual_union = CpcUnion::new(sketch.lg_k()).unwrap();
+    actual_union.update_serialized(&bytes).unwrap();
+    assert_eq!(
+        actual_union.serialize(),
+        expected_union.serialize(),
+        "{}",
+        path.display()
+    );
+
     let serialized_bytes = sketch.serialize();
     let round_trip = CpcSketch::deserialize(&serialized_bytes).unwrap_or_else(|err| {
         panic!(

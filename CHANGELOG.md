@@ -18,6 +18,7 @@ All significant changes to this project will be documented in this file.
 
 ### New features
 
+* Add `CpcUnion::update_serialized` to merge serialized `CpcSketch` images directly into a union without constructing an intermediate `CpcSketch`.
 * Add `CpcUnion::{is_empty, estimate, lower_bound, upper_bound}` to query merged cardinality without constructing an intermediate `CpcSketch`.
 * Add `DdSketch::merge_datadog_binary` to merge sketches in Datadog's compact binary format directly into an existing sketch.
 * Add `kolmogorov_smirnov::{distance, threshold, test}` to compare distributions within and across KLL and Classic Quantiles sketches.

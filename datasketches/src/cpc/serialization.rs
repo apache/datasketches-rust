@@ -89,12 +89,6 @@ impl CompressedPreamble {
         if !(MIN_LG_K..=MAX_LG_K).contains(&lg_k) {
             return Err(Error::deserial(format!("lg_k out of range; got {}", lg_k)));
         }
-        if first_interesting_column > 63 {
-            return Err(Error::deserial(format!(
-                "first_interesting_column out of range; got {}",
-                first_interesting_column
-            )));
-        }
 
         let flags = cursor.read_u8().map_err(insufficient_data("flags"))?;
         if flags & (1 << FLAG_COMPRESSED) == 0 {
@@ -124,6 +118,11 @@ impl CompressedPreamble {
         if window_offset > 56 {
             return Err(Error::deserial(format!(
                 "CPC sliding window offset is invalid: {window_offset}"
+            )));
+        }
+        if first_interesting_column > window_offset {
+            return Err(Error::deserial(format!(
+                "first_interesting_column ({first_interesting_column}) exceeds window offset ({window_offset})"
             )));
         }
 
@@ -197,6 +196,42 @@ impl CompressedPreamble {
             window_data_words: window_data_words as usize,
             hip,
         })
+    }
+
+    /// Returns the window length and the total payload length in bytes.
+    pub fn payload_lengths(&self) -> Result<(usize, usize), Error> {
+        if self.table_num_entries as usize > isize::MAX as usize / size_of::<u32>() {
+            return Err(Error::deserial(
+                "CPC decoded table exceeds allocation limit",
+            ));
+        }
+        // Each pair and each window byte requires at least one bit in its compressed stream.
+        if self.table_num_entries as usize > self.table_data_words.saturating_mul(32) {
+            return Err(Error::deserial(format!(
+                "table_num_entries ({}) exceeds capacity of table data ({} words)",
+                self.table_num_entries, self.table_data_words
+            )));
+        }
+        if matches!(self.flavor, Flavor::Pinned | Flavor::Sliding)
+            && self.window_data_words.saturating_mul(32) < (1 << self.lg_k)
+        {
+            return Err(Error::deserial(format!(
+                "window data ({} words) is too short for lg_k = {}",
+                self.window_data_words, self.lg_k
+            )));
+        }
+
+        let window_data_bytes = self.window_data_words.checked_mul(4).ok_or_else(|| {
+            Error::deserial("CPC window data word count overflows payload length")
+        })?;
+        let table_data_bytes = self
+            .table_data_words
+            .checked_mul(4)
+            .ok_or_else(|| Error::deserial("CPC table data word count overflows payload length"))?;
+        let payload_bytes = window_data_bytes
+            .checked_add(table_data_bytes)
+            .ok_or_else(|| Error::deserial("CPC payload length overflows"))?;
+        Ok((window_data_bytes, payload_bytes))
     }
 }
 

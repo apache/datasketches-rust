@@ -59,20 +59,17 @@ fn merge_partials(bencher: Bencher, src_lg_k: u8, dst_lg_k: u8) {
     });
 }
 
-fn merge_serialized_partials(bencher: Bencher, items_per_partition: u64) {
-    const LG_K: u8 = 21;
+fn merge_serialized(bencher: Bencher, lg_k: u8, items: u64, update: impl Fn(&mut CpcUnion, &[u8])) {
     // A distributed group receives encoded partial states and emits an encoded result.
-    let partials: Vec<_> = (0..4)
-        .map(|i| partial(LG_K, i * items_per_partition, items_per_partition).serialize())
-        .collect();
+    let partials = (0..4)
+        .map(|i| partial(lg_k, i * items, items).serialize())
+        .collect::<Vec<_>>();
     bencher.bench_local(|| {
-        let mut union = CpcUnion::new(LG_K).unwrap();
+        let mut union = CpcUnion::new(lg_k).unwrap();
         for bytes in black_box(&partials) {
-            union
-                .update(&CpcSketch::deserialize(bytes).unwrap())
-                .unwrap();
+            update(&mut union, bytes);
         }
-        union.to_sketch().serialize()
+        union.serialize()
     });
 }
 
@@ -91,11 +88,31 @@ pub fn register(runner: &mut Runner) {
             |b| merge_partials(b, src_lg_k, dst_lg_k),
         );
     }
-    for (items, rounds) in [(4_096, 500), (262_144, 25)] {
-        runner.case(
-            format!("cpc::union::merge_serialized_partials/lg21/{items}"),
+    for (lg_k, items, rounds) in [
+        (14, 256, 12_000),
+        (14, 4_096, 3_000),
+        (14, 32_768, 2_000),
+        (14, 524_288, 1_500),
+        (21, 4_096, 500),
+        (21, 262_144, 25),
+    ] {
+        runner.compare(
+            &format!("cpc::union::merge_serialized/lg{lg_k}/{items}"),
             rounds,
-            |b| merge_serialized_partials(b, items),
+            &[
+                ("deserialize", &|b| {
+                    merge_serialized(b, lg_k, items, |union, bytes| {
+                        union
+                            .update(&CpcSketch::deserialize(bytes).unwrap())
+                            .unwrap();
+                    })
+                }),
+                ("update_serialized", &|b| {
+                    merge_serialized(b, lg_k, items, |union, bytes| {
+                        union.update_serialized(bytes).unwrap();
+                    })
+                }),
+            ],
         );
     }
 }
