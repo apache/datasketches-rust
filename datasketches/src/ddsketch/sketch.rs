@@ -644,10 +644,10 @@ impl<W: DdSketchWeight> DdSketch<W> {
 
     /// Merges a sketch in Datadog's compact binary format into `self`, retaining its [`StoreKind`].
     ///
-    /// Supply one externally framed image, as for [`DatadogDeserializer::binary`]. This method
-    /// merges the encoded buckets directly without allocating an intermediate sketch. Exact
-    /// summary statistics follow the same rules as [`merge`](Self::merge), including when all
-    /// bucket weights round to zero.
+    /// Produces the same result as decoding one externally framed image with
+    /// [`DatadogDeserializer::binary`] using this sketch's store and calling [`merge`](Self::merge).
+    /// For `f64` weights, this may require an intermediate sketch to preserve the order of
+    /// floating-point additions.
     ///
     /// # Errors
     ///

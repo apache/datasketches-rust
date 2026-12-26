@@ -1810,6 +1810,48 @@ fn reference_fixtures_from_go_and_java_decode_query_merge_and_reencode() {
 }
 
 #[test]
+fn merge_datadog_binary_preserves_f64_weight_grouping() {
+    let mut source = DdSketch::<f64>::default();
+    // Two positive store blocks each contribute one unit to the bin for 1.0.
+    let mut repeated = source.serialize_datadog_binary().unwrap();
+    repeated.extend_from_slice(&[0x09, 1, 0, 0x09, 1, 0]);
+
+    // Collapsing the two lower bins before adding the destination weight changes the median.
+    for (value, weight) in [(2.0, 0.2), (4.0, 1.2), (100.0, 2.5)] {
+        source.update_with_weight(value, weight);
+    }
+    for (store, initial, bytes) in [
+        (StoreKind::default(), 2.0_f64.powi(53), repeated),
+        (
+            StoreKind::CollapsingLowestDense { max_num_bins: 128 },
+            0.1,
+            source.serialize_datadog_binary().unwrap(),
+        ),
+    ] {
+        let mut direct = DdSketchBuilder::new(0.01)
+            .store(store)
+            .build::<f64>()
+            .unwrap();
+        direct.update_with_weight(1.0, initial);
+        let mut expected = direct.clone();
+        let decoded =
+            DdSketch::deserialize_with(&bytes, DatadogDeserializer::binary(store)).unwrap();
+        expected.merge(&decoded).unwrap();
+        direct.merge_datadog_binary(&bytes).unwrap();
+
+        assert_eq!(direct.total_weight(), expected.total_weight());
+        assert_eq!(
+            direct.quantile(0.5).unwrap(),
+            expected.quantile(0.5).unwrap()
+        );
+        assert_eq!(
+            direct.iter().collect::<Vec<_>>(),
+            expected.iter().collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
 fn merge_datadog_binary_matches_deserialize_then_merge_and_is_atomic_on_error() {
     let mappings = [
         MappingKind::Cubic,
