@@ -128,34 +128,20 @@ impl AuxMap {
     fn grow(&mut self) {
         let new_lg_size = self.lg_size + 1;
         let new_size = 1 << new_lg_size;
-        let new_mask = (1 << new_lg_size) - 1;
-        let mut new_entries = vec![Coupon::EMPTY; new_size].into_boxed_slice();
-
-        for &entry in self.entries.iter() {
-            if !entry.is_empty() {
-                let slot = entry.slot();
-
-                let mut probe = slot & new_mask;
-                let start_position = probe;
-
-                loop {
-                    if new_entries[probe as usize].is_empty() {
-                        new_entries[probe as usize] = entry;
-                        break;
-                    }
-
-                    let stride = (slot >> new_lg_size) | 1;
-                    probe = (probe + stride) & new_mask;
-                    if probe == start_position {
-                        // Doubling capacity leaves room for every existing entry.
-                        unreachable!("AuxMap full; no empty slots");
-                    }
-                }
-            }
-        }
-
-        self.entries = new_entries;
+        let new_entries = vec![Coupon::EMPTY; new_size].into_boxed_slice();
+        let old_entries = std::mem::replace(&mut self.entries, new_entries);
         self.lg_size = new_lg_size;
+
+        let config_k_mask = (1 << self.lg_config_k) - 1;
+        for entry in old_entries {
+            if entry.is_empty() {
+                continue;
+            }
+            let FindResult::Empty(idx) = self.find(entry.slot() & config_k_mask) else {
+                unreachable!("duplicate slot in aux map");
+            };
+            self.entries[idx] = entry;
+        }
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (u32, u8)> + '_ {
@@ -172,41 +158,6 @@ impl AuxMap {
     /// Returns an estimate of memory usage in bytes.
     pub fn estimated_size(&self) -> usize {
         self.entries.len() * size_of::<Coupon>()
-    }
-}
-
-pub struct AuxMapIter {
-    entries: std::vec::IntoIter<Coupon>,
-    config_k_mask: u32,
-}
-
-impl Iterator for AuxMapIter {
-    type Item = (u32, u8);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            match self.entries.next() {
-                Some(entry) if !entry.is_empty() => {
-                    let slot = entry.slot() & self.config_k_mask;
-                    let value = entry.value();
-                    return Some((slot, value));
-                }
-                Some(_) => continue,
-                None => return None,
-            }
-        }
-    }
-}
-
-impl IntoIterator for AuxMap {
-    type Item = (u32, u8);
-    type IntoIter = AuxMapIter;
-
-    fn into_iter(self) -> Self::IntoIter {
-        AuxMapIter {
-            entries: self.entries.into_vec().into_iter(),
-            config_k_mask: (1 << self.lg_config_k) - 1,
-        }
     }
 }
 

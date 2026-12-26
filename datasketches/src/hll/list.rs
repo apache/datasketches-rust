@@ -132,7 +132,7 @@ impl List {
 
         bytes.write_u8(coupon_count as u8);
 
-        bytes.write_u8(encode_mode_byte(CUR_MODE_LIST, hll_type as u8));
+        bytes.write_u8(encode_mode_byte(CUR_MODE_LIST, hll_type));
 
         for coupon in self.container.iter().take(coupon_count) {
             bytes.write_u32_le(coupon.raw());
