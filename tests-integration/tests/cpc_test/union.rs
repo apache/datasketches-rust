@@ -61,12 +61,114 @@ fn test_custom_seed() {
 
     let mut union = CpcUnion::with_seed(11, 123).unwrap();
     union.update(&sketch).unwrap();
+    let mut from_bytes = CpcUnion::with_seed(11, 123).unwrap();
+    from_bytes.update_bytes(&sketch.serialize()).unwrap();
+    assert_eq!(from_bytes.serialize(), union.serialize());
     let result = union.to_sketch();
     assert!(!result.is_empty());
     assert_that!(
         result.estimate(),
         near(3.0, RELATIVE_ERROR_FOR_LG_K_11 * 3.0)
     );
+}
+
+#[test]
+fn update_bytes_matches_deserialize_and_update() {
+    // Empty, Sparse, Hybrid, Pinned without and with a table, and Sliding.
+    let images = [0, 16, 64, 256, 1_500, 8_192].map(|items| {
+        let mut sketch = CpcSketch::new(8).unwrap();
+        for value in 0..items {
+            sketch.update(value);
+        }
+        sketch.serialize()
+    });
+
+    for lg_k in [6, 8, 10] {
+        // Start each merge with an empty union, a sparse accumulator, or a matrix.
+        for initial in [0, 3, 256] {
+            let mut prefix = CpcSketch::new(lg_k).unwrap();
+            for value in -initial..0 {
+                prefix.update(value);
+            }
+            let mut base = CpcUnion::new(lg_k).unwrap();
+            base.update_bytes(&prefix.serialize()).unwrap();
+            for bytes in &images {
+                let mut expected = CpcUnion::new(lg_k).unwrap();
+                expected.update(&prefix).unwrap();
+                expected
+                    .update(&CpcSketch::deserialize(bytes).unwrap())
+                    .unwrap();
+
+                let mut actual = base.clone();
+                actual.update_bytes(bytes).unwrap();
+                assert_eq!(actual.lg_k(), expected.lg_k());
+                assert_eq!(actual.serialize(), expected.serialize());
+            }
+        }
+    }
+}
+
+#[test]
+fn update_bytes_errors_leave_union_unchanged() {
+    let mut sparse = CpcSketch::new(8).unwrap();
+    for value in 0..16 {
+        sparse.update(value);
+    }
+    let mut pinned = CpcSketch::new(5).unwrap();
+    for value in 0..32 {
+        pinned.update(value);
+    }
+
+    // Shorten both the declared and actual lengths so the frame fits but the decoder runs
+    // out of bits partway through the table-only or window-only stream.
+    let mut pairs = sparse.serialize();
+    let mut window = pinned.serialize();
+    for bytes in [&mut pairs, &mut window] {
+        bytes[12..16].copy_from_slice(&1u32.to_le_bytes());
+        bytes.truncate(4 * usize::from(bytes[0]) + 4);
+    }
+    let mut invalid_column = sparse.serialize();
+    invalid_column[4] = 1;
+    // At lg_k = 4 and eight declared coupons, this word decodes to one 1 and 15 zeros.
+    let mut wrong_count = window.clone();
+    wrong_count[3] = 4;
+    wrong_count[8..12].copy_from_slice(&8u32.to_le_bytes());
+    let payload = 4 * usize::from(wrong_count[0]);
+    wrong_count[payload..].copy_from_slice(&1u32.to_le_bytes());
+    let mut trailing = pinned.serialize();
+    trailing.push(0);
+    let mut empty = CpcSketch::new(8).unwrap().serialize();
+    empty.push(0);
+    let mut other_seed = CpcSketch::with_seed(8, 123).unwrap();
+    let other_empty = other_seed.serialize();
+    other_seed.update(1);
+    let other_nonempty = other_seed.serialize();
+
+    for initial in [0, 3, 256] {
+        let mut sketch = CpcSketch::new(10).unwrap();
+        for value in 0..initial {
+            sketch.update(value);
+        }
+        let mut union = CpcUnion::new(10).unwrap();
+        union.update(&sketch).unwrap();
+        let before = union.serialize();
+        for (bytes, kind) in [
+            (&empty[..7], ErrorKind::InvalidData),
+            (&empty[..], ErrorKind::InvalidData),
+            (&pairs[..pairs.len() - 1], ErrorKind::InvalidData),
+            (&pairs[..], ErrorKind::InvalidData),
+            (&invalid_column[..], ErrorKind::InvalidData),
+            (&window[..], ErrorKind::InvalidData),
+            (&wrong_count[..], ErrorKind::InvalidData),
+            (&trailing[..], ErrorKind::InvalidData),
+            (&other_empty[..], ErrorKind::InvalidArgument),
+            (&other_nonempty[..], ErrorKind::InvalidArgument),
+        ] {
+            assert_eq!(union.update_bytes(bytes).unwrap_err().kind(), kind);
+            assert_eq!(union.lg_k(), 10);
+            assert_eq!(union.serialize(), before);
+        }
+    }
 }
 
 #[test]

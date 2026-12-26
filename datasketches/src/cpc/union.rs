@@ -67,21 +67,29 @@
 use std::fmt;
 use std::iter::Empty;
 
+use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
+use crate::codec::assert::insufficient_data;
 use crate::cpc::CpcSketch;
 use crate::cpc::DEFAULT_LG_K;
 use crate::cpc::Flavor;
 use crate::cpc::compression::PairEncoder;
+use crate::cpc::compression::decode_pairs;
+use crate::cpc::compression::decode_window;
+use crate::cpc::compression::decode_window_with;
 use crate::cpc::compression::determine_pseudo_phase;
+use crate::cpc::compression_data::COLUMN_PERMUTATIONS_FOR_DECODING;
 use crate::cpc::compression_data::COLUMN_PERMUTATIONS_FOR_ENCODING;
 use crate::cpc::count_bits_set_in_matrix;
 use crate::cpc::determine_correct_offset;
 use crate::cpc::determine_flavor;
 use crate::cpc::pair_table::PairTable;
+use crate::cpc::serialization::CompressedPreamble;
 use crate::cpc::serialization::serialize_compressed;
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::hash::DEFAULT_UPDATE_SEED;
+use crate::hash::check_seed_hash;
 use crate::hash::compute_seed_hash;
 
 /// Union operator for CPC sketches.
@@ -361,6 +369,200 @@ impl CpcUnion {
             }
         }
         Ok(())
+    }
+
+    /// Updates this union directly from one serialized [`CpcSketch`].
+    ///
+    /// # Errors
+    ///
+    /// Returns `InvalidArgument` if the serialized seed hash differs from this union's seed hash,
+    /// even for an empty sketch. Returns `InvalidData` for malformed or truncated input or trailing
+    /// bytes. An error leaves this union unchanged.
+    ///
+    /// # Cross-language compatibility
+    ///
+    /// Also accepts data serialized by other DataSketches implementations.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use datasketches::cpc::CpcSketch;
+    /// use datasketches::cpc::CpcUnion;
+    ///
+    /// let mut sketch = CpcSketch::new(12).unwrap();
+    /// sketch.update("apple");
+    /// let mut union = CpcUnion::new(12).unwrap();
+    /// union.update_bytes(&sketch.serialize()).unwrap();
+    /// assert_eq!(union.to_sketch().estimate(), 1.0);
+    /// ```
+    pub fn update_bytes(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        // Finish the whole-image check before committing any changes, including a reduction in K.
+        let (preamble, window_bytes, payload_bytes) =
+            BytesReader::decode_complete(bytes, "CPC", |cursor| {
+                let preamble = CompressedPreamble::read(cursor)?;
+                check_seed_hash(
+                    compute_seed_hash(self.seed, ErrorKind::InvalidArgument)?,
+                    preamble.seed_hash,
+                    "serialized CpcSketch",
+                    ErrorKind::InvalidArgument,
+                )?;
+                let (window_bytes, payload_bytes) = preamble.payload_lengths()?;
+                cursor
+                    .read_slice(payload_bytes)
+                    .map_err(insufficient_data("CPC compressed payload"))?;
+                Ok((preamble, window_bytes, payload_bytes))
+            })?;
+        let CompressedPreamble {
+            lg_k: src_lg_k,
+            flavor,
+            num_coupons,
+            table_num_entries,
+            window_offset,
+            ..
+        } = preamble;
+        if flavor == Flavor::Empty {
+            return Ok(());
+        }
+
+        let (window_data, table_data) = bytes[bytes.len() - payload_bytes..].split_at(window_bytes);
+        let mut pairs = decode_pairs(table_data, table_num_entries, src_lg_k)?;
+        let empty = matches!(&self.state, UnionState::Accumulator(sketch) if sketch.is_empty());
+        if flavor == Flavor::Sparse {
+            // Build the final table before reducing K, since table construction can fail.
+            let table = if empty && src_lg_k <= self.lg_k {
+                Some(PairTable::from_slots(
+                    src_lg_k,
+                    num_coupons,
+                    std::mem::take(&mut pairs),
+                )?)
+            } else {
+                None
+            };
+            if src_lg_k < self.lg_k {
+                self.reduce_k(src_lg_k);
+            }
+            if let UnionState::Accumulator(sketch) = &mut self.state {
+                sketch.merge_flag = true;
+                if let Some(table) = table {
+                    sketch.num_coupons = num_coupons;
+                    sketch.first_interesting_column = preamble.first_interesting_column;
+                    sketch.surprising_value_table = Some(table);
+                    return Ok(());
+                }
+                let mask = ((1u64 << (self.lg_k + 6)) - 1) as u32;
+                // Scatter sorted pairs to avoid long linear-probing runs.
+                let n = pairs.len().next_power_of_two();
+                let stride = ((0.6180339887498949 * n as f64) as usize) | 1;
+                let mut k = 0;
+                for _ in 0..n {
+                    if k < pairs.len() {
+                        sketch.row_col_update(pairs[k] & mask);
+                    }
+                    k = (k + stride) & (n - 1);
+                }
+                if sketch.flavor() > Flavor::Sparse {
+                    self.state = UnionState::BitMatrix(sketch.build_bit_matrix());
+                }
+                return Ok(());
+            }
+        }
+
+        if matches!(flavor, Flavor::Sparse | Flavor::Hybrid) {
+            let matrix = self.matrix_for_merge(src_lg_k);
+            let mask = matrix.len() - 1;
+            for pair in pairs {
+                matrix[(pair >> 6) as usize & mask] |= 1u64 << (pair & 63);
+            }
+            return Ok(());
+        }
+
+        let permutation = (flavor == Flavor::Sliding).then(|| {
+            let phase = determine_pseudo_phase(src_lg_k, num_coupons);
+            &COLUMN_PERMUTATIONS_FOR_DECODING[phase as usize]
+        });
+        let mut early_pairs = 0u64;
+        for &pair in &pairs {
+            let col = (pair & 63) as usize;
+            if col >= 56 {
+                return Err(Error::deserial(format!(
+                    "CPC {flavor:?} table pair column index is invalid: {pair}"
+                )));
+            }
+            if let (false, Some(permutation)) = (empty, permutation) {
+                let decoded_col = (permutation[col] + window_offset + 8) & 63;
+                early_pairs += u64::from(decoded_col < window_offset);
+            }
+        }
+        let late_pairs = pairs.len() as u64 - early_pairs;
+        let validate_count = |actual_coupons: u64| {
+            if actual_coupons != u64::from(num_coupons) {
+                return Err(Error::deserial(format!(
+                    "CPC decoded coupon count ({actual_coupons}) differs from num_coupons ({num_coupons})"
+                )));
+            }
+            Ok(())
+        };
+        let flip_mask = (1u64 << window_offset) - 1;
+        let mut pairs = pairs.into_iter().peekable();
+        // Resolve all surprises in the source row before folding it. A missing early coupon must
+        // never clear a bit contributed by another row or a previous input.
+        let mut source_word = |row: usize, byte: u8| {
+            let mut word = flip_mask | (u64::from(byte) << window_offset);
+            while let Some(pair) = pairs.next_if(|&pair| (pair >> 6) as usize == row) {
+                let col = (pair & 63) as usize;
+                if let Some(permutation) = permutation {
+                    word ^= 1u64 << ((permutation[col] + window_offset + 8) & 63);
+                } else {
+                    word |= 1u64 << (col + 8);
+                }
+            }
+            word
+        };
+
+        let new_lg_k = self.lg_k.min(src_lg_k);
+        let row_mask = (1usize << new_lg_k) - 1;
+        if empty {
+            let mut matrix = vec![0; 1 << new_lg_k];
+            let mut actual_coupons = 0u64;
+            decode_window_with(window_data, src_lg_k, num_coupons, |row, byte| {
+                let word = source_word(row, byte);
+                actual_coupons += u64::from(word.count_ones());
+                matrix[row & row_mask] |= word;
+            })?;
+            validate_count(actual_coupons)?;
+            self.lg_k = new_lg_k;
+            self.state = UnionState::BitMatrix(matrix);
+        } else {
+            let window = decode_window(window_data, src_lg_k, num_coupons)?;
+            let window_ones: u64 = window.iter().map(|&b| u64::from(b.count_ones())).sum();
+            // Pinned has no implicit early columns, so every pair adds a coupon.
+            let implicit_coupons = u64::from(window_offset) * (1u64 << src_lg_k);
+            let actual_coupons = implicit_coupons + window_ones + late_pairs - early_pairs;
+            validate_count(actual_coupons)?;
+            let matrix = self.matrix_for_merge(src_lg_k);
+            for (row, byte) in window.into_iter().enumerate() {
+                matrix[row & row_mask] |= source_word(row, byte);
+            }
+        }
+        Ok(())
+    }
+
+    fn matrix_for_merge(&mut self, src_lg_k: u8) -> &mut [u64] {
+        if let UnionState::Accumulator(sketch) = &self.state {
+            // Fold the accumulator straight into the destination at its final precision.
+            self.lg_k = self.lg_k.min(src_lg_k);
+            let mut matrix = vec![0; 1 << self.lg_k];
+            if !sketch.is_empty() {
+                or_table_into_matrix(&mut matrix, self.lg_k, sketch.surprising_value_table());
+            }
+            self.state = UnionState::BitMatrix(matrix);
+        } else if src_lg_k < self.lg_k {
+            self.reduce_k(src_lg_k);
+        }
+        let UnionState::BitMatrix(matrix) = &mut self.state else {
+            unreachable!()
+        };
+        matrix
     }
 
     fn reduce_k(&mut self, new_lg_k: u8) {

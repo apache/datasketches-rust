@@ -59,20 +59,36 @@ fn merge_partials(bencher: Bencher, src_lg_k: u8, dst_lg_k: u8) {
     });
 }
 
-fn merge_serialized_partials(bencher: Bencher, items_per_partition: u64) {
-    const LG_K: u8 = 21;
+const SERIALIZED_LG_K: u8 = 21;
+
+fn serialized_partials(items: u64) -> Vec<Vec<u8>> {
     // A distributed group receives encoded partial states and emits an encoded result.
-    let partials: Vec<_> = (0..4)
-        .map(|i| partial(LG_K, i * items_per_partition, items_per_partition).serialize())
-        .collect();
+    (0..4)
+        .map(|i| partial(SERIALIZED_LG_K, i * items, items).serialize())
+        .collect()
+}
+
+fn merge_serialized_partials(bencher: Bencher, items_per_partition: u64) {
+    let partials = serialized_partials(items_per_partition);
     bencher.bench_local(|| {
-        let mut union = CpcUnion::new(LG_K).unwrap();
+        let mut union = CpcUnion::new(SERIALIZED_LG_K).unwrap();
         for bytes in black_box(&partials) {
             union
                 .update(&CpcSketch::deserialize(bytes).unwrap())
                 .unwrap();
         }
         union.to_sketch().serialize()
+    });
+}
+
+fn merge_serialized_partials_bytes(bencher: Bencher, items_per_partition: u64) {
+    let partials = serialized_partials(items_per_partition);
+    bencher.bench_local(|| {
+        let mut union = CpcUnion::new(SERIALIZED_LG_K).unwrap();
+        for bytes in black_box(&partials) {
+            union.update_bytes(bytes).unwrap();
+        }
+        union.serialize()
     });
 }
 
@@ -96,6 +112,11 @@ pub fn register(runner: &mut Runner) {
             format!("cpc::union::merge_serialized_partials/lg21/{items}"),
             rounds,
             |b| merge_serialized_partials(b, items),
+        );
+        runner.case(
+            format!("cpc::union::merge_serialized_partials_bytes/lg21/{items}"),
+            rounds,
+            |b| merge_serialized_partials_bytes(b, items),
         );
     }
 }

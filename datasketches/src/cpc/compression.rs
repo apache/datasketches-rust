@@ -246,19 +246,29 @@ pub fn decode_pairs(data: &[u8], num_pairs: u32, lg_k: u8) -> Result<Vec<u32>, E
 
 pub fn decode_window(data: &[u8], lg_k: u8, num_coupons: u32) -> Result<Vec<u8>, Error> {
     let mut window = vec![0; 1 << lg_k];
+    decode_window_with(data, lg_k, num_coupons, |row, byte| window[row] = byte)?;
+    Ok(window)
+}
+
+pub fn decode_window_with(
+    data: &[u8],
+    lg_k: u8,
+    num_coupons: u32,
+    mut on_byte: impl FnMut(usize, u8),
+) -> Result<(), Error> {
     let pseudo_phase = determine_pseudo_phase(lg_k, num_coupons);
     let decoding_table = &DECODING_TABLES_FOR_HIGH_ENTROPY_BYTE[pseudo_phase as usize];
     let mut bits = BitReader::new(data);
 
-    for byte in &mut window {
+    for row in 0..1 << lg_k {
         // These 12 bits will include an entire Huffman codeword.
         let peek12 = bits.peek(12)?;
         let lookup = decoding_table[peek12 as usize];
         let code_word_length = (lookup >> 8) as u8;
-        *byte = (lookup & 0xff) as u8;
+        on_byte(row, (lookup & 0xff) as u8);
         bits.consume(code_word_length);
     }
-    Ok(window)
+    Ok(())
 }
 
 struct BitReader<'a> {

@@ -18,6 +18,7 @@ All significant changes to this project will be documented in this file.
 
 ### New features
 
+* Add `CpcUnion::update_bytes` to merge serialized `CpcSketch` images directly into a union without constructing an intermediate `CpcSketch`.
 * Add `kolmogorov_smirnov::{distance, threshold, test}` to compare distributions within and across KLL and Classic Quantiles sketches.
 * Add `TupleSketchView::filter` to create a compact Tuple sketch from entries matching a summary predicate while preserving sampling metadata.
 * Add `aos` (`ArrayOfStringsSketch`, `ArrayOfStringsUnion`, `ArrayOfStringsIntersection`, `ArrayOfStringsANotB`, `ArrayOfStringsSummary`, and `CompactArrayOfStringsSketch`) for Theta distinct-count estimation with a variable-size array of UTF-8 string summaries attached to each retained key, sharing the compact Tuple binary format with DataSketches Java, C++, and Go, including cross-language multi-string key hashing.
