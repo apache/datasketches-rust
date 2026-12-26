@@ -31,18 +31,12 @@ Use `--peers-only` to select workloads with an external implementation. This exc
 
 ```shell
 cargo x bench -- --peers-only --list
-cargo x bench -- hll:: --peers-only --repeat 5 --raw
 cargo x bench -- xor:: --peers-only --repeat 5 --raw
-cargo x bench -- hll::update:: 1000000 --peers-only --rounds 120 --raw
 ```
 
 Register single workloads with `Runner::case`, DataSketches alternatives with `Runner::compare`, and comparisons across libraries with `Runner::compare_peers`. Put the DataSketches reference first.
 
-The HLL comparisons follow the [simple_hll workloads](https://github.com/sundy-li/simple_hll/tree/6f44b7b3e145a84a16d859f515c5cba43228db0f/benches). Both libraries use precision 14 with 16,384 one-byte dense registers. Each library uses its own default hash, estimator and wire format. Each repetition includes input preparation once. Each round builds a fresh result.
-
-* Compare the one-read and 32-read rows at the same input size to see how repeated estimates affect build cost.
-* The last command above runs the million-value raw and prehashed builds for the same number of rounds. Prehashed builds reuse 32-bit DataSketches coupons or 64-bit simple_hll hashes. Their memory traffic and remaining register work differ, so the time saved includes more than hashing.
-* Merge workloads prepare 64 disjoint partial sketches once per repetition. Serialized merges read DataSketches bytes through `HllSketch::deserialize` or Borsh bytes through `merge_borsh_reader`.
+The HLL `lg_k = 14` workloads (`HllType::Hll8`) cover single-stream updates, repeated estimates, grouped small-cardinality aggregation, and 64-way partial merges in memory and over serialized bytes. Each repetition prepares inputs once, and each round builds a fresh result.
 
 The XOR comparisons use `xorf` with the same fingerprint width and precomputed hashes. Construction with duplicates includes the caller's deduplication cost.
 
