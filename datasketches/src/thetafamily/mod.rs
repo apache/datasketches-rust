@@ -22,6 +22,8 @@ pub mod aos;
 mod common;
 #[cfg(any(feature = "aos", feature = "theta", feature = "tuple"))]
 mod entry;
+#[cfg(any(feature = "theta", feature = "tuple"))]
+pub mod jaccard_similarity;
 #[cfg(feature = "theta")]
 pub mod theta;
 #[cfg(feature = "tuple")]

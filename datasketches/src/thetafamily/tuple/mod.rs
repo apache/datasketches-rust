@@ -29,6 +29,8 @@
 //! existing one. Choose a combiner compatible with the input summaries. For example, merging
 //! per-key maxima requires taking the maximum across sketches.
 //!
+//! Use [`Jaccard`](crate::jaccard_similarity::Jaccard) to compare key sets across Theta and Tuple sketches.
+//!
 //! # Cross-language hashing
 //!
 //! For cross-language use, apply the following input conventions:
@@ -53,7 +55,6 @@
 mod a_not_b;
 mod hash_table;
 mod intersection;
-mod jaccard_similarity;
 mod serialization;
 mod sketch;
 mod union;
@@ -61,10 +62,11 @@ mod union;
 pub use self::a_not_b::TupleANotB;
 pub use self::hash_table::TupleEntry;
 pub use self::intersection::TupleIntersection;
-pub use self::jaccard_similarity::TupleJaccardSimilarity;
 pub use self::sketch::CompactTupleSketch;
 pub use self::sketch::TupleSketch;
 pub use self::sketch::TupleSketchBuilder;
 pub use self::sketch::TupleSketchView;
 pub use self::union::TupleUnion;
 pub use self::union::TupleUnionBuilder;
+#[doc(no_inline)]
+pub use crate::jaccard_similarity::Jaccard as TupleJaccardSimilarity;

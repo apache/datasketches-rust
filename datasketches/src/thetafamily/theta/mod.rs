@@ -30,6 +30,8 @@
 //! * [`ThetaSketch`]: Mutable sketch for building from input data.
 //! * [`CompactThetaSketch`]: Immutable sketch with a compact memory layout.
 //!
+//! Use [`Jaccard`](crate::jaccard_similarity::Jaccard) to compare key sets across Theta and Tuple sketches.
+//!
 //! # Cross-language hashing
 //!
 //! For cross-language use, apply the following input conventions:
@@ -54,7 +56,6 @@
 mod a_not_b;
 mod hash_table;
 mod intersection;
-mod jaccard_similarity;
 mod serialization;
 mod sketch;
 mod union;
@@ -62,10 +63,11 @@ mod union;
 pub use self::a_not_b::ThetaANotB;
 pub use self::hash_table::ThetaEntry;
 pub use self::intersection::ThetaIntersection;
-pub use self::jaccard_similarity::ThetaJaccardSimilarity;
 pub use self::sketch::CompactThetaSketch;
 pub use self::sketch::ThetaSketch;
 pub use self::sketch::ThetaSketchBuilder;
 pub use self::sketch::ThetaSketchView;
 pub use self::union::ThetaUnion;
 pub use self::union::ThetaUnionBuilder;
+#[doc(no_inline)]
+pub use crate::jaccard_similarity::Jaccard as ThetaJaccardSimilarity;

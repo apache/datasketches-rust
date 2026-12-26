@@ -105,6 +105,8 @@ mod thetafamily;
 pub use self::thetafamily::aod;
 #[cfg(feature = "aos")]
 pub use self::thetafamily::aos;
+#[cfg(any(feature = "theta", feature = "tuple"))]
+pub use self::thetafamily::jaccard_similarity;
 #[cfg(feature = "theta")]
 pub use self::thetafamily::theta;
 #[cfg(feature = "tuple")]
