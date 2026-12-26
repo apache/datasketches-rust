@@ -68,6 +68,7 @@ use std::fmt;
 use std::iter::Empty;
 
 use crate::codec::BytesWriter;
+use crate::common::NumStdDev;
 use crate::cpc::CpcSketch;
 use crate::cpc::DEFAULT_LG_K;
 use crate::cpc::Flavor;
@@ -77,6 +78,7 @@ use crate::cpc::compression_data::COLUMN_PERMUTATIONS_FOR_ENCODING;
 use crate::cpc::count_bits_set_in_matrix;
 use crate::cpc::determine_correct_offset;
 use crate::cpc::determine_flavor;
+use crate::cpc::estimator;
 use crate::cpc::pair_table::PairTable;
 use crate::cpc::serialization::serialize_compressed;
 use crate::error::Error;
@@ -87,6 +89,7 @@ use crate::hash::compute_seed_hash;
 /// Union operator for CPC sketches.
 #[derive(Clone)]
 pub struct CpcUnion {
+    lg_max_k: u8,
     // Effective precision can decrease when merging a smaller sketch.
     lg_k: u8,
     seed: u64,
@@ -134,7 +137,17 @@ impl CpcUnion {
     pub fn with_seed(lg_k: u8, seed: u64) -> Result<Self, Error> {
         let sketch = CpcSketch::with_seed(lg_k, seed)?;
         let state = UnionState::Accumulator(sketch);
-        Ok(Self { lg_k, seed, state })
+        Ok(Self {
+            lg_max_k: lg_k,
+            lg_k,
+            seed,
+            state,
+        })
+    }
+
+    /// Returns the maximum `lg_k` configured at construction.
+    pub fn lg_max_k(&self) -> u8 {
+        self.lg_max_k
     }
 
     /// Returns the current `lg_k`.
@@ -143,6 +156,93 @@ impl CpcUnion {
     /// be less than what the union object was configured with.
     pub fn lg_k(&self) -> u8 {
         self.lg_k
+    }
+
+    /// Returns whether the union is empty.
+    pub fn is_empty(&self) -> bool {
+        match &self.state {
+            UnionState::Accumulator(sketch) => sketch.is_empty(),
+            UnionState::BitMatrix(matrix) => matrix.iter().all(|&word| word == 0),
+        }
+    }
+
+    /// Returns the estimated number of distinct items in the union.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use datasketches::common::NumStdDev;
+    /// use datasketches::cpc::CpcSketch;
+    /// use datasketches::cpc::CpcUnion;
+    ///
+    /// let mut sketch = CpcSketch::new(12).unwrap();
+    /// sketch.update("apple");
+    /// let mut union = CpcUnion::new(12).unwrap();
+    /// union.update(&sketch).unwrap();
+    ///
+    /// let estimate = union.estimate();
+    /// assert!(union.lower_bound(NumStdDev::Two) <= estimate);
+    /// assert!(estimate <= union.upper_bound(NumStdDev::Two));
+    /// ```
+    pub fn estimate(&self) -> f64 {
+        match &self.state {
+            UnionState::Accumulator(sketch) => sketch.estimate(),
+            UnionState::BitMatrix(matrix) => {
+                estimator::estimate(true, 0.0, self.lg_k, count_bits_set_in_matrix(matrix))
+            }
+        }
+    }
+
+    /// Returns the lower confidence bound on the cardinality at `num_std_dev` standard deviations.
+    pub fn lower_bound(&self, num_std_dev: NumStdDev) -> f64 {
+        match &self.state {
+            UnionState::Accumulator(sketch) => sketch.lower_bound(num_std_dev),
+            UnionState::BitMatrix(matrix) => estimator::lower_bound(
+                true,
+                0.0,
+                self.lg_k,
+                count_bits_set_in_matrix(matrix),
+                num_std_dev,
+            ),
+        }
+    }
+
+    /// Returns the upper confidence bound on the cardinality at `num_std_dev` standard deviations.
+    pub fn upper_bound(&self, num_std_dev: NumStdDev) -> f64 {
+        match &self.state {
+            UnionState::Accumulator(sketch) => sketch.upper_bound(num_std_dev),
+            UnionState::BitMatrix(matrix) => estimator::upper_bound(
+                true,
+                0.0,
+                self.lg_k,
+                count_bits_set_in_matrix(matrix),
+                num_std_dev,
+            ),
+        }
+    }
+
+    /// Clears the union and restores its original `lg_k` while preserving the seed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use datasketches::cpc::CpcSketch;
+    /// use datasketches::cpc::CpcUnion;
+    ///
+    /// let mut sketch = CpcSketch::new(10).unwrap();
+    /// sketch.update("apple");
+    /// let mut union = CpcUnion::new(12).unwrap();
+    /// union.update(&sketch).unwrap();
+    /// assert_eq!(union.lg_k(), 10);
+    ///
+    /// union.reset();
+    /// assert!(union.is_empty());
+    /// assert_eq!(union.lg_k(), union.lg_max_k());
+    /// ```
+    pub fn reset(&mut self) {
+        self.lg_k = self.lg_max_k;
+        self.state =
+            UnionState::Accumulator(CpcSketch::with_seed(self.lg_max_k, self.seed).unwrap());
     }
 
     /// Returns the union result as a new sketch.
@@ -416,6 +516,7 @@ impl fmt::Debug for CpcUnion {
         };
 
         f.debug_struct("CpcUnion")
+            .field("lg_max_k", &self.lg_max_k)
             .field("lg_k", &self.lg_k())
             .field("seed", &self.seed)
             .field("state", &state)
