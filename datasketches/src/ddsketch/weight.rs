@@ -24,6 +24,7 @@ use crate::codec::assert::insufficient_data;
 use crate::codec::varint::decode_uvarint64;
 use crate::codec::varint::encode_uvarint64;
 use crate::codec::varint::uvarint64_size;
+use crate::common::quantile::lower_quantile_index;
 use crate::ddsketch::serialization::decode_varfloat64;
 use crate::ddsketch::serialization::encode_varfloat64;
 use crate::ddsketch::serialization::varfloat64_size;
@@ -134,8 +135,7 @@ impl DdSketchWeightOps for u64 {
 
     #[inline]
     fn target_rank(rank: f64, total: Self) -> Self {
-        debug_assert!(total > 0);
-        quantile_target_index(rank, total - 1)
+        lower_quantile_index(rank, total)
     }
 
     #[inline]
@@ -337,37 +337,5 @@ impl DdSketchWeightOps for f64 {
             )));
         }
         Ok(())
-    }
-}
-
-#[inline]
-fn quantile_target_index(rank: f64, last: u64) -> u64 {
-    if rank == 0.0 || last == 0 {
-        return 0;
-    }
-    if rank == 1.0 {
-        return last;
-    }
-    if last <= MAX_EXACT_F64_INT {
-        // When `last < 2^53`, `last as f64` is exact; evaluating the `f64` product matches
-        // `sketches-java` (`(int) (q * (count - 1))`) so decimal ranks such as `0.95 * 100.0 ==
-        // 95.0` select item 95 rather than truncating the slightly smaller binary value of `0.95`
-        // to item 94.
-        return ((rank * (last as f64)).floor() as u64).min(last);
-    }
-    // Multiply the exact 53-bit IEEE 754 significand by `last` in u128 before shifting so ranks
-    // retain full precision when `total_weight` exceeds 2^53.
-    let bits = rank.to_bits();
-    let biased_exp = ((bits >> 52) & 0x7ff) as u32;
-    if biased_exp == 0 {
-        return 0;
-    }
-    let significand = (bits & 0x000f_ffff_ffff_ffff) | (1_u64 << 52);
-    let product = u128::from(significand) * u128::from(last);
-    let shift = 1075 - biased_exp;
-    if shift >= 128 {
-        0
-    } else {
-        (product >> shift) as u64
     }
 }

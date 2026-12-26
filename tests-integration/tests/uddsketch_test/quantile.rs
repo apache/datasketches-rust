@@ -17,35 +17,6 @@
 
 use datasketches::uddsketch::UddSketch;
 
-fn exact_lower_quantile_index(rank: f64, len: usize) -> usize {
-    const MAX_EXACT_F64_INT: u64 = (1_u64 << 53) - 1;
-
-    let last = (len - 1) as u64;
-    if rank <= 0.0 || last == 0 {
-        return 0;
-    }
-    if rank >= 1.0 {
-        return last as usize;
-    }
-    if last <= MAX_EXACT_F64_INT {
-        return ((rank * (last as f64)).floor() as u64).min(last) as usize;
-    }
-
-    let bits = rank.to_bits();
-    let biased_exp = ((bits >> 52) & 0x7ff) as u32;
-    if biased_exp == 0 {
-        return 0;
-    }
-    let significand = (bits & 0x000f_ffff_ffff_ffff) | (1_u64 << 52);
-    let product = u128::from(significand) * u128::from(last);
-    let shift = 1075 - biased_exp;
-    if shift >= 128 {
-        0
-    } else {
-        ((product >> shift) as u64).min(last) as usize
-    }
-}
-
 fn assert_within_bound(estimate: f64, exact: f64, alpha: f64) {
     if exact == 0.0 {
         assert_eq!(estimate, 0.0);
@@ -132,7 +103,7 @@ fn quantile_satisfies_relative_error_bound_across_distributions_and_minimum_budg
             for (idx, &q) in ranks.iter().enumerate() {
                 let single = sketch.quantile(q).unwrap().unwrap();
                 assert_eq!(single.to_bits(), batch[idx].to_bits());
-                let exact_idx = exact_lower_quantile_index(q, sorted.len());
+                let exact_idx = (q * (sorted.len() - 1) as f64) as usize;
                 assert_within_bound(single, sorted[exact_idx], alpha);
             }
 
