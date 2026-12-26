@@ -150,7 +150,7 @@ fn read_u64_le(bytes: &[u8]) -> u64 {
 ))]
 #[inline(always)]
 fn read_u128_le_partial(bytes: &[u8]) -> u128 {
-    debug_assert!(bytes.len() < 16);
+    debug_assert!(bytes.len() <= 16);
     if bytes.len() > 8 {
         let low = u128::from(read_u64_le(&bytes[..8]));
         let high = u128::from(read_u64_le_partial(&bytes[8..]));

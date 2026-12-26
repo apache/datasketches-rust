@@ -184,17 +184,8 @@ impl Iterator for AuxMapIter {
     type Item = (u32, u8);
 
     fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            match self.entries.next() {
-                Some(entry) if !entry.is_empty() => {
-                    let slot = entry.slot() & self.config_k_mask;
-                    let value = entry.value();
-                    return Some((slot, value));
-                }
-                Some(_) => continue,
-                None => return None,
-            }
-        }
+        let entry = self.entries.find(|entry| !entry.is_empty())?;
+        Some((entry.slot() & self.config_k_mask, entry.value()))
     }
 }
 

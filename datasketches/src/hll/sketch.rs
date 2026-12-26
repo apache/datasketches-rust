@@ -122,8 +122,7 @@ impl HllSketch {
     /// Returns the target HLL type for this sketch.
     pub fn target_type(&self) -> HllType {
         match &self.mode {
-            Mode::List { hll_type, .. } => *hll_type,
-            Mode::Set { hll_type, .. } => *hll_type,
+            Mode::List { hll_type, .. } | Mode::Set { hll_type, .. } => *hll_type,
             Mode::Array4(_) => HllType::Hll4,
             Mode::Array6(_) => HllType::Hll6,
             Mode::Array8(_) => HllType::Hll8,

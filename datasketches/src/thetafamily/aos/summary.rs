@@ -93,7 +93,7 @@ impl ArrayOfStringsSummary {
     /// per-entry overhead.
     pub fn heap_size(&self) -> usize {
         self.values.len() * size_of::<String>()
-            + self.values.iter().map(|s| s.capacity()).sum::<usize>()
+            + self.values.iter().map(String::capacity).sum::<usize>()
     }
 }
 

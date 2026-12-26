@@ -456,8 +456,7 @@ impl CpcSketch {
             + self
                 .surprising_value_table
                 .as_ref()
-                .map(|t| t.estimated_size())
-                .unwrap_or(0)
+                .map_or(0, PairTable::estimated_size)
     }
 }
 
