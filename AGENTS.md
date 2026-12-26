@@ -91,9 +91,9 @@ cargo run --release --package datagen -- --output-dir target/snapshots --sketch 
 
 - Describe types with noun phrases and API behavior with third-person present-tense verbs such as `Creates`, `Updates`, and `Returns`.
 - End summary sentences with punctuation, and format Rust identifiers, literals, and numeric ranges as inline code.
-- Use public names in rustdoc prose and link labels. Keep `crate::`, `super::`, and `self::` in link destinations only, as in ``[`kolmogorov_smirnov`](crate::kolmogorov_smirnov)``.
-- Reserve `#[doc(alias = "...")]` for substantially different names used by other DataSketches implementations or earlier Rust releases. Skip invented synonyms and aliases that differ only in case or underscores.
-- Join the lines of each rustdoc paragraph before running nightly rustfmt. Preserve paragraph breaks, list structure, and code blocks.
+- Use public names in prose and link labels. Keep `crate::`, `super::`, and `self::` in link destinations only.
+- Reserve `#[doc(alias = "...")]` for substantially different names in other DataSketches implementations or earlier Rust releases.
+- Reflow edited rustdoc paragraphs close to the line width, keeping inline code and links intact.
 - Put contract and compatibility sections before examples. When applicable, order sections as `# Deserializers`, `# Errors`, `# Panics`, `# Cross-language compatibility`, and `# Examples`, including only sections that apply.
 - Document return values and error conditions on the relevant methods rather than repeating them in crate or module overviews.
 - Describe this crate's own capabilities and contracts in language-neutral terms first. Name another implementation (`DataSketches Java`, `DataSketches C++`, `DataSketches Go`, or `DataSketches Python`) only when documenting interoperability requirements, format variants, or behavior differences; retain repository references such as `datasketches-java` in internal code comments.

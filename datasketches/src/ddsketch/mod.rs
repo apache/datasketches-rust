@@ -17,12 +17,12 @@
 
 //! DDSketch implementation for estimating quantiles with relative-value error guarantees.
 //!
-//! [`DdSketch`] is a mergeable quantile sketch over finite `f64` streams based on [DDSketch: A Fast
-//! and Fully-Mergeable Quantile Sketch with Relative-Error Guarantees][paper] by Charles Masson,
-//! Jee E. Rim, and Homin K. Lee. Unlike rank-accurate sketches such as KLL and REQ, DDSketch bounds
-//! relative error in value space: for a configured `relative_accuracy` `alpha`, any quantile
-//! outside the zero bucket (`|value| > zero_threshold`) whose bucket has not been collapsed is
-//! approximated within `alpha * |value|`.
+//! [`DdSketch`] is a mergeable quantile sketch over finite `f64` streams based on
+//! [DDSketch: A Fast and Fully-Mergeable Quantile Sketch with Relative-Error Guarantees][paper]
+//! by Charles Masson, Jee E. Rim, and Homin K. Lee. Unlike rank-accurate sketches such as KLL and
+//! REQ, DDSketch bounds relative error in value space: for a configured `relative_accuracy`
+//! `alpha`, any quantile outside the zero bucket (`|value| > zero_threshold`) whose bucket has not
+//! been collapsed is approximated within `alpha * |value|`.
 //!
 //! Positive and negative magnitudes are mapped to integer bucket indices by a configurable
 //! [`MappingKind`] (cubic significand interpolation by default, or linear interpolation / exact

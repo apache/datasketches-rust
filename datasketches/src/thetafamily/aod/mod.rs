@@ -44,10 +44,10 @@
 //! `ArrayOfNumbersSketch<f32>` corresponds to `array_tuple_sketch<array<float>>` in DataSketches
 //! C++ and `ArrayOfNumbersSketch[float32]` in DataSketches Go.
 //!
-//! * Interchange uses the compact ArrayOfNumbers binary format (`Family::TUPLE`, `sketch_type =
-//!   3`). DataSketches Java's updatable `ArrayOfDoublesUpdatableSketch.toByteArray()` (`sketch_type
-//!   = 2`) and `ArrayOfDoublesUnion.toByteArray()` (`sketch_type = 4`) must be compacted via
-//!   `.compact()` or `.getResult()` before deserializing in Rust, C++, or Go.
+//! * Interchange uses the compact ArrayOfNumbers format (`Family::TUPLE`, `sketch_type = 3`).
+//!   DataSketches Java's `ArrayOfDoublesUpdatableSketch.toByteArray()` (`sketch_type = 2`) and
+//!   `ArrayOfDoublesUnion.toByteArray()` (`sketch_type = 4`) must be compacted via `.compact()` or
+//!   `.getResult()` before deserializing in Rust, C++, or Go.
 //! * DataSketches Java supports only `f64` and reads `num_values` as a signed byte, accepting only
 //!   `1..=127`. Values in `128..=255`, and all `f32` images, can be exchanged with DataSketches C++
 //!   and Go, but not DataSketches Java.

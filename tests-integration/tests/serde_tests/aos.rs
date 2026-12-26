@@ -504,13 +504,13 @@ fn non_canonical_empty_images_are_rejected_by_frame_decoder() {
     assert_eq!(error.kind(), ErrorKind::InvalidData);
 }
 
-/// The canonical empty serial-version-3 preamble is checked against the full upstream mask shared
-/// with DataSketches C++ `check_empty_v3` and Java `checkEmptyPre0`: pre_longs, serial version,
-/// family, sketch type, the unused byte 4, and the read-only/empty/compact flags must match
-/// exactly; the reserved, single-item, and high two flag bits must be clear; the ordered flag and
-/// the seed hash are ignored. The canonical Java empty image used by this test is `[1, 3, 9, 1, 0,
-/// 0x0E, 0, 0]` (no ordered flag); the canonical C++/Rust/Go empties set ordered (`0x1E`). Both
-/// decode, and so do Go empties carrying a nonzero seed hash.
+/// The canonical empty serial-version-3 preamble is checked against the full upstream mask
+/// shared with DataSketches C++ `check_empty_v3` and Java `checkEmptyPre0`: pre_longs, serial
+/// version, family, sketch type, the unused byte 4, and the read-only/empty/compact flags must
+/// match exactly; the reserved, single-item, and high two flag bits must be clear; the ordered
+/// flag and the seed hash are ignored. The canonical Java empty image used by this test is
+/// `[1, 3, 9, 1, 0, 0x0E, 0, 0]` (no ordered flag); the canonical C++/Rust/Go empties set ordered
+/// (`0x1E`). Both decode, and so do Go empties carrying a nonzero seed hash.
 #[test]
 fn canonical_empty_v3_preamble_mask_is_enforced() {
     // Legal empties: ordered flag absent (Java) or present (C++/Rust/Go), seed hash zero or not.

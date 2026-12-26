@@ -273,8 +273,8 @@ where
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`, even if the sketch is
-    /// empty.
+    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`,
+    /// even if the sketch is empty.
     pub fn quantile(&self, rank: f64, criteria: SearchCriteria) -> Result<Option<T>, Error> {
         validate_rank(rank)?;
         if self.is_empty() {
@@ -299,8 +299,8 @@ where
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`, even if the sketch is
-    /// empty.
+    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`,
+    /// even if the sketch is empty.
     pub fn quantiles(
         &self,
         ranks: &[f64],
@@ -325,8 +325,8 @@ where
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if the split points are not strictly increasing, even if the
-    /// sketch is empty.
+    /// Returns `InvalidArgument` if the split points are not strictly increasing,
+    /// even if the sketch is empty.
     pub fn pmf(
         &self,
         split_points: &[T],
@@ -342,8 +342,8 @@ where
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if the split points are not strictly increasing, even if the
-    /// sketch is empty.
+    /// Returns `InvalidArgument` if the split points are not strictly increasing,
+    /// even if the sketch is empty.
     pub fn cdf(
         &self,
         split_points: &[T],
@@ -467,8 +467,8 @@ where
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`, even if the sketch is
-    /// empty.
+    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`,
+    /// even if the sketch is empty.
     pub fn rank_lower_bound(&self, rank: f64, num_std_dev: NumStdDev) -> Result<f64, Error> {
         validate_rank(rank)?;
         Ok(self.compute_rank_lower_bound(
@@ -487,8 +487,8 @@ where
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`, even if the sketch is
-    /// empty.
+    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`,
+    /// even if the sketch is empty.
     pub fn rank_upper_bound(&self, rank: f64, num_std_dev: NumStdDev) -> Result<f64, Error> {
         validate_rank(rank)?;
         Ok(self.compute_rank_upper_bound(

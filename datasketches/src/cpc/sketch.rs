@@ -576,8 +576,8 @@ impl CpcSketch {
     ///
     /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
     /// to decode a single frame from a concatenated or padded buffer, or [`Self::deserialize_with`]
-    /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
-    /// seed.
+    /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply
+    /// a custom hash seed.
     ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
@@ -613,8 +613,8 @@ impl CpcSketch {
     /// Deserializes one self-delimiting sketch frame from the front of `bytes` using the default
     /// hash seed, returning the decoded sketch and the remaining unread bytes.
     ///
-    /// Use [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
-    /// seed.
+    /// Use [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply
+    /// a custom hash seed.
     ///
     /// # Errors
     ///

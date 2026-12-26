@@ -211,8 +211,8 @@ fn log2_q52(value: f64) -> i64 {
     i64::from(exp) * LOG_UNIT + ANCHOR_LOG2_Q52[seg as usize] + delta_q52
 }
 
-/// Evaluates `floor(2 * atanh(alpha) * log2(e) * 2^52)` for `0 < alpha < 0.25` without `(1 + alpha)
-/// / (1 - alpha)` cancellation at tiny `alpha`.
+/// Evaluates `floor(2 * atanh(alpha) * log2(e) * 2^52)` for `0 < alpha < 0.25` without
+/// `(1 + alpha) / (1 - alpha)` cancellation at tiny `alpha`.
 fn atanh_log2_q52_wide(alpha: f64) -> i64 {
     const COEFFS: [f64; 13] = [
         1.0,

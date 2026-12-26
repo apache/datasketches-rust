@@ -297,9 +297,9 @@ impl XorFilter {
     ///
     /// Use [`XorFilterBuilder`] instead when inputs may contain duplicates or unhashed values.
     ///
-    /// Starting from seed `0`, construction tries up to `100` internal mixing seeds derived from it
-    /// until it finds a valid peeling layout. The same set of distinct hashes and filter type
-    /// produce the same filter regardless of input order. Query with
+    /// Starting from seed `0`, construction tries up to `100` internal mixing seeds derived
+    /// from it until it finds a valid peeling layout. The same set of distinct hashes
+    /// and filter type produce the same filter regardless of input order. Query with
     /// [`contains_hash`](Self::contains_hash) using the same hash function.
     ///
     /// # Errors

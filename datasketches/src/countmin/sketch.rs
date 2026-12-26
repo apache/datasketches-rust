@@ -525,8 +525,8 @@ impl<T: CountMinValue> CountMinSketch<T> {
     ///
     /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
     /// to decode a single frame from a concatenated or padded buffer, or [`Self::deserialize_with`]
-    /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
-    /// seed.
+    /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply
+    /// a custom hash seed.
     ///
     /// Also accepts data serialized by other DataSketches implementations when using `i64` counters
     /// and the current format. Legacy version 1 images are also accepted; they retain their
@@ -592,8 +592,8 @@ impl<T: CountMinValue> CountMinSketch<T> {
     /// Deserializes one self-delimiting sketch frame from the front of `bytes` using the default
     /// hash seed, returning the decoded sketch and the remaining unread bytes.
     ///
-    /// Use [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
-    /// seed.
+    /// Use [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply
+    /// a custom hash seed.
     ///
     /// # Errors
     ///
@@ -795,8 +795,8 @@ impl<T: UnsignedCountMinValue> CountMinSketch<T> {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` without modifying the sketch if `decay` is NaN or outside `(0.0,
-    /// 1.0]`.
+    /// Returns `InvalidArgument` without modifying the sketch if `decay` is NaN or
+    /// outside `(0.0, 1.0]`.
     ///
     /// # Examples
     ///

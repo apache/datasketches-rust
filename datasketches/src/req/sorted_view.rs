@@ -133,8 +133,8 @@ where
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`, even if the view is
-    /// empty.
+    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`,
+    /// even if the view is empty.
     pub fn quantile(&self, rank: f64, criteria: SearchCriteria) -> Result<Option<T>, Error> {
         validate_rank(rank)?;
         Ok(self.quantile_at_valid_rank(rank, criteria))
@@ -191,8 +191,8 @@ where
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if the split points are not strictly increasing, even if the view
-    /// is empty.
+    /// Returns `InvalidArgument` if the split points are not strictly increasing,
+    /// even if the view is empty.
     pub fn pmf(
         &self,
         split_points: &[T],
@@ -209,8 +209,8 @@ where
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if the split points are not strictly increasing, even if the view
-    /// is empty.
+    /// Returns `InvalidArgument` if the split points are not strictly increasing,
+    /// even if the view is empty.
     pub fn cdf(
         &self,
         split_points: &[T],
