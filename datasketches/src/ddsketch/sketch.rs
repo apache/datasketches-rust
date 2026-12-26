@@ -534,6 +534,8 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// unknown (decoded from a bare compatibility image without summary blocks) makes `self`'s
     /// [`min_value`](Self::min_value), [`max_value`](Self::max_value), and [`sum`](Self::sum)
     /// `None` and disables quantile clamping until [`reset`](Self::reset) is called.
+    /// Exact summary statistics in `other` contribute to the merged summary even if all its bucket
+    /// weights rounded to zero.
     ///
     /// # Errors
     ///
@@ -577,8 +579,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
             )));
         }
 
-        if other.is_empty() {
-            self.summary.merge_non_empty(other.summary);
+        if matches!(other.summary, SummaryState::Empty) {
             return Ok(());
         }
 
@@ -896,6 +897,10 @@ impl<W: DdSketchWeight> DdSketch<W> {
 
     /// Serializes this sketch in Datadog's compact binary format.
     ///
+    /// For `f64` weights, `varfloat64` rounds each bucket weight and the total independently to the
+    /// precision of `v + 1.0`. Weights at or below `2^-53` round to `0.0`. Exact summary bounds and
+    /// the sum are retained even when all buckets round to zero.
+    ///
     /// # Errors
     ///
     /// For `u64` weights, returns
@@ -903,23 +908,25 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// [`zero_weight`](Self::zero_weight), any retained bucket weight, or (when exact summary
     /// statistics are present) [`total_weight`](Self::total_weight) exceeds `2^53 - 1`
     /// (`9_007_199_254_740_991`), the maximum integer representable without rounding in Datadog's
-    /// compact binary format's `v + 1.0` floating-point counter encoding. For `f64` weights, counts
-    /// are encoded directly with `varfloat64` (`v + 1.0`), which rounds fractional weights to the
-    /// precision of `v + 1.0` (weights at or below `2^-53` round to `0.0`, matching the Java and
-    /// Go reference implementations, while preserving exact summary statistics when present).
+    /// compact binary format's `v + 1.0` floating-point counter encoding.
+    ///
+    /// For `f64` weights, returns
+    /// [`ErrorKind::InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if
+    /// a non-empty sketch has no exact summary statistics and all bucket weights would round to
+    /// zero.
     ///
     /// # Cross-language compatibility
     ///
     /// Datadog's [`sketches-java`][java-ref] and [`sketches-go`][go-ref] use this format. Python
     /// and JavaScript use a separate Protobuf format.
     ///
-    /// When exact summary statistics are present, emits `count`, `min`, `max`, and non-zero `sum`
-    /// feature blocks: `DDSketchWithExactSummaryStatistics` in `sketches-java` and
-    /// `DecodeDDSketchWithExactSummaryStatistics` in `sketches-go` decode them, `sketches-java`'s
-    /// bare `DDSketch` skips them, and `sketches-go`'s bare `DecodeDDSketch` cannot read them (it
-    /// skips a fixed 8 bytes on variable-length `FlagCount`). Sketches whose exact summary
-    /// statistics are unknown write no summary blocks; read non-empty summary-less images with bare
-    /// `DDSketch` / `DecodeDDSketch`, as the exact-summary decoders reject them.
+    /// When exact summary statistics are present, emits `min` and `max`, plus `count` and `sum`
+    /// when their encoded values are non-zero. `DDSketchWithExactSummaryStatistics` in
+    /// `sketches-java` and `DecodeDDSketchWithExactSummaryStatistics` in `sketches-go` decode these
+    /// blocks. Java omits the bounds when re-encoding a sketch with a zero count. The bare Java
+    /// `DDSketch` skips summary blocks, while Go's bare `DecodeDDSketch` skips a fixed 8 bytes on
+    /// variable-length `FlagCount`. Read non-empty sketches without exact summary statistics with
+    /// the bare decoders, as the exact-summary decoders reject them.
     ///
     /// Datadog's compact binary format omits [`StoreKind`] and collapse state. To select the target
     /// store, use [`Self::deserialize_with`] with [`DatadogDeserializer::binary`]. For downstream

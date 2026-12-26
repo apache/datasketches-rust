@@ -111,10 +111,9 @@ fn canonical_zero(v: f64) -> f64 {
 
 pub fn serialize_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Vec<u8> {
     let mapping = sketch.mapping();
-    let is_empty = sketch.is_empty();
     let summary = sketch.summary_state();
+    let is_empty = matches!(summary, SummaryState::Empty);
     let has_exact_summary = matches!(summary, SummaryState::Active { .. });
-    let write_empty_header = is_empty && !has_exact_summary;
     let (store_tag, max_bins_u32) = encode_store_kind(sketch.store_kind());
     let config_word = max_bins_u32 | W::NATIVE_CONFIG_FLAG;
     let mapping_tag = match mapping.kind() {
@@ -124,7 +123,7 @@ pub fn serialize_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Vec<u8> {
     };
 
     let mut flags = mapping_tag | (store_tag << STORE_SHIFT);
-    if write_empty_header {
+    if is_empty {
         flags |= FLAG_IS_EMPTY;
     } else {
         if sketch.negative_store().is_collapsed() {
@@ -138,12 +137,12 @@ pub fn serialize_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Vec<u8> {
         }
     }
 
-    let (neg_choice, neg_bytes) = if write_empty_header {
+    let (neg_choice, neg_bytes) = if is_empty {
         (NativeBinChoice::Empty, 0)
     } else {
         choose_native_bin_encoding(sketch.negative_store())
     };
-    let (pos_choice, pos_bytes) = if write_empty_header {
+    let (pos_choice, pos_bytes) = if is_empty {
         (NativeBinChoice::Empty, 0)
     } else {
         choose_native_bin_encoding(sketch.positive_store())
@@ -153,7 +152,7 @@ pub fn serialize_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Vec<u8> {
     } else {
         0
     };
-    let payload_bytes = if write_empty_header {
+    let payload_bytes = if is_empty {
         0
     } else {
         summary_bytes + sketch.zero_weight().native_size() + neg_bytes + pos_bytes
@@ -168,7 +167,7 @@ pub fn serialize_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Vec<u8> {
     out.write_f64_le(mapping.gamma());
     out.write_f64_le(mapping.index_offset());
 
-    if write_empty_header {
+    if is_empty {
         return out.into_bytes();
     }
 
@@ -220,6 +219,15 @@ pub fn serialize_compat_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Resul
     };
     let neg_plan = choose_compat_bin_encoding(sketch.negative_store())?;
     let pos_plan = choose_compat_bin_encoding(sketch.positive_store())?;
+    if matches!(summary, SummaryState::Missing)
+        && !encode_zero
+        && neg_plan.choice.is_none()
+        && pos_plan.choice.is_none()
+    {
+        return Err(Error::invalid_argument(
+            "Datadog encoding would discard all bucket weights from a DDSketch without exact summary statistics",
+        ));
+    }
 
     let mut out = BytesWriter::with_capacity(
         summary_bytes + 17 + zero_bytes + neg_plan.bytes + pos_plan.bytes,

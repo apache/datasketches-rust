@@ -1362,120 +1362,69 @@ fn fractional_native_and_compat_round_trips_and_validation() {
         assert_eq!(native_rt.sum(), decoded.sum());
     }
 
-    // 2. Non-empty `f64` sketches where every bin and `zero_weight` is `<= 2^-53` (even when their
-    //    sum exceeds `2^-53`) serialize to compat images that preserve exact summary statistics
-    //    even though `varfloat64` rounds bucket weights to `0.0`. The decoded zero-weight sketch
-    //    round-trips through both compat and native formats and propagates its exact summary across
-    //    `merge`, while `DdSketch<u64>` rejects it.
-    let mut all_tiny_single = DdSketch::<f64>::new(0.01).unwrap();
-    all_tiny_single.update_with_weight(10.0, 1e-20);
-    let mut all_tiny_multi = DdSketch::<f64>::new(0.01).unwrap();
-    let half_eps = 2.0_f64.powi(-54);
+    // 2. Every bucket rounds to zero. Only the multi-bin sketch has a representable total.
+    let mut single = DdSketch::<f64>::new(0.01).unwrap();
+    single.update_with_weight(10.0, f64::EPSILON / 2.0);
+    let mut multi = DdSketch::<f64>::new(0.01).unwrap();
     for v in [1.0, 2.0, 4.0, 8.0] {
-        all_tiny_multi.update_with_weight(v, half_eps);
+        multi.update_with_weight(v, f64::EPSILON / 4.0);
     }
-    assert!(all_tiny_multi.total_weight() + 1.0 > 1.0);
 
-    // Also include a Go-style rounded-to-zero payload carrying explicit `FlagCount = 0.0` and a
-    // zero-weight bin block alongside exact summary bounds.
-    let mut go_rounded_zero = all_tiny_single.serialize_datadog_binary().unwrap();
-    go_rounded_zero.extend_from_slice(&[0xa0, 0x00, 0x05, 0x01, 0x14, 0x00]);
+    let decoder = DatadogDeserializer::binary(StoreKind::default());
+    for tiny in [&single, &multi] {
+        let native = DdSketch::<f64>::deserialize(&tiny.serialize()).unwrap();
+        assert_eq!(native.total_weight(), tiny.total_weight());
 
-    for (expected_min, expected_max, expected_sum, compat) in [
-        (
-            10.0,
-            10.0,
-            all_tiny_single.sum().unwrap(),
-            all_tiny_single.serialize_datadog_binary().unwrap(),
-        ),
-        (
-            1.0,
-            8.0,
-            all_tiny_multi.sum().unwrap(),
-            all_tiny_multi.serialize_datadog_binary().unwrap(),
-        ),
-        (10.0, 10.0, all_tiny_single.sum().unwrap(), go_rounded_zero),
-    ] {
+        let bytes = tiny.serialize_datadog_binary().unwrap();
         assert_eq!(
-            DdSketch::<u64>::deserialize_with(
-                &compat,
-                DatadogDeserializer::binary(StoreKind::default())
-            )
-            .unwrap_err()
-            .kind(),
-            ErrorKind::InvalidData
-        );
-
-        let decoded = DdSketch::<f64>::deserialize_with(
-            &compat,
-            DatadogDeserializer::binary(StoreKind::default()),
-        )
-        .unwrap();
-        assert!(decoded.is_empty());
-        assert_eq!(decoded.total_weight(), 0.0);
-        assert_eq!(decoded.quantile(0.5).unwrap(), None);
-        assert_eq!(decoded.min_value(), Some(expected_min));
-        assert_eq!(decoded.max_value(), Some(expected_max));
-        assert_eq!(decoded.sum(), Some(expected_sum));
-
-        // Both native and compat re-encoding preserve the rounded-to-zero exact summary.
-        let native_bytes = decoded.serialize();
-        let native_rt = DdSketch::<f64>::deserialize(&native_bytes).unwrap();
-        assert!(native_rt.is_empty());
-        assert_eq!(native_rt.min_value(), Some(expected_min));
-        assert_eq!(native_rt.max_value(), Some(expected_max));
-        assert_eq!(native_rt.sum(), Some(expected_sum));
-        assert_eq!(
-            DdSketch::<u64>::deserialize(&native_bytes)
+            DdSketch::<u64>::deserialize_with(&bytes, decoder.clone())
                 .unwrap_err()
                 .kind(),
             ErrorKind::InvalidData
         );
-
+        let decoded = DdSketch::<f64>::deserialize_with(&bytes, decoder.clone()).unwrap();
+        let native_rt = DdSketch::<f64>::deserialize(&decoded.serialize()).unwrap();
         let compat_rt = DdSketch::<f64>::deserialize_with(
             &decoded.serialize_datadog_binary().unwrap(),
-            DatadogDeserializer::binary(StoreKind::default()),
+            decoder.clone(),
         )
         .unwrap();
-        assert_eq!(compat_rt.min_value(), Some(expected_min));
-        assert_eq!(compat_rt.max_value(), Some(expected_max));
-        assert_eq!(compat_rt.sum(), Some(expected_sum));
-
-        // Merging propagates bounds and sum into both empty and populated peers, while leaving a
-        // summary-less peer without summary statistics.
-        for initial in [None, Some(5.0)] {
-            let mut merged = DdSketch::<f64>::new(0.01).unwrap();
-            if let Some(v) = initial {
-                merged.update(v);
-            }
-            merged.merge(&decoded).unwrap();
-
-            let want_min = initial.map_or(expected_min, |v| v.min(expected_min));
-            let want_max = initial.map_or(expected_max, |v| v.max(expected_max));
-            let want_sum = initial.unwrap_or(0.0) + expected_sum;
-            assert_eq!(merged.is_empty(), initial.is_none());
-            assert_eq!(merged.min_value(), Some(want_min));
-            assert_eq!(merged.max_value(), Some(want_max));
-            assert_eq!(merged.sum(), Some(want_sum));
+        let mut merged = DdSketch::<f64>::new(0.01).unwrap();
+        merged.merge(&decoded).unwrap();
+        for sketch in [&decoded, &native_rt, &compat_rt, &merged] {
+            assert!(sketch.is_empty());
+            assert_eq!(sketch.total_weight(), 0.0);
+            assert_eq!(sketch.quantile(0.5).unwrap(), None);
+            assert_eq!(sketch.min_value(), tiny.min_value());
+            assert_eq!(sketch.max_value(), tiny.max_value());
+            assert_eq!(sketch.sum(), tiny.sum());
         }
-
-        // Merging into a non-empty summary-less peer keeps its summary as `None`.
-        let mut bare_wire = compat_mapping_header(0x0e, 1.020_002_282_805_862_8, 0.0);
-        bare_wire.extend_from_slice(&[0x09, 0x01, 0x64]);
-        let mut bare_peer = DdSketch::<f64>::deserialize_with(
-            &bare_wire,
-            DatadogDeserializer::binary(StoreKind::default()),
-        )
-        .unwrap();
-        bare_peer.merge(&decoded).unwrap();
-        assert_eq!(bare_peer.min_value(), None);
     }
 
-    // Native format continues to preserve tiny positive weights losslessly.
-    for tiny in [&all_tiny_single, &all_tiny_multi] {
-        let rt = DdSketch::<f64>::deserialize(&tiny.serialize()).unwrap();
-        assert_eq!(rt.total_weight().to_bits(), tiny.total_weight().to_bits());
-    }
+    // Go can emit an explicit zero count and a zero-weight bin alongside the bounds.
+    let mut go_bytes = single.serialize_datadog_binary().unwrap();
+    go_bytes.extend_from_slice(&[0xa0, 0x00, 0x05, 0x01, 0x14, 0x00]);
+    let rounded = DdSketch::<f64>::deserialize_with(&go_bytes, decoder.clone()).unwrap();
+    let mut populated = DdSketch::<f64>::new(0.01).unwrap();
+    populated.update(5.0);
+    populated.merge(&rounded).unwrap();
+    assert_eq!(populated.total_weight(), 1.0);
+    assert_eq!(populated.min_value(), Some(5.0));
+    assert_eq!(populated.max_value(), Some(10.0));
+    assert_eq!(populated.sum(), Some(5.0 + single.sum().unwrap()));
+
+    // Strip the native summary flag and its three f64 fields. Losing every bin would now
+    // turn a sketch with unknown statistics into an empty sketch, changing merge semantics.
+    let mut bare_bytes = multi.serialize();
+    bare_bytes[3] &= !(1 << 7);
+    bare_bytes.drain(24..48);
+    let mut bare = DdSketch::<f64>::deserialize(&bare_bytes).unwrap();
+    assert_eq!(
+        bare.serialize_datadog_binary().unwrap_err().kind(),
+        ErrorKind::InvalidArgument
+    );
+    bare.merge(&rounded).unwrap();
+    assert_eq!(bare.min_value(), None);
 
     // Corrupted zero-weight `f64` images (missing max, count without bounds, sign-inconsistent
     // sum, or native non-empty header without summary flag) are still rejected with `InvalidData`.
