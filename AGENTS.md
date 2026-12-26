@@ -36,7 +36,7 @@ Use the shared [deslopify skill](.agents/skills/deslopify/SKILL.md) to survey Da
 
 ## Testing
 
-End-to-end tests live in the standalone `tests-integration` crate, which depends on `datasketches` with every sketch feature enabled. Unit tests that require private implementation access remain next to the library code.
+End-to-end tests live in the standalone `tests-integration` crate, which depends on `datasketches` with every sketch feature enabled. Put helpers and constants shared across test targets in `tests-integration/src` and import them through `tests_integration`. Unit tests that require private implementation access remain next to the library code.
 
 ### Test Design and Restraint
 

@@ -27,13 +27,8 @@ use googletest::prelude::gt;
 use googletest::prelude::le;
 use googletest::prelude::lt;
 use googletest::prelude::near;
-
-use self::hll_assertions::assert_hll_sketches_eq;
-
-#[path = "../common/hll.rs"]
-mod hll_assertions;
-
-const HLL_TYPES: [HllType; 3] = [HllType::Hll4, HllType::Hll6, HllType::Hll8];
+use tests_integration::HLL_TYPES;
+use tests_integration::assert_hll_sketches_eq;
 
 fn make_hll_sketch(hll_type: HllType, lg_config_k: u8, start: u64, end: u64) -> HllSketch {
     let mut sketch = HllSketch::new(lg_config_k, hll_type).unwrap();

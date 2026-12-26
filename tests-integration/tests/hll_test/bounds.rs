@@ -26,6 +26,7 @@ use googletest::prelude::gt;
 use googletest::prelude::le;
 use googletest::prelude::lt;
 use googletest::prelude::near;
+use tests_integration::HLL_TYPES;
 
 fn hll_mode_sketch(lg_k: u8, hll_type: HllType, n: u64) -> HllSketch {
     let mut sketch = HllSketch::new(lg_k, hll_type).unwrap();
@@ -54,7 +55,7 @@ fn hll_mode_union(lg_k: u8, hll_type: HllType, n: u64) -> HllSketch {
 #[test]
 fn hll_mode_lower_bound_matches_cross_language_register_floor() {
     // C++ reports a floor of 8 for this stream in all three target representations.
-    for hll_type in [HllType::Hll4, HllType::Hll6, HllType::Hll8] {
+    for hll_type in HLL_TYPES {
         let sketch = hll_mode_sketch(4, hll_type, 12);
         assert_eq!(
             sketch.lower_bound(NumStdDev::Three),

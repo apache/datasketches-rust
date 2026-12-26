@@ -17,6 +17,11 @@
 
 //! Shared support for end-to-end integration tests.
 
+mod hll;
+
+pub use self::hll::HLL_TYPES;
+pub use self::hll::assert_hll_sketches_eq;
+
 /// A seed whose 16-bit seed hash is the reserved zero value.
 pub const ZERO_HASH_SEED: u64 = 50_541;
 

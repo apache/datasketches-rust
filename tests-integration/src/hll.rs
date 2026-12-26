@@ -18,6 +18,8 @@
 use datasketches::hll::HllSketch;
 use datasketches::hll::HllType;
 
+pub const HLL_TYPES: [HllType; 3] = [HllType::Hll4, HllType::Hll6, HllType::Hll8];
+
 fn canonical_hll_bytes(sketch: &HllSketch) -> Vec<u8> {
     let mut bytes = sketch.serialize();
     bytes[4] = 0; // lg_arr depends on table history / compact vs updatable form
