@@ -15,19 +15,6 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use datasketches::common::NonNanFloat;
-
-type ReqF32 = NonNanFloat<f32>;
-type ReqF64 = NonNanFloat<f64>;
-
-fn req_f32(value: f32) -> ReqF32 {
-    ReqF32::new(value).unwrap()
-}
-
-fn req_f64(value: f64) -> ReqF64 {
-    ReqF64::new(value).unwrap()
-}
-
 mod bounds;
 mod core;
 mod generic;

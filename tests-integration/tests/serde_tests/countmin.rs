@@ -20,24 +20,14 @@ use std::hash::Hash;
 
 use datasketches::codec::SeededDeserializer;
 use datasketches::countmin::CountMinSketch;
-use datasketches::countmin::CountMinValue;
 use datasketches::error::ErrorKind;
 use datasketches::hash::value::natural_extend;
 use datasketches::hash::value::raw_bytes;
 use tests_integration::ZERO_HASH_SEED;
+use tests_integration::count_min_snapshot;
 
 use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
-
-fn sketch_snapshot<T: CountMinValue>(sketch: &CountMinSketch<T>) -> (u8, u32, u64, T, Vec<u8>) {
-    (
-        sketch.num_hashes(),
-        sketch.num_buckets(),
-        sketch.seed(),
-        sketch.total_weight(),
-        sketch.serialize(),
-    )
-}
 
 fn words_to_bytes<const N: usize>(words: [u64; N]) -> Vec<u8> {
     words.into_iter().flat_map(u64::to_le_bytes).collect()
@@ -74,8 +64,8 @@ fn v2_reads_and_writes_the_published_image() {
     empty[3] = 1;
     assert_eq!(sketch.serialize(), empty);
     assert_eq!(
-        sketch_snapshot(&CountMinSketch::<i64>::deserialize(&empty).unwrap()),
-        sketch_snapshot(&sketch)
+        count_min_snapshot(&CountMinSketch::<i64>::deserialize(&empty).unwrap()),
+        count_min_snapshot(&sketch)
     );
 
     sketch.update_with_weight(1i64, 10);
@@ -84,7 +74,7 @@ fn v2_reads_and_writes_the_published_image() {
     assert_eq!(sketch.serialize(), bytes);
 
     let mut restored = CountMinSketch::<i64>::deserialize(&bytes).unwrap();
-    assert_eq!(sketch_snapshot(&restored), sketch_snapshot(&sketch));
+    assert_eq!(count_min_snapshot(&restored), count_min_snapshot(&sketch));
     assert_eq!(restored.estimate(1u64), 10);
     assert_eq!(restored.estimate(natural_extend::from_i8(9)), 810);
     assert_eq!(restored.estimate(raw_bytes::from_str("apple")), 5);
@@ -178,8 +168,8 @@ fn legacy_image_preserves_wrappers_and_custom_hash_inputs() {
     assert_eq!(sketch.total_weight(), 73);
     assert_eq!(sketch.serialize()[1], 1);
     assert_eq!(
-        sketch_snapshot(&CountMinSketch::<i64>::deserialize(&sketch.serialize()).unwrap()),
-        sketch_snapshot(&sketch)
+        count_min_snapshot(&CountMinSketch::<i64>::deserialize(&sketch.serialize()).unwrap()),
+        count_min_snapshot(&sketch)
     );
 }
 
@@ -251,7 +241,7 @@ fn rejects_merge_across_serial_versions() {
         current.merge(&legacy).unwrap_err().kind(),
         ErrorKind::InvalidArgument
     );
-    assert_eq!(sketch_snapshot(&current), sketch_snapshot(&before));
+    assert_eq!(count_min_snapshot(&current), count_min_snapshot(&before));
 }
 
 #[test]

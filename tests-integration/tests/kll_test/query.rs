@@ -18,8 +18,8 @@
 use datasketches::common::SearchCriteria;
 use datasketches::error::ErrorKind;
 use datasketches::kll::KllSketch;
+use tests_integration::KLL_DEFAULT_K as DEFAULT_K;
 
-const DEFAULT_K: u16 = 200;
 const NUMERIC_NOISE_TOLERANCE: f64 = 1e-6;
 
 #[test]

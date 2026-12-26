@@ -25,12 +25,12 @@ use datasketches::common::NonNanFloat;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
 use datasketches::kll::KllSketch;
+use tests_integration::KLL_DEFAULT_K as DEFAULT_K;
+use tests_integration::NumericString;
 
-use crate::NumericString;
 use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
-const DEFAULT_K: u16 = 200;
 const SIZES: [u64; 8] = [0, 1, 10, 100, 1_000, 10_000, 100_000, 1_000_000];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

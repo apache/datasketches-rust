@@ -25,8 +25,8 @@ use std::panic::catch_unwind;
 use datasketches::common::NonNanFloat;
 use datasketches::error::ErrorKind;
 use datasketches::kll::KllSketch;
+use tests_integration::KLL_DEFAULT_K as DEFAULT_K;
 
-const DEFAULT_K: u16 = 200;
 const MIN_K: u16 = 8;
 const MAX_K: u16 = u16::MAX;
 
