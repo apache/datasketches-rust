@@ -41,6 +41,7 @@
 //! # }
 //! # Ok::<(), datasketches::error::Error>(())
 //! ```
+#![doc(alias = "KS")]
 
 use std::fmt;
 
@@ -134,6 +135,8 @@ impl<T: Clone + Ord> SketchView<'_, T> {
 ///
 /// The distance is in `[0, 1]`. Returns `None` if either sketch is empty.
 /// Ties are counted in full on both sides before comparing ranks.
+#[doc(alias("delta", "KS delta", "ks_delta", "computeKSDelta"))]
+#[doc(alias("KS distance", "ks_distance"))]
 pub fn distance<'a, 'b, T: Clone + Ord + 'a + 'b>(
     left: impl Into<SketchView<'a, T>>,
     right: impl Into<SketchView<'b, T>>,
@@ -184,6 +187,7 @@ pub fn distance<'a, 'b, T: Clone + Ord + 'a + 'b>(
 /// # Errors
 ///
 /// Returns `InvalidArgument` unless `0 < significance_level < 1`, even for empty sketches.
+#[doc(alias("KS threshold", "ks_threshold", "computeKSThreshold"))]
 pub fn threshold<'a, 'b, T: Clone + Ord + 'a + 'b>(
     left: impl Into<SketchView<'a, T>>,
     right: impl Into<SketchView<'b, T>>,
@@ -213,6 +217,7 @@ pub fn threshold<'a, 'b, T: Clone + Ord + 'a + 'b>(
 /// # Errors
 ///
 /// Returns `InvalidArgument` unless `0 < significance_level < 1`, even for empty sketches.
+#[doc(alias("KS test", "ks_test", "kolmogorovSmirnovTest"))]
 pub fn test<'a, 'b, T: Clone + Ord + 'a + 'b>(
     left: impl Into<SketchView<'a, T>>,
     right: impl Into<SketchView<'b, T>>,
