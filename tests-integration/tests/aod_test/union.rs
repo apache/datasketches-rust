@@ -80,9 +80,9 @@ fn union_adds_overlapping_values_element_by_element() {
 
     assert_eq!(result.num_retained(), 3);
     assert_eq!(result.num_values(), 2);
-    let mut values: Vec<_> = result.iter().map(|entry| entry.values().to_vec()).collect();
+    let mut values: Vec<_> = result.iter().map(|entry| entry.values()).collect();
     values.sort_by(|a, b| a[0].total_cmp(&b[0]));
-    assert_eq!(values, [vec![3.0, 4.0], vec![11.0, 22.0], vec![30.0, 40.0]]);
+    assert_eq!(values, [[3.0, 4.0], [11.0, 22.0], [30.0, 40.0]]);
 
     let mut a = ArrayOfNumbersSketchBuilder::default()
         .num_values(2)

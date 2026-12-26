@@ -15,11 +15,6 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use std::collections::BTreeMap;
-use std::fs;
-use std::path::Path;
-use std::path::PathBuf;
-
 use datasketches::aod::ArrayOfNumbersSketchBuilder;
 use datasketches::aod::ArrayOfNumbersUnionBuilder;
 use datasketches::aod::CompactArrayOfNumbersSketch;
@@ -27,194 +22,86 @@ use datasketches::codec::SeededDeserializer;
 use datasketches::error::ErrorKind;
 use tests_integration::MAX_THETA;
 use tests_integration::ZERO_HASH_SEED;
+use tests_integration::aod_entries;
 
 use crate::assert_deserialize_frames;
 use crate::decode_hex;
-use crate::serialization_test_data;
+use crate::generated_bytes;
 
 const N_STD: [u64; 8] = [0, 1, 10, 100, 1_000, 10_000, 100_000, 1_000_000];
 
-fn test_sketch_file(path: PathBuf, expected_cardinality: u64, num_values: u8) {
-    let mut bytes = fs::read(&path).unwrap();
-    let sketch = CompactArrayOfNumbersSketch::<f64>::deserialize(&bytes)
-        .unwrap_or_else(|err| panic!("deserialization failed for {}: {err}", path.display()));
+fn check_snapshot(stem: &str, cardinality: u64, num_values: u8) {
+    for language in ["cpp", "java", "go", "rust"] {
+        let mut bytes = generated_bytes(language, stem);
+        let sketch = CompactArrayOfNumbersSketch::<f64>::deserialize(&bytes)
+            .unwrap_or_else(|err| panic!("{stem}_{language}: {err}"));
 
-    assert_eq!(sketch.num_values(), num_values, "{}", path.display());
-    assert_eq!(
-        sketch.is_empty(),
-        expected_cardinality == 0,
-        "{}",
-        path.display()
-    );
-    let expected = expected_cardinality as f64;
-    let tolerance = expected * 0.03;
-    assert!(
-        (sketch.estimate() - expected).abs() <= tolerance,
-        "estimate {} differs from {expected} for {}",
-        sketch.estimate(),
-        path.display()
-    );
-    for entry in sketch.iter() {
-        assert_eq!(entry.values().len(), usize::from(num_values));
-    }
-
-    let serialized = sketch.serialize();
-    let restored = CompactArrayOfNumbersSketch::<f64>::deserialize(&serialized).unwrap();
-    assert_eq!(restored.serialize(), serialized, "{}", path.display());
-    assert_eq!(restored.estimate(), sketch.estimate());
-    for (expected, actual) in sketch.iter().zip(restored.iter()) {
-        assert_eq!(actual.hash(), expected.hash());
-        assert_eq!(actual.values(), expected.values());
-    }
-    bytes.push(0);
-    assert_eq!(
-        CompactArrayOfNumbersSketch::<f64>::deserialize(&bytes)
-            .unwrap_err()
-            .kind(),
-        ErrorKind::InvalidData,
-    );
-}
-
-#[test]
-fn java_compatibility() {
-    for num_values in [1, 3] {
-        for n in N_STD {
-            let filename = format!("aod_{num_values}_n{n}_java.sk");
-            test_sketch_file(
-                serialization_test_data("java_generated_files", &filename),
-                n,
-                num_values,
-            );
+        assert_eq!(sketch.num_values(), num_values, "{stem}_{language}");
+        assert_eq!(sketch.is_empty(), cardinality == 0, "{stem}_{language}");
+        let expected = cardinality as f64;
+        assert!(
+            (sketch.estimate() - expected).abs() <= expected * 0.03,
+            "estimate {} differs from {expected} for {stem}_{language}",
+            sketch.estimate()
+        );
+        for entry in sketch.iter() {
+            assert_eq!(entry.values().len(), usize::from(num_values));
         }
+
+        let serialized = sketch.serialize();
+        if language == "rust" {
+            assert!(sketch.is_ordered(), "{stem}");
+            assert_eq!(serialized, bytes, "round trip for {stem}");
+            assert_eq!(bytes, generated_bytes("cpp", stem), "{stem}");
+        }
+        let restored = CompactArrayOfNumbersSketch::<f64>::deserialize(&serialized).unwrap();
+        assert_eq!(restored.serialize(), serialized, "{stem}_{language}");
+        assert_eq!(restored.estimate(), sketch.estimate());
+        for (expected, actual) in sketch.iter().zip(restored.iter()) {
+            assert_eq!(actual.hash(), expected.hash());
+            assert_eq!(actual.values(), expected.values());
+        }
+        bytes.push(0);
+        assert_invalid_data(&bytes);
     }
 }
 
 #[test]
-fn cpp_compatibility() {
+fn generated_snapshots_match_across_languages() {
     for num_values in [1, 3] {
         for n in N_STD {
-            let filename = format!("aod_{num_values}_n{n}_cpp.sk");
-            test_sketch_file(
-                serialization_test_data("cpp_generated_files", &filename),
-                n,
-                num_values,
-            );
+            check_snapshot(&format!("aod_{num_values}_n{n}"), n, num_values);
         }
     }
-}
-
-#[test]
-fn go_compatibility() {
-    for num_values in [1, 3] {
-        for n in N_STD {
-            let filename = format!("aod_{num_values}_n{n}_go.sk");
-            test_sketch_file(
-                serialization_test_data("go_generated_files", &filename),
-                n,
-                num_values,
-            );
-        }
-    }
-}
-
-#[test]
-fn rust_compatibility() {
-    for num_values in [1, 3] {
-        for n in N_STD {
-            let filename = format!("aod_{num_values}_n{n}_rust.sk");
-            let path = serialization_test_data("rust_generated_files", &filename);
-            let bytes = fs::read(&path).unwrap();
-            let sketch = CompactArrayOfNumbersSketch::<f64>::deserialize(&bytes).unwrap();
-            assert!(sketch.is_ordered(), "{filename}");
-            assert_eq!(sketch.serialize(), bytes, "round trip for {filename}");
-            test_sketch_file(path, n, num_values);
-        }
-    }
-}
-
-fn entries(path: &Path) -> BTreeMap<u64, Vec<f64>> {
-    let bytes = fs::read(path).unwrap();
-    CompactArrayOfNumbersSketch::<f64>::deserialize(&bytes)
-        .unwrap()
-        .iter()
-        .map(|entry| (entry.hash(), entry.values().to_vec()))
-        .collect()
-}
-
-#[test]
-fn rust_serialization_matches_cpp() {
-    for num_values in [1, 3] {
-        for n in N_STD {
-            let name = format!("aod_{num_values}_n{n}");
-            let rust = fs::read(serialization_test_data(
-                "rust_generated_files",
-                &format!("{name}_rust.sk"),
-            ))
-            .unwrap();
-            let cpp = fs::read(serialization_test_data(
-                "cpp_generated_files",
-                &format!("{name}_cpp.sk"),
-            ))
-            .unwrap();
-            assert_eq!(rust, cpp, "{name}");
-        }
-    }
-
-    let rust = fs::read(serialization_test_data(
-        "rust_generated_files",
-        "aod_1_non_empty_no_entries_rust.sk",
-    ))
-    .unwrap();
-    let cpp = fs::read(serialization_test_data(
-        "cpp_generated_files",
-        "aod_1_non_empty_no_entries_cpp.sk",
-    ))
-    .unwrap();
-    assert_eq!(rust, cpp, "aod_1_non_empty_no_entries");
 }
 
 #[test]
 fn cross_language_summaries_match_by_hash() {
-    let cpp = entries(&serialization_test_data(
-        "cpp_generated_files",
-        "aod_3_n10_cpp.sk",
-    ));
-    let java = entries(&serialization_test_data(
-        "java_generated_files",
-        "aod_3_n10_java.sk",
-    ));
-    let rust = entries(&serialization_test_data(
-        "rust_generated_files",
-        "aod_3_n10_rust.sk",
-    ));
-    let go = entries(&serialization_test_data(
-        "go_generated_files",
-        "aod_3_n10_go.sk",
-    ));
-
-    assert_eq!(cpp.len(), 10);
-    assert_eq!(java, cpp);
-    assert_eq!(rust, cpp);
-    assert_eq!(go, cpp);
+    let decode = |language| {
+        CompactArrayOfNumbersSketch::<f64>::deserialize(&generated_bytes(language, "aod_3_n10"))
+            .unwrap()
+    };
+    let cpp = decode("cpp");
+    let entries = aod_entries(cpp.iter());
+    assert_eq!(entries.len(), 10);
+    for language in ["java", "rust", "go"] {
+        let peer = decode(language);
+        assert_eq!(entries, aod_entries(peer.iter()), "{language}");
+    }
 }
 
 #[test]
 fn non_empty_images_without_entries_preserve_state_and_require_seed() {
-    for (directory, suffix) in [
-        ("cpp_generated_files", "cpp"),
-        ("go_generated_files", "go"),
-        ("java_generated_files", "java"),
-        ("rust_generated_files", "rust"),
-    ] {
-        let filename = format!("aod_1_non_empty_no_entries_{suffix}.sk");
-        let path = serialization_test_data(directory, &filename);
-        let bytes = fs::read(&path).unwrap();
+    let stem = "aod_1_non_empty_no_entries";
+    assert_eq!(generated_bytes("rust", stem), generated_bytes("cpp", stem));
+    for language in ["cpp", "go", "java", "rust"] {
+        let bytes = generated_bytes(language, stem);
         let sketch = CompactArrayOfNumbersSketch::<f64>::deserialize(&bytes).unwrap();
 
-        assert!(!sketch.is_empty(), "{filename}");
-        assert_eq!(sketch.num_retained(), 0, "{filename}");
-        assert!(sketch.theta64() < MAX_THETA, "{filename}");
-        assert_eq!(sketch.num_values(), 1, "{filename}");
+        assert!(!sketch.is_empty(), "{language}");
+        assert_eq!(sketch.num_retained(), 0, "{language}");
+        assert!(sketch.theta64() < MAX_THETA, "{language}");
+        assert_eq!(sketch.num_values(), 1, "{language}");
         let serialized = sketch.serialize();
         assert_eq!(
             CompactArrayOfNumbersSketch::<f64>::deserialize(&serialized)
@@ -227,17 +114,13 @@ fn non_empty_images_without_entries_preserve_state_and_require_seed() {
             SeededDeserializer::new(8),
         )
         .unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::InvalidData, "{filename}");
+        assert_eq!(error.kind(), ErrorKind::InvalidData, "{language}");
     }
 }
 
 #[test]
 fn empty_serialization_matches_the_cpp_canonical_image() {
-    let expected = fs::read(serialization_test_data(
-        "cpp_generated_files",
-        "aod_1_n0_cpp.sk",
-    ))
-    .unwrap();
+    let expected = generated_bytes("cpp", "aod_1_n0");
     let sketch = ArrayOfNumbersSketchBuilder::default()
         .seed(123)
         .build::<f64>()
@@ -248,11 +131,7 @@ fn empty_serialization_matches_the_cpp_canonical_image() {
 
 #[test]
 fn empty_deserialization_uses_the_supplied_seed() {
-    let expected = fs::read(serialization_test_data(
-        "java_generated_files",
-        "aod_1_n0_java.sk",
-    ))
-    .unwrap();
+    let expected = generated_bytes("java", "aod_1_n0");
     let other_seed_hash = ArrayOfNumbersSketchBuilder::default()
         .build::<f64>()
         .unwrap()
@@ -263,11 +142,7 @@ fn empty_deserialization_uses_the_supplied_seed() {
         .unwrap()
         .seed_hash();
 
-    let go_bytes = fs::read(serialization_test_data(
-        "go_generated_files",
-        "aod_1_n0_go.sk",
-    ))
-    .unwrap();
+    let go_bytes = generated_bytes("go", "aod_1_n0");
     assert_ne!(u16::from_le_bytes(go_bytes[6..8].try_into().unwrap()), 0);
     let go_restored = CompactArrayOfNumbersSketch::<f64>::deserialize_with(
         &go_bytes,
@@ -304,22 +179,13 @@ fn assert_invalid_data(bytes: &[u8]) {
 
 #[test]
 fn truncated_and_trailing_images_are_rejected() {
-    let bytes = fs::read(serialization_test_data(
-        "rust_generated_files",
-        "aod_3_n10_rust.sk",
-    ))
-    .unwrap();
+    let bytes = generated_bytes("rust", "aod_3_n10");
     for end in [0, 1, 7, 15, 16, 23, 24, bytes.len() - 1] {
         assert_invalid_data(&bytes[..end]);
     }
 
-    for filename in [
-        "aod_1_n0_rust.sk",
-        "aod_1_non_empty_no_entries_rust.sk",
-        "aod_3_n10_rust.sk",
-    ] {
-        let mut bytes =
-            fs::read(serialization_test_data("rust_generated_files", filename)).unwrap();
+    for stem in ["aod_1_n0", "aod_1_non_empty_no_entries", "aod_3_n10"] {
+        let mut bytes = generated_bytes("rust", stem);
         bytes.push(0);
         assert_invalid_data(&bytes);
     }
@@ -327,11 +193,7 @@ fn truncated_and_trailing_images_are_rejected() {
 
 #[test]
 fn invalid_header_fields_are_rejected() {
-    let bytes = fs::read(serialization_test_data(
-        "rust_generated_files",
-        "aod_3_n10_rust.sk",
-    ))
-    .unwrap();
+    let bytes = generated_bytes("rust", "aod_3_n10");
 
     for (index, value) in [(0, 2), (1, 2), (2, 3), (3, 1), (5, 0)] {
         let mut corrupted = bytes.clone();
@@ -378,28 +240,20 @@ fn invalid_header_fields_are_rejected() {
 
 #[test]
 fn invalid_entry_counts_are_rejected_before_allocation() {
-    let bytes = fs::read(serialization_test_data(
-        "rust_generated_files",
-        "aod_3_n10_rust.sk",
-    ))
-    .unwrap();
+    let bytes = generated_bytes("rust", "aod_3_n10");
 
     let mut zero_entries = bytes.clone();
     zero_entries[16..20].fill(0);
     assert_invalid_data(&zero_entries);
 
-    let mut excessive_entries = bytes.clone();
+    let mut excessive_entries = bytes;
     excessive_entries[16..20].copy_from_slice(&u32::MAX.to_le_bytes());
     assert_invalid_data(&excessive_entries);
 }
 
 #[test]
 fn invalid_hashes_are_rejected() {
-    let bytes = fs::read(serialization_test_data(
-        "rust_generated_files",
-        "aod_3_n10_rust.sk",
-    ))
-    .unwrap();
+    let bytes = generated_bytes("rust", "aod_3_n10");
 
     let mut zero_hash = bytes.clone();
     zero_hash[24..32].fill(0);
@@ -409,7 +263,7 @@ fn invalid_hashes_are_rejected() {
     hash_above_theta[24..32].copy_from_slice(&MAX_THETA.to_le_bytes());
     assert_invalid_data(&hash_above_theta);
 
-    let mut unordered_hashes = bytes.clone();
+    let mut unordered_hashes = bytes;
     let first_hash: [u8; 8] = unordered_hashes[24..32].try_into().unwrap();
     let second_hash: [u8; 8] = unordered_hashes[32..40].try_into().unwrap();
     unordered_hashes[24..32].copy_from_slice(&second_hash);
@@ -504,15 +358,10 @@ fn direct_union_serialization_matches_compact_sketch_path() {
             assert_eq!(decoded_direct.is_ordered(), decoded_sketch.is_ordered());
             assert_eq!(decoded_direct.theta64(), decoded_sketch.theta64());
             assert_eq!(decoded_direct.seed_hash(), decoded_sketch.seed_hash());
-            let map_direct: BTreeMap<_, _> = decoded_direct
-                .iter()
-                .map(|e| (e.hash(), e.values().to_vec()))
-                .collect();
-            let map_sketch: BTreeMap<_, _> = decoded_sketch
-                .iter()
-                .map(|e| (e.hash(), e.values().to_vec()))
-                .collect();
-            assert_eq!(map_direct, map_sketch);
+            assert_eq!(
+                aod_entries(decoded_direct.iter()),
+                aod_entries(decoded_sketch.iter())
+            );
         }
     }
 
@@ -630,17 +479,7 @@ fn compact_round_trip_preserves_values() {
         assert_eq!(restored.is_ordered(), ordered);
         assert_eq!(restored.serialize(), bytes);
 
-        let mut expected: Vec<_> = sketch
-            .iter()
-            .map(|entry| (entry.hash(), entry.values().to_vec()))
-            .collect();
-        expected.sort_unstable_by_key(|entry| entry.0);
-        let mut actual: Vec<_> = restored
-            .iter()
-            .map(|entry| (entry.hash(), entry.values().to_vec()))
-            .collect();
-        actual.sort_unstable_by_key(|entry| entry.0);
-        assert_eq!(actual, expected);
+        assert_eq!(aod_entries(restored.iter()), aod_entries(sketch.iter()));
     }
 
     let mut sketch = ArrayOfNumbersSketchBuilder::default()

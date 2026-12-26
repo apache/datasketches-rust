@@ -21,6 +21,8 @@ mod hll;
 
 use std::cmp::Ordering;
 
+use datasketches::aod::ArrayOfNumbersEntry;
+use datasketches::aos::ArrayOfStringsEntry;
 use datasketches::bloom::BloomFilter;
 use datasketches::codec::BytesReader;
 use datasketches::codec::BytesWriter;
@@ -40,6 +42,26 @@ pub const ZERO_HASH_SEED: u64 = 50_541;
 pub const MAX_THETA: u64 = i64::MAX as u64;
 
 pub const KLL_DEFAULT_K: u16 = 200;
+
+pub fn aod_entries<'a>(
+    entries: impl Iterator<Item = ArrayOfNumbersEntry<'a, f64>>,
+) -> Vec<(u64, &'a [f64])> {
+    let mut entries: Vec<_> = entries
+        .map(|entry| (entry.hash(), entry.values()))
+        .collect();
+    entries.sort_unstable_by_key(|entry| entry.0);
+    entries
+}
+
+pub fn aos_entries<'a>(
+    entries: impl Iterator<Item = ArrayOfStringsEntry<'a>>,
+) -> Vec<(u64, &'a [String])> {
+    let mut entries: Vec<_> = entries
+        .map(|entry| (entry.hash(), entry.summary().values()))
+        .collect();
+    entries.sort_unstable_by_key(|entry| entry.0);
+    entries
+}
 
 pub fn bloom_snapshot(filter: &BloomFilter) -> (u64, u16, u64, u64, Vec<u8>) {
     (

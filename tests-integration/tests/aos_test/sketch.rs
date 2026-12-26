@@ -24,6 +24,7 @@ use datasketches::error::ErrorKind;
 use datasketches::tuple::TupleSketchBuilder;
 use tests_integration::MAX_THETA;
 use tests_integration::ZERO_HASH_SEED;
+use tests_integration::aos_entries;
 
 use crate::sketch_with_range;
 
@@ -64,48 +65,37 @@ fn builder_validates_configuration_at_build() {
 }
 
 #[test]
-fn updates_replace_summaries_and_validate_length_atomically() {
+fn updates_replace_summaries_for_the_same_key() {
     let mut sketch = ArrayOfStringsSketchBuilder::default().build().unwrap();
     sketch.update("shared", ["red", "large"]).unwrap();
+    let shared_hash = sketch.iter().next().unwrap().hash();
     sketch.update("shared", ["blue", "small"]).unwrap();
     sketch.update("other", &["green"][..]).unwrap();
 
     assert_eq!(sketch.num_retained(), 2);
     assert_eq!(sketch.estimate(), 2.0);
-    let mut summaries: Vec<_> = sketch
-        .iter()
-        .map(|entry| (entry.hash(), entry.summary().values().to_vec()))
-        .collect();
-    summaries.sort_by(|a, b| a.1[0].cmp(&b.1[0]));
-    assert_eq!(
-        summaries,
-        [
-            (
-                summaries[0].0,
-                vec!["blue".to_string(), "small".to_string()]
-            ),
-            (summaries[1].0, vec!["green".to_string()]),
-        ]
-    );
+    for entry in sketch.iter() {
+        if entry.hash() == shared_hash {
+            assert_eq!(entry.summary().values(), ["blue", "small"]);
+        } else {
+            assert_eq!(entry.summary().values(), ["green"]);
+        }
+    }
 
-    // Repeating a key with a different summary length overwrites the retained summary in full.
     sketch.update("shared", ["solo"]).unwrap();
     assert_eq!(sketch.num_retained(), 2);
     let shared = sketch
         .iter()
-        .find(|entry| entry.summary().values() == ["solo"])
+        .find(|entry| entry.hash() == shared_hash)
         .unwrap();
-    assert!(shared.summary().values().len() == 1);
+    assert_eq!(shared.summary().values(), ["solo"]);
 }
 
 #[test]
 fn exceeding_max_num_strings_is_rejected_without_mutation() {
     let mut sketch = ArrayOfStringsSketchBuilder::default().build().unwrap();
     sketch.update("first", ["a"]).unwrap();
-    let before: Vec<_> = sketch
-        .iter()
-        .map(|entry| (entry.hash(), entry.summary().values().to_vec()))
-        .collect();
+    let before = sketch.compact(true);
 
     let too_many: Vec<String> = (0..=MAX_NUM_STRINGS).map(|i| i.to_string()).collect();
     for key in ["new", "first"] {
@@ -113,11 +103,7 @@ fn exceeding_max_num_strings_is_rejected_without_mutation() {
         assert_eq!(error.kind(), ErrorKind::InvalidArgument);
     }
 
-    let after: Vec<_> = sketch
-        .iter()
-        .map(|entry| (entry.hash(), entry.summary().values().to_vec()))
-        .collect();
-    assert_eq!(after, before);
+    assert_eq!(aos_entries(sketch.iter()), aos_entries(before.iter()));
     assert_eq!(sketch.num_retained(), 1);
 }
 
@@ -125,7 +111,7 @@ fn exceeding_max_num_strings_is_rejected_without_mutation() {
 fn exactly_max_num_strings_is_accepted() {
     let mut sketch = ArrayOfStringsSketchBuilder::default().build().unwrap();
     let values: Vec<String> = (0..MAX_NUM_STRINGS).map(|i| i.to_string()).collect();
-    sketch.update("key", values.clone()).unwrap();
+    sketch.update("key", &values).unwrap();
     assert_eq!(sketch.num_retained(), 1);
     let entry = sketch.iter().next().unwrap();
     assert_eq!(entry.summary().values(), &values);
@@ -194,17 +180,7 @@ fn compact_and_view_preserve_entries_and_state() {
         let view = compact.as_view();
         assert_eq!(view.num_retained(), compact.num_retained());
         assert_eq!(view.estimate(), compact.estimate());
-        let mut expected: Vec<_> = sketch
-            .iter()
-            .map(|entry| (entry.hash(), entry.summary().values().to_vec()))
-            .collect();
-        expected.sort_unstable_by_key(|entry| entry.0);
-        let mut actual: Vec<_> = view
-            .iter()
-            .map(|entry| (entry.hash(), entry.summary().values().to_vec()))
-            .collect();
-        actual.sort_unstable_by_key(|entry| entry.0);
-        assert_eq!(actual, expected);
+        assert_eq!(aos_entries(view.iter()), aos_entries(sketch.iter()));
     }
 }
 
@@ -273,27 +249,10 @@ fn rebuild_from_compact_preserves_entries_and_summaries() {
 
     assert_eq!(restored.num_retained(), original_compact.num_retained());
     assert_eq!(restored.estimate(), original_compact.estimate());
-
-    // Verify the restored summaries match the original per retained hash, not just the count.
-    let mut expected: std::collections::BTreeMap<_, _> = original_compact
-        .iter()
-        .map(|entry| (entry.hash(), entry.summary().values().to_vec()))
-        .collect();
-    let mut actual: std::collections::BTreeMap<_, _> = restored
-        .iter()
-        .map(|entry| (entry.hash(), entry.summary().values().to_vec()))
-        .collect();
     assert_eq!(
-        actual.keys().collect::<Vec<_>>(),
-        expected.keys().collect::<Vec<_>>()
+        aos_entries(restored.iter()),
+        aos_entries(original_compact.iter())
     );
-    for key in actual.keys().cloned().collect::<Vec<_>>() {
-        assert_eq!(
-            actual.remove(&key).unwrap(),
-            expected.remove(&key).unwrap(),
-            "hash {key}"
-        );
-    }
 }
 
 #[test]

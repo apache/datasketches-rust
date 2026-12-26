@@ -33,6 +33,7 @@ mod tuple;
 mod uddsketch;
 mod xor;
 
+use std::fs;
 use std::path::PathBuf;
 
 use datasketches::error::Error;
@@ -67,6 +68,14 @@ pub fn decode_hex(input: &str) -> Vec<u8> {
             u8::from_str_radix(digits, 16).unwrap()
         })
         .collect()
+}
+
+fn generated_bytes(language: &str, stem: &str) -> Vec<u8> {
+    let path = serialization_test_data(
+        &format!("{language}_generated_files"),
+        &format!("{stem}_{language}.sk"),
+    );
+    fs::read(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()))
 }
 
 pub fn serialization_test_data(sub_dir: &str, name: &str) -> PathBuf {

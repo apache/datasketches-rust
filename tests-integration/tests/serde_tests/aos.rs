@@ -15,10 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
-use std::path::PathBuf;
 
 use datasketches::aos::ArrayOfStringsSketchBuilder;
 use datasketches::aos::CompactArrayOfStringsSketch;
@@ -26,371 +23,109 @@ use datasketches::codec::SeededDeserializer;
 use datasketches::error::ErrorKind;
 use tests_integration::MAX_THETA;
 use tests_integration::ZERO_HASH_SEED;
+use tests_integration::aos_entries;
 
 use crate::assert_deserialize_frames;
+use crate::generated_bytes;
 use crate::serialization_test_data;
 
 const N_STD: [u64; 8] = [0, 1, 10, 100, 1_000, 10_000, 100_000, 1_000_000];
 
-/// Expected number of strings per summary for each fixture family.
-fn expected_num_strings(filename: &str) -> Option<usize> {
-    if filename.starts_with("aos_1_") {
-        Some(1)
-    } else if filename.starts_with("aos_3_") {
-        Some(3)
-    } else if filename.starts_with("aos_multikey_") {
-        Some(1)
-    } else {
-        None
-    }
-}
+fn check_snapshot(stem: &str, cardinality: u64, expect_empty: bool, num_strings: Option<usize>) {
+    let check_file = |language: &str| {
+        let mut bytes = generated_bytes(language, stem);
+        let sketch = CompactArrayOfStringsSketch::deserialize(&bytes)
+            .unwrap_or_else(|err| panic!("{stem}_{language}: {err}"));
 
-fn test_sketch_file(
-    path: PathBuf,
-    expected_cardinality: u64,
-    expect_empty: bool,
-    num_strings: Option<usize>,
-) {
-    let mut bytes = fs::read(&path).unwrap();
-    let sketch = CompactArrayOfStringsSketch::deserialize(&bytes)
-        .unwrap_or_else(|err| panic!("deserialization failed for {}: {err}", path.display()));
-
-    assert_eq!(sketch.is_empty(), expect_empty, "{}", path.display());
-    let expected = expected_cardinality as f64;
-    let tolerance = expected * 0.03;
-    assert!(
-        (sketch.estimate() - expected).abs() <= tolerance,
-        "estimate {} differs from {expected} for {}",
-        sketch.estimate(),
-        path.display()
-    );
-    for entry in sketch.iter() {
+        assert_eq!(sketch.is_empty(), expect_empty, "{stem}_{language}");
+        let expected = cardinality as f64;
+        assert!(
+            (sketch.estimate() - expected).abs() <= expected * 0.03,
+            "estimate {} differs from {expected} for {stem}_{language}",
+            sketch.estimate()
+        );
         if let Some(n) = num_strings {
-            assert_eq!(entry.summary().len(), n, "{}", path.display());
+            for entry in sketch.iter() {
+                assert_eq!(entry.summary().len(), n, "{stem}_{language}");
+            }
         }
-    }
 
-    let serialized = sketch.serialize();
-    let restored = CompactArrayOfStringsSketch::deserialize(&serialized).unwrap();
-    assert_eq!(restored.serialize(), serialized, "{}", path.display());
-    assert_eq!(restored.estimate(), sketch.estimate());
-    for (expected_entry, actual) in sketch.iter().zip(restored.iter()) {
-        assert_eq!(actual.hash(), expected_entry.hash());
-        assert_eq!(actual.summary().values(), expected_entry.summary().values());
-    }
-    bytes.push(0);
-    assert_eq!(
-        CompactArrayOfStringsSketch::deserialize(&bytes)
-            .unwrap_err()
-            .kind(),
-        ErrorKind::InvalidData,
-    );
-}
-
-#[test]
-fn java_compatibility() {
-    for n in N_STD {
-        for num_values in [1_u8, 3] {
-            let filename = format!("aos_{num_values}_n{n}_java.sk");
-            test_sketch_file(
-                serialization_test_data("java_generated_files", &filename),
-                n,
-                n == 0,
-                Some(usize::from(num_values)),
-            );
+        let serialized = sketch.serialize();
+        if language == "rust" {
+            assert!(sketch.is_ordered(), "{stem}");
+            assert_eq!(serialized, bytes, "round trip for {stem}");
         }
-    }
-    for n in N_STD {
-        let filename = format!("aos_multikey_n{n}_java.sk");
-        test_sketch_file(
-            serialization_test_data("java_generated_files", &filename),
-            n,
-            n == 0,
-            Some(1),
-        );
-    }
-    test_sketch_file(
-        serialization_test_data("java_generated_files", "aos_1_non_empty_no_entries_java.sk"),
-        0,
-        false,
-        None,
-    );
-    test_sketch_file(
-        serialization_test_data("java_generated_files", "aos_unicode_java.sk"),
-        3,
-        false,
-        None,
-    );
-    test_sketch_file(
-        serialization_test_data("java_generated_files", "aos_empty_strings_java.sk"),
-        3,
-        false,
-        None,
-    );
-}
-
-#[test]
-fn go_compatibility() {
-    for n in N_STD {
-        for num_values in [1_u8, 3] {
-            let filename = format!("aos_{num_values}_n{n}_go.sk");
-            test_sketch_file(
-                serialization_test_data("go_generated_files", &filename),
-                n,
-                n == 0,
-                Some(usize::from(num_values)),
-            );
+        let restored = CompactArrayOfStringsSketch::deserialize(&serialized).unwrap();
+        assert_eq!(restored.serialize(), serialized, "{stem}_{language}");
+        assert_eq!(restored.estimate(), sketch.estimate());
+        for (expected, actual) in sketch.iter().zip(restored.iter()) {
+            assert_eq!(actual.hash(), expected.hash());
+            assert_eq!(actual.summary().values(), expected.summary().values());
         }
+        bytes.push(0);
+        assert_invalid_data(&bytes);
+        sketch
+    };
+
+    let rust = check_file("rust");
+    let entries = aos_entries(rust.iter());
+    for language in ["java", "go"] {
+        let peer = check_file(language);
+        assert_eq!(entries, aos_entries(peer.iter()), "{stem}_{language}");
+        assert_eq!(rust.theta64(), peer.theta64(), "{stem}_{language}");
     }
-    for n in N_STD {
-        let filename = format!("aos_multikey_n{n}_go.sk");
-        test_sketch_file(
-            serialization_test_data("go_generated_files", &filename),
-            n,
-            n == 0,
-            Some(1),
-        );
-    }
-    test_sketch_file(
-        serialization_test_data("go_generated_files", "aos_1_non_empty_no_entries_go.sk"),
-        0,
-        false,
-        None,
-    );
-    test_sketch_file(
-        serialization_test_data("go_generated_files", "aos_unicode_go.sk"),
-        3,
-        false,
-        None,
-    );
-    test_sketch_file(
-        serialization_test_data("go_generated_files", "aos_empty_strings_go.sk"),
-        3,
-        false,
-        None,
-    );
 }
 
 #[test]
-fn rust_strict_roundtrip() {
-    let rust_files = [
-        "aos_1_n0_rust.sk",
-        "aos_1_n1_rust.sk",
-        "aos_1_n10_rust.sk",
-        "aos_1_n100_rust.sk",
-        "aos_1_n1000_rust.sk",
-        "aos_1_n10000_rust.sk",
-        "aos_1_n100000_rust.sk",
-        "aos_1_n1000000_rust.sk",
-        "aos_3_n0_rust.sk",
-        "aos_3_n1_rust.sk",
-        "aos_3_n10_rust.sk",
-        "aos_3_n100_rust.sk",
-        "aos_3_n1000_rust.sk",
-        "aos_3_n10000_rust.sk",
-        "aos_3_n100000_rust.sk",
-        "aos_3_n1000000_rust.sk",
-        "aos_multikey_n0_rust.sk",
-        "aos_multikey_n1_rust.sk",
-        "aos_multikey_n10_rust.sk",
-        "aos_multikey_n100_rust.sk",
-        "aos_multikey_n1000_rust.sk",
-        "aos_multikey_n10000_rust.sk",
-        "aos_multikey_n100000_rust.sk",
-        "aos_multikey_n1000000_rust.sk",
-        "aos_1_non_empty_no_entries_rust.sk",
-        "aos_unicode_rust.sk",
-        "aos_empty_strings_rust.sk",
-    ];
-    for filename in rust_files {
-        let path = serialization_test_data("rust_generated_files", filename);
-        let bytes = fs::read(&path).unwrap();
-        let sketch = CompactArrayOfStringsSketch::deserialize(&bytes).unwrap();
-        assert!(sketch.is_ordered(), "{filename}");
-        assert_eq!(sketch.serialize(), bytes, "round trip for {filename}");
-        let cardinality = if filename.contains("non_empty_no_entries") {
-            0
-        } else if filename.contains("unicode") || filename.contains("empty_strings") {
-            3
-        } else if filename.contains("_n0_") {
-            0
-        } else {
-            filename
-                .split("_n")
-                .nth(1)
-                .and_then(|rest| rest.split('_').next())
-                .and_then(|s| s.parse::<u64>().ok())
-                .unwrap_or(0)
-        };
-        let expect_empty = filename.contains("_n0_") && !filename.contains("non_empty");
-        test_sketch_file(
-            path,
-            cardinality,
-            expect_empty,
-            expected_num_strings(filename),
-        );
-    }
-}
-
-fn entries(path: &Path) -> BTreeMap<u64, Vec<String>> {
-    let bytes = fs::read(path).unwrap();
-    CompactArrayOfStringsSketch::deserialize(&bytes)
-        .unwrap()
-        .iter()
-        .map(|entry| (entry.hash(), entry.summary().values().to_vec()))
-        .collect()
-}
-
-#[test]
-fn cross_language_summaries_match_by_hash() {
-    let cpp = entries(&serialization_test_data(
-        "reference_files",
-        "aos/aos_3_n10_cpp.sk",
-    ));
-    let java = entries(&serialization_test_data(
-        "java_generated_files",
-        "aos_3_n10_java.sk",
-    ));
-    let rust = entries(&serialization_test_data(
-        "rust_generated_files",
-        "aos_3_n10_rust.sk",
-    ));
-    let go = entries(&serialization_test_data(
-        "go_generated_files",
-        "aos_3_n10_go.sk",
-    ));
-
-    assert_eq!(java.len(), 10);
-    assert_eq!(cpp, java);
-    assert_eq!(rust, java);
-    assert_eq!(go, java);
-}
-
-/// Builds the 27 snapshot stems shared by the Rust, Java, and Go generators: eight stream sizes for
-/// each of the `aos_1`, `aos_3`, and `aos_multikey` families plus the three special cases.
-fn snapshot_stems() -> Vec<String> {
-    let mut stems = Vec::new();
-    for family in ["aos_1", "aos_3", "aos_multikey"] {
+fn generated_snapshots_match_across_languages() {
+    for (family, num_strings) in [("aos_1", 1), ("aos_3", 3), ("aos_multikey", 1)] {
         for n in N_STD {
-            stems.push(format!("{family}_n{n}"));
+            check_snapshot(&format!("{family}_n{n}"), n, n == 0, Some(num_strings));
         }
     }
-    stems.extend([
-        "aos_1_non_empty_no_entries".to_string(),
-        "aos_unicode".to_string(),
-        "aos_empty_strings".to_string(),
-    ]);
-    assert_eq!(stems.len(), 27);
-    stems
-}
-
-fn decoded(path: &Path) -> CompactArrayOfStringsSketch {
-    let bytes = fs::read(path).unwrap();
-    CompactArrayOfStringsSketch::deserialize(&bytes)
-        .unwrap_or_else(|err| panic!("deserialization failed for {}: {err}", path.display()))
-}
-
-#[test]
-fn cross_language_rust_java_go_match_across_all_snapshots() {
-    for stem in snapshot_stems() {
-        let rust = decoded(&serialization_test_data(
-            "rust_generated_files",
-            &format!("{stem}_rust.sk"),
-        ));
-        let java = decoded(&serialization_test_data(
-            "java_generated_files",
-            &format!("{stem}_java.sk"),
-        ));
-        let go = decoded(&serialization_test_data(
-            "go_generated_files",
-            &format!("{stem}_go.sk"),
-        ));
-
-        let rust_entries: BTreeMap<u64, Vec<String>> = rust
-            .iter()
-            .map(|entry| (entry.hash(), entry.summary().values().to_vec()))
-            .collect();
-        let java_entries: BTreeMap<u64, Vec<String>> = java
-            .iter()
-            .map(|entry| (entry.hash(), entry.summary().values().to_vec()))
-            .collect();
-        let go_entries: BTreeMap<u64, Vec<String>> = go
-            .iter()
-            .map(|entry| (entry.hash(), entry.summary().values().to_vec()))
-            .collect();
-
-        assert_eq!(rust_entries, java_entries, "rust vs java: {stem}");
-        assert_eq!(rust_entries, go_entries, "rust vs go: {stem}");
-        assert_eq!(
-            java.is_empty(),
-            rust.is_empty(),
-            "is_empty mismatch: {stem}"
-        );
-        assert_eq!(java.theta64(), rust.theta64(), "theta mismatch: {stem}");
-        assert_eq!(go.theta64(), rust.theta64(), "theta mismatch (go): {stem}");
-    }
-}
-
-#[test]
-fn cpp_reference_fixtures_decode_and_match_java() {
-    for name in [
-        "aos_1_n0_cpp.sk",
-        "aos_1_n10_cpp.sk",
-        "aos_3_n10_cpp.sk",
-        "aos_multikey_n10_cpp.sk",
-        "aos_unicode_cpp.sk",
-        "aos_empty_strings_cpp.sk",
-    ] {
-        let path = serialization_test_data("reference_files", &format!("aos/{name}"));
-        let java_name = name.replace("_cpp", "_java");
-        let cpp = entries(&path);
-        let java = entries(&serialization_test_data("java_generated_files", &java_name));
-        assert_eq!(cpp, java, "{name}");
-    }
+    check_snapshot("aos_1_non_empty_no_entries", 0, false, None);
+    check_snapshot("aos_unicode", 3, false, None);
+    check_snapshot("aos_empty_strings", 3, false, None);
 }
 
 #[test]
 fn cpp_reference_fixtures_match_rust() {
-    for name in [
-        "aos_1_n0_cpp.sk",
-        "aos_1_n10_cpp.sk",
-        "aos_3_n10_cpp.sk",
-        "aos_multikey_n10_cpp.sk",
-        "aos_unicode_cpp.sk",
-        "aos_empty_strings_cpp.sk",
+    for (stem, count) in [
+        ("aos_1_n0", 0),
+        ("aos_1_n10", 10),
+        ("aos_3_n10", 10),
+        ("aos_multikey_n10", 10),
+        ("aos_unicode", 3),
+        ("aos_empty_strings", 3),
     ] {
-        let cpp_path = serialization_test_data("reference_files", &format!("aos/{name}"));
-        let rust_name = name.replace("_cpp", "_rust");
-        let cpp = entries(&cpp_path);
-        let rust = entries(&serialization_test_data("rust_generated_files", &rust_name));
-        assert_eq!(cpp, rust, "{name}");
-
-        // The canonical empty image is byte-identical across C++ and Rust.
-        if name == "aos_1_n0_cpp.sk" {
-            assert_eq!(
-                fs::read(&cpp_path).unwrap(),
-                fs::read(serialization_test_data("rust_generated_files", &rust_name)).unwrap(),
-                "{name}"
-            );
+        let path = serialization_test_data("reference_files", &format!("aos/{stem}_cpp.sk"));
+        let cpp_bytes = fs::read(path).unwrap();
+        let rust_bytes = generated_bytes("rust", stem);
+        if count == 0 {
+            assert_eq!(cpp_bytes, rust_bytes, "{stem}");
         }
+        let cpp = CompactArrayOfStringsSketch::deserialize(&cpp_bytes).unwrap();
+        let rust = CompactArrayOfStringsSketch::deserialize(&rust_bytes).unwrap();
+        assert_eq!(cpp.num_retained(), count, "{stem}");
+        assert_eq!(aos_entries(cpp.iter()), aos_entries(rust.iter()), "{stem}");
     }
 }
 
 #[test]
 fn non_empty_images_without_entries_preserve_state_and_require_seed() {
-    for (directory, suffix) in [
-        ("java_generated_files", "java"),
-        ("go_generated_files", "go"),
-        ("rust_generated_files", "rust"),
-    ] {
-        let filename = format!("aos_1_non_empty_no_entries_{suffix}.sk");
-        let path = serialization_test_data(directory, &filename);
-        let bytes = fs::read(&path).unwrap();
+    for language in ["java", "go", "rust"] {
+        let bytes = generated_bytes(language, "aos_1_non_empty_no_entries");
+        assert_eq!(bytes[0], 3, "expected a three-word preamble for {language}");
+        assert_eq!(
+            bytes[5] & (1 << 2),
+            0,
+            "unexpected empty flag for {language}"
+        );
         let sketch = CompactArrayOfStringsSketch::deserialize(&bytes).unwrap();
 
-        assert!(!sketch.is_empty(), "{filename}");
-        assert_eq!(sketch.num_retained(), 0, "{filename}");
-        assert!(sketch.theta64() < MAX_THETA, "{filename}");
+        assert!(!sketch.is_empty(), "{language}");
+        assert_eq!(sketch.num_retained(), 0, "{language}");
+        assert!(sketch.theta64() < MAX_THETA, "{language}");
         let serialized = sketch.serialize();
         assert_eq!(
             CompactArrayOfStringsSketch::deserialize(&serialized)
@@ -401,7 +136,7 @@ fn non_empty_images_without_entries_preserve_state_and_require_seed() {
         let error =
             CompactArrayOfStringsSketch::deserialize_with(&bytes, SeededDeserializer::new(8))
                 .unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::InvalidData, "{filename}");
+        assert_eq!(error.kind(), ErrorKind::InvalidData, "{language}");
     }
 }
 
@@ -422,11 +157,7 @@ fn empty_serialization_matches_the_cpp_canonical_image() {
 
 #[test]
 fn empty_deserialization_uses_the_supplied_seed() {
-    let expected = fs::read(serialization_test_data(
-        "java_generated_files",
-        "aos_1_n0_java.sk",
-    ))
-    .unwrap();
+    let expected = generated_bytes("java", "aos_1_n0");
     let other_seed_hash = ArrayOfStringsSketchBuilder::default()
         .build()
         .unwrap()
@@ -437,11 +168,7 @@ fn empty_deserialization_uses_the_supplied_seed() {
         .unwrap()
         .seed_hash();
 
-    let go_bytes = fs::read(serialization_test_data(
-        "go_generated_files",
-        "aos_1_n0_go.sk",
-    ))
-    .unwrap();
+    let go_bytes = generated_bytes("go", "aos_1_n0");
     assert_ne!(u16::from_le_bytes(go_bytes[6..8].try_into().unwrap()), 0);
     let go_restored =
         CompactArrayOfStringsSketch::deserialize_with(&go_bytes, SeededDeserializer::new(123))
@@ -586,21 +313,6 @@ fn non_canonical_empty_v3_preamble_fields_are_rejected() {
     assert!(restored.is_empty());
 }
 
-/// A non-empty no-entries image (multi-word preamble, count = 0, theta < MAX_THETA) is accepted by
-/// the same decoder path and is distinct from the canonical empty single-word image.
-#[test]
-fn non_empty_no_entries_image_is_accepted() {
-    let path =
-        serialization_test_data("java_generated_files", "aos_1_non_empty_no_entries_java.sk");
-    let bytes = fs::read(&path).unwrap();
-    assert_eq!(bytes[0], 3, "fixture is a three-word preamble");
-    assert_eq!(bytes[5] & (1 << 2), 0, "fixture is not empty");
-    let sketch = CompactArrayOfStringsSketch::deserialize(&bytes).unwrap();
-    assert!(!sketch.is_empty());
-    assert_eq!(sketch.num_retained(), 0);
-    assert!(sketch.theta64() < MAX_THETA);
-}
-
 fn assert_invalid_data(bytes: &[u8]) {
     let error = CompactArrayOfStringsSketch::deserialize(bytes).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidData);
@@ -608,11 +320,7 @@ fn assert_invalid_data(bytes: &[u8]) {
 
 #[test]
 fn truncated_images_are_rejected() {
-    let bytes = fs::read(serialization_test_data(
-        "rust_generated_files",
-        "aos_3_n10_rust.sk",
-    ))
-    .unwrap();
+    let bytes = generated_bytes("rust", "aos_3_n10");
     for end in [0, 1, 7, 15, 16, 23, 24, bytes.len() - 1] {
         assert_invalid_data(&bytes[..end]);
     }
@@ -620,11 +328,7 @@ fn truncated_images_are_rejected() {
 
 #[test]
 fn invalid_header_fields_are_rejected() {
-    let bytes = fs::read(serialization_test_data(
-        "rust_generated_files",
-        "aos_3_n10_rust.sk",
-    ))
-    .unwrap();
+    let bytes = generated_bytes("rust", "aos_3_n10");
 
     // pre_longs (must be 1/2/3), serial_version (must be 3 or legacy), family (must be 9),
     // sketch_type (must be 1 or legacy 5).
@@ -645,28 +349,20 @@ fn invalid_header_fields_are_rejected() {
 
 #[test]
 fn invalid_entry_counts_are_rejected_before_allocation() {
-    let bytes = fs::read(serialization_test_data(
-        "rust_generated_files",
-        "aos_3_n10_rust.sk",
-    ))
-    .unwrap();
+    let bytes = generated_bytes("rust", "aos_3_n10");
 
     let mut zero_entries = bytes.clone();
     zero_entries[8..12].fill(0);
     assert_invalid_data(&zero_entries);
 
-    let mut excessive_entries = bytes.clone();
+    let mut excessive_entries = bytes;
     excessive_entries[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
     assert_invalid_data(&excessive_entries);
 }
 
 #[test]
 fn invalid_hashes_are_rejected() {
-    let bytes = fs::read(serialization_test_data(
-        "rust_generated_files",
-        "aos_3_n10_rust.sk",
-    ))
-    .unwrap();
+    let bytes = generated_bytes("rust", "aos_3_n10");
 
     let mut zero_hash = bytes.clone();
     zero_hash[16..24].fill(0);
@@ -676,7 +372,7 @@ fn invalid_hashes_are_rejected() {
     hash_above_theta[16..24].copy_from_slice(&MAX_THETA.to_le_bytes());
     assert_invalid_data(&hash_above_theta);
 
-    let mut unordered_hashes = bytes.clone();
+    let mut unordered_hashes = bytes;
     let first_hash: [u8; 8] = unordered_hashes[16..24].try_into().unwrap();
     let second_hash: [u8; 8] = unordered_hashes[24..32].try_into().unwrap();
     unordered_hashes[16..24].copy_from_slice(&second_hash);
@@ -700,25 +396,15 @@ fn duplicate_hashes_are_rejected_in_unordered_images() {
 
 #[test]
 fn num_nodes_above_127_is_rejected() {
-    let bytes = fs::read(serialization_test_data(
-        "rust_generated_files",
-        "aos_3_n10_rust.sk",
-    ))
-    .unwrap();
-    // First summary begins at offset 24 (hash) + 8 = 32? No: hash is 16..24, total_bytes 24..28,
-    // num_nodes at offset 28. Set num_nodes to 128.
-    let mut corrupted = bytes.clone();
+    let mut corrupted = generated_bytes("rust", "aos_3_n10");
+    // The first summary starts at byte 24 with a four-byte length followed by num_nodes.
     corrupted[28] = 128;
     assert_invalid_data(&corrupted);
 }
 
 #[test]
 fn summary_total_bytes_mismatch_is_rejected() {
-    let bytes = fs::read(serialization_test_data(
-        "rust_generated_files",
-        "aos_3_n10_rust.sk",
-    ))
-    .unwrap();
+    let bytes = generated_bytes("rust", "aos_3_n10");
     // total_bytes at offset 24..28. Inflate it without adding content.
     let mut inflated = bytes.clone();
     let total = u32::from_le_bytes(inflated[24..28].try_into().unwrap());
@@ -726,21 +412,16 @@ fn summary_total_bytes_mismatch_is_rejected() {
     assert_invalid_data(&inflated);
 
     // Shrink total_bytes below the minimum for its node count.
-    let mut deflated = bytes.clone();
+    let mut deflated = bytes;
     deflated[24..28].copy_from_slice(&3u32.to_le_bytes());
     assert_invalid_data(&deflated);
 }
 
 #[test]
 fn invalid_utf8_summary_is_rejected() {
-    let bytes = fs::read(serialization_test_data(
-        "rust_generated_files",
-        "aos_3_n10_rust.sk",
-    ))
-    .unwrap();
+    let mut corrupted = generated_bytes("rust", "aos_3_n10");
     // First string begins after total_bytes(4) + num_nodes(1) + length(4) = offset 33, length 2.
     // Overwrite the two string bytes with an invalid UTF-8 continuation-only sequence.
-    let mut corrupted = bytes.clone();
     corrupted[33] = 0x80;
     corrupted[34] = 0x80;
     assert_invalid_data(&corrupted);
@@ -748,13 +429,8 @@ fn invalid_utf8_summary_is_rejected() {
 
 #[test]
 fn truncated_summary_is_rejected() {
-    let bytes = fs::read(serialization_test_data(
-        "rust_generated_files",
-        "aos_3_n10_rust.sk",
-    ))
-    .unwrap();
+    let mut corrupted = generated_bytes("rust", "aos_3_n10");
     // Declare a string length larger than the remaining buffer of the first summary.
-    let mut corrupted = bytes.clone();
     corrupted[29..33].copy_from_slice(&u32::MAX.to_le_bytes());
     assert_invalid_data(&corrupted);
 }
@@ -825,15 +501,10 @@ fn direct_union_serialization_matches_compact_sketch_path() {
             assert_eq!(decoded_direct.is_ordered(), decoded_sketch.is_ordered());
             assert_eq!(decoded_direct.theta64(), decoded_sketch.theta64());
             assert_eq!(decoded_direct.seed_hash(), decoded_sketch.seed_hash());
-            let map_direct: BTreeMap<_, _> = decoded_direct
-                .iter()
-                .map(|e| (e.hash(), e.summary().values().to_vec()))
-                .collect();
-            let map_sketch: BTreeMap<_, _> = decoded_sketch
-                .iter()
-                .map(|e| (e.hash(), e.summary().values().to_vec()))
-                .collect();
-            assert_eq!(map_direct, map_sketch);
+            assert_eq!(
+                aos_entries(decoded_direct.iter()),
+                aos_entries(decoded_sketch.iter())
+            );
         }
     }
 }
@@ -852,17 +523,7 @@ fn compact_round_trip_preserves_values() {
         assert_eq!(restored.is_ordered(), ordered);
         assert_eq!(restored.serialize(), bytes);
 
-        let mut expected: Vec<_> = sketch
-            .iter()
-            .map(|entry| (entry.hash(), entry.summary().values().to_vec()))
-            .collect();
-        expected.sort_unstable_by_key(|entry| entry.0);
-        let mut actual: Vec<_> = restored
-            .iter()
-            .map(|entry| (entry.hash(), entry.summary().values().to_vec()))
-            .collect();
-        actual.sort_unstable_by_key(|entry| entry.0);
-        assert_eq!(actual, expected);
+        assert_eq!(aos_entries(restored.iter()), aos_entries(sketch.iter()));
     }
 }
 
