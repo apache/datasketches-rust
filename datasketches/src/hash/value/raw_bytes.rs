@@ -20,14 +20,27 @@
 //! [`RawBytes`] hashes byte slices as their contents and strings as UTF-8 bytes, without length
 //! prefixes or terminators.
 
+use std::cmp::Ordering;
 use std::hash::Hash;
 use std::hash::Hasher;
 
 /// A byte or string value wrapper that hashes raw bytes.
 ///
 /// See the [module level documentation](super) for more.
+///
+/// # Examples
+///
+/// ```
+/// use datasketches::hash::value::RawBytes;
+/// use datasketches::hash::value::calculate_hash;
+///
+/// let hash = calculate_hash(RawBytes::new("abc"));
+/// assert_eq!(calculate_hash(RawBytes::new(b"abc")), hash);
+/// assert_eq!(calculate_hash(RawBytes::new([b'a', b'b', b'c'])), hash);
+/// assert_eq!(calculate_hash(RawBytes::new(&String::from("abc"))), hash);
+/// ```
 #[repr(transparent)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy)]
 pub struct RawBytes<T>(T);
 
 impl_value_wrapper!(RawBytes);
@@ -120,18 +133,32 @@ pub fn from_str(v: &str) -> RawBytes<&str> {
     RawBytes::new(v)
 }
 
-macro_rules! impl_raw_bytes {
-    ($t:ty) => {
-        impl Hash for RawBytes<$t> {
-            #[inline(always)]
-            fn hash<H: Hasher>(&self, state: &mut H) {
-                state.write(self.0.as_ref());
-            }
-        }
-    };
+impl<T: AsRef<[u8]>> PartialEq for RawBytes<T> {
+    #[inline(always)]
+    fn eq(&self, other: &Self) -> bool {
+        self.0.as_ref() == other.0.as_ref()
+    }
 }
 
-impl_raw_bytes!(Vec<u8>);
-impl_raw_bytes!(&[u8]);
-impl_raw_bytes!(String);
-impl_raw_bytes!(&str);
+impl<T: AsRef<[u8]>> Eq for RawBytes<T> {}
+
+impl<T: AsRef<[u8]>> PartialOrd for RawBytes<T> {
+    #[inline(always)]
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl<T: AsRef<[u8]>> Ord for RawBytes<T> {
+    #[inline(always)]
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.0.as_ref().cmp(other.0.as_ref())
+    }
+}
+
+impl<T: AsRef<[u8]>> Hash for RawBytes<T> {
+    #[inline(always)]
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        state.write(self.0.as_ref());
+    }
+}

@@ -20,8 +20,8 @@ use std::hint::black_box;
 use benchmarks::Bencher;
 use benchmarks::Runner;
 use datasketches::frequencies::FrequentItemsSketch;
+use datasketches::hash::value::RawBytes;
 use datasketches::hash::value::raw_bytes;
-use datasketches::hash::value::raw_bytes::RawBytes;
 
 use crate::hash_inputs::ITEMS;
 use crate::hash_inputs::bytes_32_values;
