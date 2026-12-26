@@ -134,8 +134,8 @@ impl<T> Row<T> {
 
 /// Frequent items sketch for generic item types.
 ///
-/// The sketch tracks approximate item frequencies and can return estimates with
-/// guaranteed upper and lower bounds.
+/// The sketch tracks approximate item frequencies and can return estimates with guaranteed upper
+/// and lower bounds.
 ///
 /// See the [module level documentation](super) for an overview and error guarantees.
 #[derive(Clone)]
@@ -173,8 +173,8 @@ impl<T> FrequentItemsSketch<T> {
 impl<T: Eq + Hash> FrequentItemsSketch<T> {
     /// Creates a new sketch with the given maximum map size (power of two).
     ///
-    /// The maximum map capacity is `0.75 * max_map_size`, and the internal map grows
-    /// from a small starting size up to the maximum as needed.
+    /// The maximum map capacity is `0.75 * max_map_size`, and the internal map grows from a small
+    /// starting size up to the maximum as needed.
     ///
     /// # Errors
     ///
@@ -198,9 +198,9 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
 
     /// Returns `true` if the total stream weight is zero.
     ///
-    /// A purge can remove all active items while retaining a non-zero total weight and
-    /// maximum error. Such a sketch is not empty. Use [`Self::num_retained`] to check
-    /// whether any items are retained.
+    /// A purge can remove all active items while retaining a non-zero total weight and maximum
+    /// error. Such a sketch is not empty. Use [`Self::num_retained`] to check whether any items are
+    /// retained.
     pub fn is_empty(&self) -> bool {
         self.stream_weight == 0
     }
@@ -264,11 +264,11 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
         self.hash_map.get(item) + self.offset
     }
 
-    /// Returns an upper bound on the maximum error of [`FrequentItemsSketch::estimate`]
-    /// for any item.
+    /// Returns an upper bound on the maximum error of [`FrequentItemsSketch::estimate`] for any
+    /// item.
     ///
-    /// This is equivalent to the maximum distance between the upper bound and the lower bound
-    /// for any item.
+    /// This is equivalent to the maximum distance between the upper bound and the lower bound for
+    /// any item.
     pub fn maximum_error(&self) -> u64 {
         self.offset
     }
@@ -391,9 +391,9 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
 
     /// Updates the sketch with a borrowed item and a weight of one.
     ///
-    /// Equivalent to [`update`](Self::update) but takes the item by reference and
-    /// only allocates an owned item when it is newly inserted, so updating an
-    /// already-tracked item is allocation free.
+    /// Equivalent to [`update`](Self::update) but takes the item by reference and only allocates an
+    /// owned item when it is newly inserted, so updating an already-tracked item is allocation
+    /// free.
     ///
     /// # Panics
     ///
@@ -419,9 +419,9 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
 
     /// Updates the sketch with a borrowed item and weight.
     ///
-    /// Equivalent to [`update_with_weight`](Self::update_with_weight) but takes the
-    /// item by reference and only allocates an owned item when it is newly
-    /// inserted. A weight of zero is a no-op.
+    /// Equivalent to [`update_with_weight`](Self::update_with_weight) but takes the item by
+    /// reference and only allocates an owned item when it is newly inserted. A weight of zero is a
+    /// no-op.
     ///
     /// # Panics
     ///
@@ -454,8 +454,8 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
 
     /// Merges another sketch into this one.
     ///
-    /// The other sketch may have a different map size. The merged sketch respects the
-    /// larger error tolerance of the inputs.
+    /// The other sketch may have a different map size. The merged sketch respects the larger error
+    /// tolerance of the inputs.
     ///
     /// # Panics
     ///
@@ -524,8 +524,8 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
     ///
     /// If `threshold` is less than `maximum_error`, `maximum_error` is used instead.
     ///
-    /// For [`ErrorType::NoFalseNegatives`], items are included when `upper_bound > threshold`.
-    /// For [`ErrorType::NoFalsePositives`], items are included when `lower_bound > threshold`.
+    /// For [`ErrorType::NoFalseNegatives`], items are included when `upper_bound > threshold`. For
+    /// [`ErrorType::NoFalsePositives`], items are included when `lower_bound > threshold`.
     ///
     /// # Examples
     ///
@@ -724,13 +724,13 @@ impl<T: Eq + Hash> FrequentItemsSketch<T> {
 impl<T: Value> FrequentItemsSketch<T> {
     /// Serializes this sketch into bytes.
     ///
-    /// The serialized data can be read by other DataSketches implementations when both
-    /// sides use the same [`Value`] item encoding.
+    /// The serialized data can be read by other DataSketches implementations when both sides use
+    /// the same [`Value`] item encoding.
     ///
     /// # Panics
     ///
-    /// Panics if encoding an item exceeds a length limit of its [`Value`] implementation
-    /// (for example, a `String` longer than `u32::MAX` bytes).
+    /// Panics if encoding an item exceeds a length limit of its [`Value`] implementation (for
+    /// example, a `String` longer than `u32::MAX` bytes).
     ///
     /// # Examples
     ///
@@ -806,15 +806,14 @@ impl<T: Eq + Hash + Value> FrequentItemsSketch<T> {
     /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
     /// to decode a single frame from a concatenated or padded buffer.
     ///
-    /// Also accepts data serialized by other DataSketches implementations when both
-    /// sides use the same [`Value`] item encoding.
+    /// Also accepts data serialized by other DataSketches implementations when both sides use the
+    /// same [`Value`] item encoding.
     ///
     /// # Errors
     ///
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
     /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. Item
-    /// metadata must be consistent with the payload. Errors from
-    /// [`Value::decode`] are propagated.
+    /// metadata must be consistent with the payload. Errors from [`Value::decode`] are propagated.
     ///
     /// # Examples
     ///

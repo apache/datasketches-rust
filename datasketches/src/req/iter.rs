@@ -23,8 +23,8 @@ use crate::req::compactor::Compactor;
 
 /// Iterator over (item, weight) pairs in a REQ sketch.
 ///
-/// Provides access to all items in the sketch along with their weights,
-/// which depend on the level of the compactor they're stored in.
+/// Provides access to all items in the sketch along with their weights, which depend on the level
+/// of the compactor they're stored in.
 ///
 /// Items are borrowed from the sketch, so iteration does not clone or allocate.
 #[must_use = "iterators are lazy and do nothing unless consumed"]

@@ -30,8 +30,8 @@ pub struct Bucket {
     pub count: u64,
 }
 
-/// Counter buckets for one sign (positive magnitudes) with append-only out-of-order accumulation,
-/// a lazy open-addressed `u32` hash index once retained buckets reach `INDEX_THRESHOLD`, and
+/// Counter buckets for one sign (positive magnitudes) with append-only out-of-order accumulation, a
+/// lazy open-addressed `u32` hash index once retained buckets reach `INDEX_THRESHOLD`, and
 /// cached/deferred sorting for queries, merges, collapses, and serialization.
 #[derive(Debug)]
 pub struct BucketStore {
@@ -411,8 +411,8 @@ fn radix_sort(entries: &mut [Bucket], min: i64) {
     }
 }
 
-/// Number of buckets whose counts a seek sums before testing the target, so long walks branch
-/// once per block instead of once per bucket.
+/// Number of buckets whose counts a seek sums before testing the target, so long walks branch once
+/// per block instead of once per bucket.
 const SEEK_BLOCK: usize = 16;
 
 /// Returns the key of the bucket holding zero-based `target` within `total_weight`.
@@ -435,9 +435,9 @@ pub fn key_at_rank_in_slice(mut entries: &[Bucket], total_weight: u64, target: u
 
 /// Advances a front-to-back walk to the bucket holding `target`, returning its key.
 ///
-/// `entries` holds the unvisited buckets and `*acc` the weight of the buckets before them;
-/// `target` must be at least `*acc` and below the total weight. On return, `entries` starts just
-/// past the returned bucket and `*acc` includes it.
+/// `entries` holds the unvisited buckets and `*acc` the weight of the buckets before them; `target`
+/// must be at least `*acc` and below the total weight. On return, `entries` starts just past the
+/// returned bucket and `*acc` includes it.
 #[inline(always)]
 pub fn seek_front(entries: &mut &[Bucket], acc: &mut u64, target: u64) -> i64 {
     // Sum whole blocks without a branch per bucket, then scan the target block.

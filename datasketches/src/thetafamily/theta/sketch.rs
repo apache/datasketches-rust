@@ -17,8 +17,8 @@
 
 //! Theta sketch implementation
 //!
-//! This module provides ThetaSketch (mutable) and CompactThetaSketch (immutable)
-//! for cardinality estimation.
+//! This module provides ThetaSketch (mutable) and CompactThetaSketch (immutable) for cardinality
+//! estimation.
 
 use std::borrow::Borrow;
 use std::fmt;
@@ -302,8 +302,8 @@ impl ThetaSketch {
 
     /// Returns theta as a `u64`.
     ///
-    /// An empty sketch reports `MAX_THETA` even when it was built with a sampling probability
-    /// below `1.0`.
+    /// An empty sketch reports `MAX_THETA` even when it was built with a sampling probability below
+    /// `1.0`.
     pub fn theta64(&self) -> u64 {
         if self.is_empty {
             MAX_THETA
@@ -623,8 +623,8 @@ impl CompactThetaSketch {
     /// * [`SeededDeserializer`] decodes the complete slice with the supplied hash seed and rejects
     ///   trailing bytes.
     ///
-    /// Empty sketches use the supplied seed hash, except legacy 3-long v3 empty images,
-    /// which validate the stored hash. A v3 single-item sketch also validates its stored hash.
+    /// Empty sketches use the supplied seed hash, except legacy 3-long v3 empty images, which
+    /// validate the stored hash. A v3 single-item sketch also validates its stored hash.
     ///
     /// # Errors
     ///
@@ -662,8 +662,8 @@ impl CompactThetaSketch {
     /// * [`SeededDeserializer`] decodes one leading frame with the supplied hash seed and returns
     ///   `(sketch, remaining)`.
     ///
-    /// Empty sketches use the supplied seed hash, except legacy 3-long v3 empty images,
-    /// which validate the stored hash. A v3 single-item sketch also validates its stored hash.
+    /// Empty sketches use the supplied seed hash, except legacy 3-long v3 empty images, which
+    /// validate the stored hash. A v3 single-item sketch also validates its stored hash.
     ///
     /// # Errors
     ///
@@ -1010,8 +1010,8 @@ impl ThetaSketchBuilder {
     ///
     /// # Errors
     ///
-    /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside
-    /// `[2^-63, 1.0]`, or the computed seed hash is zero.
+    /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside `[2^-63,
+    /// 1.0]`, or the computed seed hash is zero.
     ///
     /// # Examples
     ///

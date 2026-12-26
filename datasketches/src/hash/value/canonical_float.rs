@@ -18,8 +18,8 @@
 //! Canonical floating-point hash value wrappers.
 //!
 //! [`CanonicalFloat`] maps `f32` and `f64` values through a canonical `f64` bit pattern before
-//! hashing. Signed zero values hash the same, all NaN values use one canonical NaN bit pattern,
-//! and equal `f32`/`f64` values hash the same.
+//! hashing. Signed zero values hash the same, all NaN values use one canonical NaN bit pattern, and
+//! equal `f32`/`f64` values hash the same.
 
 use std::hash::Hash;
 use std::hash::Hasher;
@@ -35,9 +35,9 @@ impl_value_wrapper!(CanonicalFloat);
 
 /// Creates a canonical hashable value from an `f32` value.
 ///
-/// `f32` values are converted to `f64` before hashing. Values that are not exactly representable
-/// in `f32` may hash differently from the corresponding `f64` value. Signed zero values hash the
-/// same, and all NaN values use one canonical NaN bit pattern.
+/// `f32` values are converted to `f64` before hashing. Values that are not exactly representable in
+/// `f32` may hash differently from the corresponding `f64` value. Signed zero values hash the same,
+/// and all NaN values use one canonical NaN bit pattern.
 ///
 /// # Examples
 ///

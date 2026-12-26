@@ -189,8 +189,8 @@ impl BloomFilterBuilder {
 /// A Bloom filter for probabilistic set membership testing.
 ///
 /// A `false` result from [`contains`](Self::contains) proves that the item was not inserted; a
-/// `true` result may be a false positive. Unlike resizing sketches, a Bloom filter has a fixed
-/// bit capacity chosen at construction.
+/// `true` result may be a false positive. Unlike resizing sketches, a Bloom filter has a fixed bit
+/// capacity chosen at construction.
 ///
 /// See [`BloomFilterBuilder`] and the [module level documentation](super) for more.
 #[derive(Clone)]
@@ -236,8 +236,8 @@ impl BloomFilter {
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidArgument`](ErrorKind::InvalidArgument) without modifying `self` if
-    /// `self` and `other` have different capacities, hash counts, or seeds.
+    /// Returns [`InvalidArgument`](ErrorKind::InvalidArgument) without modifying `self` if `self`
+    /// and `other` have different capacities, hash counts, or seeds.
     pub fn union(&mut self, other: &Self) -> Result<(), Error> {
         self.ensure_compatible(other)?;
         self.bits
@@ -249,8 +249,8 @@ impl BloomFilter {
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidArgument`](ErrorKind::InvalidArgument) without modifying `self` if
-    /// `self` and `other` have different capacities, hash counts, or seeds.
+    /// Returns [`InvalidArgument`](ErrorKind::InvalidArgument) without modifying `self` if `self`
+    /// and `other` have different capacities, hash counts, or seeds.
     pub fn intersect(&mut self, other: &Self) -> Result<(), Error> {
         self.ensure_compatible(other)?;
         self.bits
@@ -260,13 +260,13 @@ impl BloomFilter {
 
     /// Excludes `other` from `self` via bitwise AND-NOT (`self & !other`).
     ///
-    /// Items inserted into `other` return `false` afterward; items inserted only into `self`
-    /// remain present unless one of their bit positions is set in `other`.
+    /// Items inserted into `other` return `false` afterward; items inserted only into `self` remain
+    /// present unless one of their bit positions is set in `other`.
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidArgument`](ErrorKind::InvalidArgument) without modifying `self` if
-    /// `self` and `other` have different capacities, hash counts, or seeds.
+    /// Returns [`InvalidArgument`](ErrorKind::InvalidArgument) without modifying `self` if `self`
+    /// and `other` have different capacities, hash counts, or seeds.
     pub fn difference(&mut self, other: &Self) -> Result<(), Error> {
         self.ensure_compatible(other)?;
         self.bits

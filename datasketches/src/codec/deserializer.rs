@@ -31,8 +31,8 @@ pub trait Deserializer<T> {
 
 /// A deserializer for a single self-delimiting sketch frame at the front of a byte slice.
 pub trait FrameDeserializer<T>: Deserializer<T> {
-    /// Deserializes one self-delimiting frame from the front of `bytes`, returning the
-    /// decoded value and the remaining unread bytes.
+    /// Deserializes one self-delimiting frame from the front of `bytes`, returning the decoded
+    /// value and the remaining unread bytes.
     ///
     /// # Errors
     ///

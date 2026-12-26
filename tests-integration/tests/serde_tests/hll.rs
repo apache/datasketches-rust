@@ -325,9 +325,8 @@ fn test_sketch_file(path: PathBuf, expected_cardinality: usize, expected_lg_k: u
 
 /// Reproducer for https://github.com/apache/datasketches-rust/issues/115
 ///
-/// A compact-serialized List has no trailing COUPON_EMPTY (0) sentinels.
-/// Before the fix, update() would scan the fully-packed array, find no
-/// empty slot, and silently drop the new value.
+/// A compact-serialized List has no trailing COUPON_EMPTY (0) sentinels. Before the fix, update()
+/// would scan the fully-packed array, find no empty slot, and silently drop the new value.
 #[test]
 fn test_update_after_deserialize_list_mode() {
     const LG_K: u8 = 11;

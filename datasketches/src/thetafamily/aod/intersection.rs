@@ -33,8 +33,8 @@ use crate::thetafamily::common::constants::MAX_THETA;
 /// Stateful intersection operator for ArrayOfNumbers sketches.
 ///
 /// The first successful [`update`](Self::update) initializes the result. For each shared key,
-/// subsequent updates call `combine_values(existing, incoming)` to update `existing` in place.
-/// Both slices have length `num_values`.
+/// subsequent updates call `combine_values(existing, incoming)` to update `existing` in place. Both
+/// slices have length `num_values`.
 ///
 /// Use `ArrayOfNumbersIntersection<f64, Combine>` for `ArrayOfDoubles` intersections.
 ///

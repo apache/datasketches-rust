@@ -17,8 +17,8 @@
 
 //! Reverse purge hash map for generic items.
 //!
-//! This linear-probing hash map supports a reverse purge operation that removes
-//! keys with non-positive counts by scanning clusters from the back to the front.
+//! This linear-probing hash map supports a reverse purge operation that removes keys with
+//! non-positive counts by scanning clusters from the back to the front.
 
 use std::borrow::Borrow;
 use std::hash::Hash;
@@ -86,8 +86,8 @@ impl<T: Eq + Hash> ReversePurgeItemHashMap<T> {
 
     /// Returns the value for `key`, or zero if the key is not present.
     ///
-    /// The key may be any borrowed form of `T` (e.g. `&str` for a `String` map),
-    /// matching the `HashMap::get` convention.
+    /// The key may be any borrowed form of `T` (e.g. `&str` for a `String` map), matching the
+    /// `HashMap::get` convention.
     pub fn get<Q>(&self, key: &Q) -> u64
     where
         T: Borrow<Q>,

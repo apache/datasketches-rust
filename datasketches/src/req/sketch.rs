@@ -70,19 +70,18 @@ pub struct ReqSketch<T> {
 impl<T> ReqSketch<T> {
     /// Sets the seed for this sketch's compaction random number generator.
     ///
-    /// By default, each sketch draws its seed from a thread-local stream.
-    /// With the same crate version, toolchain, and platform, identically
-    /// configured sketches with the same seed replay the same compaction
-    /// choices for the same sequence of operations and inputs. During
-    /// `merge`, the generator belongs to `self`.
+    /// By default, each sketch draws its seed from a thread-local stream. With the same crate
+    /// version, toolchain, and platform, identically configured sketches with the same seed replay
+    /// the same compaction choices for the same sequence of operations and inputs. During `merge`,
+    /// the generator belongs to `self`.
     ///
-    /// `Clone` copies the generator state. Reseed independent clones to avoid
-    /// correlated compaction choices. Derive a distinct seed for each partition
-    /// you plan to merge. Avoid predictable seeds for adversarial inputs.
+    /// `Clone` copies the generator state. Reseed independent clones to avoid correlated compaction
+    /// choices. Derive a distinct seed for each partition you plan to merge. Avoid predictable
+    /// seeds for adversarial inputs.
     ///
-    /// The generator state is not serialized. A compactor's alternating coin is
-    /// also omitted, so resuming after an odd number of compactions in that
-    /// compactor can differ from continuing in memory.
+    /// The generator state is not serialized. A compactor's alternating coin is also omitted, so
+    /// resuming after an odd number of compactions in that compactor can differ from continuing in
+    /// memory.
     ///
     /// # Examples
     ///
@@ -246,8 +245,8 @@ where
 
     /// Returns the approximate rank of `item` in `[0.0, 1.0]`.
     ///
-    /// Computed directly from the retained items in a single `O(retained)` pass, without building
-    /// a sorted view. The result is identical to [`SortedView::rank`] on [`Self::sorted_view`].
+    /// Computed directly from the retained items in a single `O(retained)` pass, without building a
+    /// sorted view. The result is identical to [`SortedView::rank`] on [`Self::sorted_view`].
     ///
     /// Returns `None` if the sketch is empty.
     pub fn rank(&self, item: &T, criteria: SearchCriteria) -> Option<f64> {
@@ -268,8 +267,8 @@ where
     /// Ranks `0.0` and `1.0` return the exact minimum and maximum items of the stream. Returns
     /// `Ok(None)` if the sketch is empty.
     ///
-    /// For ranks strictly between `0.0` and `1.0`, builds a transient [`SortedView`].
-    /// For repeated queries at those ranks, take one snapshot with [`Self::sorted_view`].
+    /// For ranks strictly between `0.0` and `1.0`, builds a transient [`SortedView`]. For repeated
+    /// queries at those ranks, take one snapshot with [`Self::sorted_view`].
     ///
     /// # Errors
     ///
@@ -364,13 +363,12 @@ where
 
     /// Returns an owned, sorted snapshot of the sketch's current state.
     ///
-    /// An empty sketch yields an empty view. The view can be queried or sent to other threads
-    /// while the sketch receives updates, preserving the state captured when it was created.
+    /// An empty sketch yields an empty view. The view can be queried or sent to other threads while
+    /// the sketch receives updates, preserving the state captured when it was created.
     ///
-    /// Building the view costs `O(retained · log retained)`; rank and quantile queries
-    /// then take `O(log retained)`. Prefer reusing one view for repeated quantile
-    /// queries at ranks strictly between `0.0` and `1.0`, or repeated [`Self::pmf`]/[`Self::cdf`]
-    /// queries.
+    /// Building the view costs `O(retained · log retained)`; rank and quantile queries then take
+    /// `O(log retained)`. Prefer reusing one view for repeated quantile queries at ranks strictly
+    /// between `0.0` and `1.0`, or repeated [`Self::pmf`]/[`Self::cdf`] queries.
     pub fn sorted_view(&self) -> SortedView<T> {
         let mut weighted_items = Vec::with_capacity(self.num_retained);
         for compactor in &self.compactors {
@@ -592,13 +590,13 @@ impl<T> ReqSketch<T> {
 impl<T: Value> ReqSketch<T> {
     /// Serializes this sketch into bytes in the REQ wire format.
     ///
-    /// The serialized data can be read by other DataSketches implementations when both
-    /// sides use the same [`Value`] item encoding and ordering.
+    /// The serialized data can be read by other DataSketches implementations when both sides use
+    /// the same [`Value`] item encoding and ordering.
     ///
     /// # Panics
     ///
-    /// Panics if encoding an item exceeds a length limit of its [`Value`] implementation
-    /// (for example, a `String` longer than `u32::MAX` bytes).
+    /// Panics if encoding an item exceeds a length limit of its [`Value`] implementation (for
+    /// example, a `String` longer than `u32::MAX` bytes).
     pub fn serialize(&self) -> Vec<u8> {
         let is_estimation_mode = self.compactors.len() > 1;
         let (preamble_ints, num_values) = if is_estimation_mode {
@@ -661,15 +659,15 @@ where
     /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
     /// to decode a single frame from a concatenated or padded buffer.
     ///
-    /// Also accepts data serialized by other DataSketches implementations when both
-    /// sides use the same [`Value`] item encoding and ordering.
+    /// Also accepts data serialized by other DataSketches implementations when both sides use the
+    /// same [`Value`] item encoding and ordering.
     ///
     /// # Errors
     ///
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
     /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. The
-    /// serialized REQ state must be internally consistent. Errors from
-    /// [`Value::decode`] are propagated.
+    /// serialized REQ state must be internally consistent. Errors from [`Value::decode`] are
+    /// propagated.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error>
     where
         T: Value,

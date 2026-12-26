@@ -84,8 +84,8 @@ impl ArrayOfNumbersANotB {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `a` and `b` have different `num_values`, or if either
-    /// non-empty input has a seed hash that differs from this operator's seed.
+    /// Returns `InvalidArgument` if `a` and `b` have different `num_values`, or if either non-empty
+    /// input has a seed hash that differs from this operator's seed.
     pub fn compute<'a, 'b, T: ArrayOfNumbersValue>(
         &self,
         a: impl Into<ArrayOfNumbersSketchView<'a, T>>,

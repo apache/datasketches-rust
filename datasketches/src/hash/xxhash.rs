@@ -29,8 +29,8 @@ const P3: u64 = 0x165667B19E3779F9;
 const P4: u64 = 0x85EBCA77C2B2AE63;
 const P5: u64 = 0x27D4EB2F165667C5;
 
-/// The XxHash64 is a fast, non-cryptographic, 64-bit hash function that has
-/// excellent avalanche and 2-way bit independence properties.
+/// The XxHash64 is a fast, non-cryptographic, 64-bit hash function that has excellent avalanche and
+/// 2-way bit independence properties.
 #[derive(Debug)]
 pub struct XxHash64 {
     seed: u64,

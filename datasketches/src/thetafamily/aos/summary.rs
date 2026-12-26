@@ -34,8 +34,8 @@ const STRING_ARR_HASH_SEED: u64 = 0x7A3CCA71;
 
 /// Maximum number of strings (`num_nodes`) retained by a single summary.
 ///
-/// DataSketches Java, C++, and Go all require the summary array length to fit in a signed byte,
-/// so values above `127` cannot be exchanged and are rejected at update time.
+/// DataSketches Java, C++, and Go all require the summary array length to fit in a signed byte, so
+/// values above `127` cannot be exchanged and are rejected at update time.
 pub const MAX_NUM_STRINGS: usize = 127;
 
 /// A retained summary holding a variable-size array of UTF-8 strings.
@@ -103,9 +103,8 @@ impl From<Vec<String>> for ArrayOfStringsSummary {
     ///
     /// # Panics
     ///
-    /// Panics if `values.len()` exceeds
-    /// [`MAX_NUM_STRINGS`](crate::aos::MAX_NUM_STRINGS). Use [`ArrayOfStringsSummary::new`] for a
-    /// fallible constructor.
+    /// Panics if `values.len()` exceeds [`MAX_NUM_STRINGS`](crate::aos::MAX_NUM_STRINGS). Use
+    /// [`ArrayOfStringsSummary::new`] for a fallible constructor.
     fn from(values: Vec<String>) -> Self {
         Self::new(values).expect("summary length within MAX_NUM_STRINGS")
     }

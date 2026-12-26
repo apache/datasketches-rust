@@ -73,8 +73,8 @@ fn merge_sorted_runs<T: Ord>(runs: &mut [Vec<Entry<T>>]) -> Vec<Entry<T>> {
     }
 }
 
-/// An owned snapshot of a sketch's weighted items in sorted order.
-/// Later updates to the sketch leave the snapshot unchanged.
+/// An owned snapshot of a sketch's weighted items in sorted order. Later updates to the sketch
+/// leave the snapshot unchanged.
 #[derive(Clone)]
 pub struct SortedView<T> {
     entries: Vec<Entry<T>>,
@@ -229,8 +229,8 @@ impl<T: Clone + Ord> SortedView<T> {
 
     /// Returns the approximate quantile for `rank`.
     ///
-    /// Ranks `0.0` and `1.0` return the exact minimum and maximum items of the stream.
-    /// Returns `Ok(None)` if the view is empty.
+    /// Ranks `0.0` and `1.0` return the exact minimum and maximum items of the stream. Returns
+    /// `Ok(None)` if the view is empty.
     ///
     /// # Errors
     ///
@@ -254,9 +254,9 @@ impl<T: Clone + Ord> SortedView<T> {
 
     /// Returns approximate quantiles in the order of the input `ranks`.
     ///
-    /// Uses the endpoint and search rules of [`QuantilesSketch::quantile`](super::QuantilesSketch::quantile).
-    /// Returns `Ok(None)` if the view is empty.
-    /// An empty `ranks` slice on a nonempty view returns `Ok(Some(vec![]))`.
+    /// Uses the endpoint and search rules of
+    /// [`QuantilesSketch::quantile`](super::QuantilesSketch::quantile). Returns `Ok(None)` if the
+    /// view is empty. An empty `ranks` slice on a nonempty view returns `Ok(Some(vec![]))`.
     ///
     /// # Errors
     ///
@@ -288,8 +288,8 @@ impl<T: Clone + Ord> SortedView<T> {
 
     /// Returns the approximate cumulative distribution over `split_points`.
     ///
-    /// Returns `Ok(None)` if the view is empty.
-    /// An empty `split_points` slice on a nonempty view returns `Ok(Some(vec![1.0]))`.
+    /// Returns `Ok(None)` if the view is empty. An empty `split_points` slice on a nonempty view
+    /// returns `Ok(Some(vec![1.0]))`.
     ///
     /// # Errors
     ///
@@ -308,9 +308,9 @@ impl<T: Clone + Ord> SortedView<T> {
 
     /// Returns the approximate probability mass over `split_points`.
     ///
-    /// Ties at split points follow the same rules as [`QuantilesSketch::pmf`](super::QuantilesSketch::pmf).
-    /// Returns `Ok(None)` if the view is empty.
-    /// An empty `split_points` slice on a nonempty view returns `Ok(Some(vec![1.0]))`.
+    /// Ties at split points follow the same rules as
+    /// [`QuantilesSketch::pmf`](super::QuantilesSketch::pmf). Returns `Ok(None)` if the view is
+    /// empty. An empty `split_points` slice on a nonempty view returns `Ok(Some(vec![1.0]))`.
     ///
     /// # Errors
     ///

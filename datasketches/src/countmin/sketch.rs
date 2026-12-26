@@ -46,8 +46,8 @@ const MAX_TABLE_ENTRIES: usize = 1 << 30;
 
 /// CountMin sketch for estimating item frequencies.
 ///
-/// The sketch provides upper and lower bounds on estimated item frequencies
-/// with configurable relative error and confidence.
+/// The sketch provides upper and lower bounds on estimated item frequencies with configurable
+/// relative error and confidence.
 ///
 /// See the [module level documentation](super) for more.
 #[derive(Clone)]
@@ -530,8 +530,8 @@ impl<T: CountMinValue> CountMinSketch<T> {
     ///
     /// Also accepts data serialized by other DataSketches implementations when using `i64` counters
     /// and the current format. Legacy version 1 images are also accepted; they retain their
-    /// original hashing and serialization format, cannot be merged with newly created sketches,
-    /// and are not portable across implementations. Use the same input encodings that were used to
+    /// original hashing and serialization format, cannot be merged with newly created sketches, and
+    /// are not portable across implementations. Use the same input encodings that were used to
     /// create the image. Counter values must fit `T`.
     ///
     /// # Errors
@@ -788,15 +788,15 @@ impl<T: UnsignedCountMinValue> CountMinSketch<T> {
 
     /// Scales all counters and the total weight by `decay`, rounding down.
     ///
-    /// Rounding uses the actual `f64` value of the factor, so `decay(0.99)` changes a
-    /// count of `100` to `98`.
+    /// Rounding uses the actual `f64` value of the factor, so `decay(0.99)` changes a count of
+    /// `100` to `98`.
     ///
     /// A factor of `1.0` leaves the sketch unchanged; `0.5` is equivalent to [`Self::halve`].
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` without modifying the sketch if `decay` is NaN or outside
-    /// `(0.0, 1.0]`.
+    /// Returns `InvalidArgument` without modifying the sketch if `decay` is NaN or outside `(0.0,
+    /// 1.0]`.
     ///
     /// # Examples
     ///

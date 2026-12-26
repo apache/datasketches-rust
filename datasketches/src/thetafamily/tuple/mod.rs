@@ -18,12 +18,12 @@
 //! Tuple sketch implementation.
 //!
 //! A Tuple sketch is an extension of the Theta sketch: in addition to the retained hash values it
-//! keeps a user-defined summary associated with every retained key. The hash table mechanics
-//! (theta screening, resize, rebuild to the capacity configured by `lg_k`) mirror the Theta sketch,
-//! with the added requirement that colliding keys merge their summaries.
+//! keeps a user-defined summary associated with every retained key. The hash table mechanics (theta
+//! screening, resize, rebuild to the capacity configured by `lg_k`) mirror the Theta sketch, with
+//! the added requirement that colliding keys merge their summaries.
 //!
-//! [`TupleSketchBuilder::build`] uses `Default` and `AddAssign` for additive summaries.
-//! Use [`TupleSketchBuilder::build_with`] to choose how to initialize and update each summary.
+//! [`TupleSketchBuilder::build`] uses `Default` and `AddAssign` for additive summaries. Use
+//! [`TupleSketchBuilder::build_with`] to choose how to initialize and update each summary.
 //! [`TupleUnionBuilder::build`] adds summaries for shared keys. [`TupleUnionBuilder::build_with`]
 //! and [`TupleIntersection::new`] take a function that combines the incoming summary into the
 //! existing one. Choose a combiner compatible with the input summaries. For example, merging

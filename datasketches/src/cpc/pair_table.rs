@@ -153,9 +153,9 @@ impl PairTable {
     /// While extracting the items from a linear probing hashtable, this will usually undo the
     /// wrap-around provided that the table isn't too full.
     ///
-    /// Experiments suggest that for sufficiently large tables the load factor would have to be
-    /// over 90 percent before this would fail frequently, and even then the subsequent sort would
-    /// fix things up.
+    /// Experiments suggest that for sufficiently large tables the load factor would have to be over
+    /// 90 percent before this would fail frequently, and even then the subsequent sort would fix
+    /// things up.
     ///
     /// The result is nearly sorted, so make sure to use an efficient sort for that case.
     pub fn unwrapping_get_items(&self) -> Vec<u32> {

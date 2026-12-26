@@ -17,9 +17,9 @@
 
 //! Theta sketch set difference (`A and not B`).
 //!
-//! [`ThetaANotB`] computes the set difference of two Theta sketches: the keys retained in `A`
-//! that are not present in `B`. It shares its set-difference implementation with Tuple a-not-B;
-//! Theta entries carry no summary, so nothing needs to be combined.
+//! [`ThetaANotB`] computes the set difference of two Theta sketches: the keys retained in `A` that
+//! are not present in `B`. It shares its set-difference implementation with Tuple a-not-B; Theta
+//! entries carry no summary, so nothing needs to be combined.
 
 use crate::error::Error;
 use crate::error::ErrorKind;

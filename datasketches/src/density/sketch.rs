@@ -57,19 +57,18 @@ pub struct DensitySketch<T, K = GaussianKernel> {
 impl<T, K> DensitySketch<T, K> {
     /// Sets the seed for this sketch's compaction random number generator.
     ///
-    /// By default, each sketch draws its seed from a thread-local stream.
-    /// With the same crate version, toolchain, and platform, identically
-    /// configured sketches with the same seed replay the same compaction
-    /// choices for the same sequence of operations and inputs. During
-    /// `merge`, the generator belongs to `self`.
+    /// By default, each sketch draws its seed from a thread-local stream. With the same crate
+    /// version, toolchain, and platform, identically configured sketches with the same seed replay
+    /// the same compaction choices for the same sequence of operations and inputs. During `merge`,
+    /// the generator belongs to `self`.
     ///
-    /// `Clone` copies the generator state. Reseed independent clones to avoid
-    /// correlated compaction choices. Derive a distinct seed for each partition
-    /// you plan to merge. Avoid predictable seeds for adversarial inputs.
+    /// `Clone` copies the generator state. Reseed independent clones to avoid correlated compaction
+    /// choices. Derive a distinct seed for each partition you plan to merge. Avoid predictable
+    /// seeds for adversarial inputs.
     ///
-    /// The generator state is not serialized. Reproducibility also requires
-    /// a deterministic [`Kernel`] and consistent floating-point evaluation,
-    /// including operations such as `f64::exp`.
+    /// The generator state is not serialized. Reproducibility also requires a deterministic
+    /// [`Kernel`] and consistent floating-point evaluation, including operations such as
+    /// `f64::exp`.
     ///
     /// # Examples
     ///
@@ -143,8 +142,8 @@ impl<T: DensityValue> DensitySketch<T, GaussianKernel> {
     /// [`Kernel`].
     ///
     /// Also accepts data serialized by other DataSketches implementations when both sides use the
-    /// same coordinate type and [`GaussianKernel`]. See the [module
-    /// documentation](crate::density#cross-language-compatibility) for compatibility notes.
+    /// same coordinate type and [`GaussianKernel`]. See the
+    /// [module documentation](crate::density#cross-language-compatibility) for compatibility notes.
     ///
     /// # Errors
     ///
@@ -403,8 +402,8 @@ impl<T: DensityValue, K: Kernel<T>> DensitySketch<T, K> {
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) without modifying
-    /// the sketch if `point.len() != self.dim() as usize` or any coordinate is non-finite.
+    /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) without modifying the
+    /// sketch if `point.len() != self.dim() as usize` or any coordinate is non-finite.
     ///
     /// # Panics
     ///
@@ -441,9 +440,9 @@ impl<T: DensityValue, K: Kernel<T>> DensitySketch<T, K> {
     /// # Errors
     ///
     /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) without modifying
-    /// `self` if `self.dim() != other.dim()`, if `self.kernel() != other.kernel()`, if the
-    /// combined stream weight would exceed [`u64::MAX`], or if the combined retained count would
-    /// exceed [`usize::MAX`].
+    /// `self` if `self.dim() != other.dim()`, if `self.kernel() != other.kernel()`, if the combined
+    /// stream weight would exceed [`u64::MAX`], or if the combined retained count would exceed
+    /// [`usize::MAX`].
     ///
     /// # Panics
     ///

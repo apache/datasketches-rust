@@ -301,14 +301,14 @@ impl UddSketch {
 
     /// Combines owned sketches into a single sketch.
     ///
-    /// Returns `None` if the iterator contains no sketches. A nonempty iterator of empty
-    /// sketches produces an empty sketch with their shared configuration.
+    /// Returns `None` if the iterator contains no sketches. A nonempty iterator of empty sketches
+    /// produces an empty sketch with their shared configuration.
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if any sketches
-    /// differ in `max_buckets` or `initial_alpha`, including empty sketches, or if the combined
-    /// weight would exceed [`u64::MAX`].
+    /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if any sketches differ
+    /// in `max_buckets` or `initial_alpha`, including empty sketches, or if the combined weight
+    /// would exceed [`u64::MAX`].
     ///
     /// # Examples
     ///
@@ -536,9 +536,9 @@ impl UddSketch {
 
     /// Serializes this sketch with lossless compression of weighted bucket runs.
     ///
-    /// This can reduce the size of sketches with many nearby buckets and small counts. Wide
-    /// gaps or large weights can make the result slightly larger than [`Self::serialize`].
-    /// Sketches without a full block of weighted buckets use the version 1 format.
+    /// This can reduce the size of sketches with many nearby buckets and small counts. Wide gaps or
+    /// large weights can make the result slightly larger than [`Self::serialize`]. Sketches without
+    /// a full block of weighted buckets use the version 1 format.
     ///
     /// Readers must support version 2 of the [experimental format](crate::uddsketch#serialization).
     /// Use [`Self::serialize`] when exchanging data with version 1 readers.

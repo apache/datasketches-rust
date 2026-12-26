@@ -151,14 +151,14 @@ impl<T: Value + Ord> QuantilesSketch<T> {
     ///
     /// # Panics
     ///
-    /// Panics if encoding an item exceeds a length limit of its [`Value`] implementation
-    /// (for example, a `String` longer than `u32::MAX` bytes).
+    /// Panics if encoding an item exceeds a length limit of its [`Value`] implementation (for
+    /// example, a `String` longer than `u32::MAX` bytes).
     ///
     /// # Cross-language compatibility
     ///
     /// The serialized data can be read by other DataSketches implementations when the
-    /// [item encoding and ordering](Value) match.
-    /// DataSketches Java requires the total weight to fit in an `i64`.
+    /// [item encoding and ordering](Value) match. DataSketches Java requires the total weight to
+    /// fit in an `i64`.
     pub fn serialize(&self) -> Vec<u8> {
         let (preamble_longs, flags, num_values) = if self.is_empty() {
             (
@@ -208,13 +208,13 @@ impl<T: Value + Ord> QuantilesSketch<T> {
     /// # Errors
     ///
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) for noncompact,
-    /// truncated, or malformed images, invalid sketch contents, or trailing bytes.
-    /// Errors from [`Value::decode`] are propagated.
+    /// truncated, or malformed images, invalid sketch contents, or trailing bytes. Errors from
+    /// [`Value::decode`] are propagated.
     ///
     /// # Cross-language compatibility
     ///
-    /// Also accepts data serialized by other DataSketches implementations when the image is
-    /// compact and the [item encoding and ordering](Value) match.
+    /// Also accepts data serialized by other DataSketches implementations when the image is compact
+    /// and the [item encoding and ordering](Value) match.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         BytesReader::decode_complete(bytes, "Classic Quantiles", Self::decode_compact)
     }
@@ -228,8 +228,8 @@ impl<T: Value + Ord> QuantilesSketch<T> {
     /// # Errors
     ///
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) for a noncompact,
-    /// truncated, or malformed frame or invalid sketch contents.
-    /// Errors from [`Value::decode`] are propagated.
+    /// truncated, or malformed frame or invalid sketch contents. Errors from [`Value::decode`] are
+    /// propagated.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
         BytesReader::decode_frame(bytes, Self::decode_compact)
     }
@@ -343,8 +343,8 @@ fn read_noncompact_payload<'a>(
 
 /// A format-specific deserializer for Classic Quantiles images.
 ///
-/// [`QuantilesDeserializer::doubles()`] creates a deserializer specialized for `f64` images.
-/// It implements [`Deserializer`] and [`FrameDeserializer`] for `QuantilesSketch<NonNanFloat<f64>>`
+/// [`QuantilesDeserializer::doubles()`] creates a deserializer specialized for `f64` images. It
+/// implements [`Deserializer`] and [`FrameDeserializer`] for `QuantilesSketch<NonNanFloat<f64>>`
 /// and accepts both compact and noncompact version `3` layouts.
 ///
 /// # Cross-language compatibility
@@ -356,12 +356,12 @@ fn read_noncompact_payload<'a>(
 pub struct QuantilesDeserializer {}
 
 impl QuantilesDeserializer {
-    /// Creates a [`QuantilesDeserializer`] specialized for compact and noncompact version `3`
-    /// `f64` (`NonNanFloat<f64>`) Classic Quantiles images.
+    /// Creates a [`QuantilesDeserializer`] specialized for compact and noncompact version `3` `f64`
+    /// (`NonNanFloat<f64>`) Classic Quantiles images.
     ///
-    /// The noncompact layout reserves fixed-width `f64` slots for unused capacity and empty
-    /// levels, so it applies only to `NonNanFloat<f64>` items. Compact images can also be read
-    /// directly with [`QuantilesSketch::deserialize`] or [`QuantilesSketch::deserialize_frame`].
+    /// The noncompact layout reserves fixed-width `f64` slots for unused capacity and empty levels,
+    /// so it applies only to `NonNanFloat<f64>` items. Compact images can also be read directly
+    /// with [`QuantilesSketch::deserialize`] or [`QuantilesSketch::deserialize_frame`].
     pub fn doubles() -> Self {
         Self {}
     }

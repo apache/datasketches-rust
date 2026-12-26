@@ -333,8 +333,8 @@ impl<W: DdSketchWeight> Store<W> {
         }
     }
 
-    /// Resolves non-decreasing 0-based `ranks` in descending index order in a single scan,
-    /// invoking `emit(pos, index)` for each `(rank, pos)` entry.
+    /// Resolves non-decreasing 0-based `ranks` in descending index order in a single scan, invoking
+    /// `emit(pos, index)` for each `(rank, pos)` entry.
     pub fn scan_ranks_desc(
         &self,
         ranks: impl IntoIterator<Item = (W, usize)>,
