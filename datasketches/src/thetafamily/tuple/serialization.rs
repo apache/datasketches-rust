@@ -56,8 +56,8 @@ pub const EMPTY_SKETCH_BYTES: [u8; 8] = [1, 3, 9, 1, 0, 0x1e, 0, 0];
 /// `EmptyCompactSketch.EMPTY_SKETCH_MASK` (modulo the family and sketch-type bytes).
 pub const EMPTY_SKETCH_MASK: u64 = 0x0000_EFFF_FFFF_FFFF;
 
-/// Required values of the examined bits of a canonical empty serial-version-3 compact Tuple
-/// image. See [`EMPTY_SKETCH_MASK`].
+/// Required values of the examined bits of a canonical empty serial-version-3 compact Tuple image.
+/// See [`EMPTY_SKETCH_MASK`].
 pub const EMPTY_SKETCH_TEST: u64 = 0x0000_0E00_0109_0301;
 
 /// Serializes compact Tuple state whose retained entries are owned or borrowed.

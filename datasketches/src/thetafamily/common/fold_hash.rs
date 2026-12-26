@@ -29,11 +29,10 @@ fn folded_multiply(x: u64, y: u64) -> u64 {
 
 /// Per-operation random state for hashing pre-hashed 64-bit sketch keys.
 ///
-/// Keys in Theta-family sketches are already uniform MurmurHash3 outputs, so SipHash is
-/// unnecessary overhead, but compact sketches can be deserialized from untrusted bytes whose raw
-/// hashes were chosen to collide. Each operation draws its key from
-/// [`std::collections::hash_map::RandomState`] independently of sketch compaction randomness
-/// to protect against crafted probe chains.
+/// Keys in Theta-family sketches are already uniform MurmurHash3 outputs, so SipHash is unnecessary
+/// overhead, but compact sketches can be deserialized from untrusted bytes whose raw hashes were
+/// chosen to collide. Each operation draws its key from [`std::collections::hash_map::RandomState`]
+/// independently of sketch compaction randomness to protect against crafted probe chains.
 pub struct FoldHashState(u64);
 
 impl FoldHashState {

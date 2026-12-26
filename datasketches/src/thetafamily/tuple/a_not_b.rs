@@ -79,13 +79,14 @@ impl TupleANotB {
     /// Computes `a and not b`.
     ///
     /// The result retains every key of `a` (below the combined theta) that is not present in `b`,
-    /// keeping the summaries from `a`. Summary values in `b` are ignored and need not be
-    /// cloneable. If `ordered` is `true`, the retained entries are sorted ascending by hash.
+    /// keeping the summaries from `a`. Summary values in `b` are ignored and need not be cloneable.
+    /// If `ordered` is `true`, the retained entries are sorted ascending by hash.
     ///
     /// # Errors
     ///
     /// Returns an error if either non-trivial input has a seed hash that differs from this
     /// operator's seed.
+    #[doc(alias = "aNotB")]
     pub fn compute<'a, 'b, S, T>(
         &self,
         a: impl Into<TupleSketchView<'a, S>>,

@@ -255,10 +255,10 @@ impl HllUnion {
     ///
     /// Produces an equivalent sketch to [`Self::to_sketch`] followed by [`HllSketch::serialize`]
     /// without allocating or cloning an intermediate sketch. For [`HllType::Hll6`],
-    /// [`HllType::Hll8`], coupon modes, and [`HllType::Hll4`] with at most one auxiliary entry,
-    /// the output matches `to_sketch(hll_type).serialize()` byte-for-byte; for [`HllType::Hll4`]
-    /// with multiple auxiliary entries, auxiliary entries are written in ascending slot order
-    /// rather than hash-table order.
+    /// [`HllType::Hll8`], coupon modes, and [`HllType::Hll4`] with at most one auxiliary entry, the
+    /// output matches `to_sketch(hll_type).serialize()` byte-for-byte; for [`HllType::Hll4`] with
+    /// multiple auxiliary entries, auxiliary entries are written in ascending slot order rather
+    /// than hash-table order.
     ///
     /// The image retains the effective `lg_k` and estimate, but not the union's configured maximum
     /// `lg_k`. It can be read with [`HllSketch::deserialize`].
@@ -512,8 +512,8 @@ fn merge_array46_with_downsample(
     dst.invalidate_estimator();
 }
 
-/// Multiple source registers map to each destination register via masking.
-/// Merging independent register histories invalidates the HIP accumulator.
+/// Multiple source registers map to each destination register via masking. Merging independent
+/// register histories invalidates the HIP accumulator.
 fn merge_array_with_downsample(
     dst: &mut Array8,
     dst_lg_k: u8,

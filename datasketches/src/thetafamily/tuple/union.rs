@@ -31,9 +31,9 @@ use crate::tuple::sketch::TupleSketchView;
 
 /// Union (set OR) of Tuple sketches.
 ///
-/// For shared keys, [`TupleUnionBuilder::build`] adds the incoming summary to the existing
-/// one. [`TupleUnionBuilder::build_with`] fixes a custom combiner for the lifetime of the
-/// union, including after [`reset`](Self::reset).
+/// For shared keys, [`TupleUnionBuilder::build`] adds the incoming summary to the existing one.
+/// [`TupleUnionBuilder::build_with`] fixes a custom combiner for the lifetime of the union,
+/// including after [`reset`](Self::reset).
 ///
 /// # Examples
 ///
@@ -122,17 +122,16 @@ impl<S, Combine> TupleUnion<S, Combine> {
     ///
     /// The result is the same as `self.to_sketch(ordered).serialize()`: the same retained entries,
     /// theta, and seed hash, and identical bytes when `ordered` is `true`. Unordered results may
-    /// list the retained entries in a different order. Summaries are encoded in
-    /// place instead of being cloned into an intermediate sketch, so `S` does not need to
-    /// implement [`Clone`].
+    /// list the retained entries in a different order. Summaries are encoded in place instead of
+    /// being cloned into an intermediate sketch, so `S` does not need to implement [`Clone`].
     ///
-    /// The serialized data can be read by other DataSketches implementations when both sides
-    /// use the same [`Value`] summary encoding.
+    /// The serialized data can be read by other DataSketches implementations when both sides use
+    /// the same [`Value`] summary encoding.
     ///
     /// # Panics
     ///
-    /// Panics if encoding a summary exceeds a length limit of its [`Value`] implementation
-    /// (for example, a `String` longer than `u32::MAX` bytes).
+    /// Panics if encoding a summary exceeds a length limit of its [`Value`] implementation (for
+    /// example, a `String` longer than `u32::MAX` bytes).
     ///
     /// # Examples
     ///
@@ -177,7 +176,8 @@ impl<S, Combine> TupleUnion<S, Combine> {
 
 /// Builder for [`TupleUnion`].
 ///
-/// Configuration is checked when [`build`](Self::build) or [`build_with`](Self::build_with) is called.
+/// Configuration is checked when [`build`](Self::build) or [`build_with`](Self::build_with) is
+/// called.
 #[derive(Debug, Clone)]
 pub struct TupleUnionBuilder {
     lg_k: u8,
@@ -232,8 +232,8 @@ impl TupleUnionBuilder {
         self.build_inner(())
     }
 
-    /// Builds a union that calls `combine_summaries(existing, incoming)` for each shared key.
-    /// The first occurrence supplies the initial summary. Later occurrences update it in place.
+    /// Builds a union that calls `combine_summaries(existing, incoming)` for each shared key. The
+    /// first occurrence supplies the initial summary. Later occurrences update it in place.
     ///
     /// # Errors
     ///

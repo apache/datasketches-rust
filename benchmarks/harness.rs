@@ -47,6 +47,9 @@ struct Options {
     /// Run only the scenario's DataSketches reference, e.g. to choose its fixed work size.
     #[arg(long)]
     baseline_only: bool,
+    /// Select scenarios that compare DataSketches with another library.
+    #[arg(long, conflicts_with = "baseline_only")]
+    peers_only: bool,
     /// Include individual elapsed times in their original order.
     #[arg(long)]
     raw: bool,
@@ -70,11 +73,23 @@ impl Runner {
 
     /// Runs a workload with a fixed number of rounds.
     pub fn case(&mut self, name: impl AsRef<str>, rounds: usize, workload: impl Fn(Bencher)) {
-        self.run(name.as_ref(), rounds, &[("DataSketches", &workload)]);
+        self.compare(name.as_ref(), rounds, &[("DataSketches", &workload)]);
     }
 
-    /// All adapters for one scenario use the same rounds. The first is its DataSketches reference.
+    /// Compares different ways to perform the same work with DataSketches.
     pub fn compare(&mut self, name: &str, rounds: usize, implementations: &[Implementation<'_>]) {
+        if !self.options.peers_only {
+            self.run(name, rounds, implementations);
+        }
+    }
+
+    /// Compares libraries with the first DataSketches implementation as the reference.
+    pub fn compare_peers(
+        &mut self,
+        name: &str,
+        rounds: usize,
+        implementations: &[Implementation<'_>],
+    ) {
         self.run(name, rounds, implementations);
     }
 
@@ -270,7 +285,15 @@ mod tests {
     #[test]
     fn smoke_mode_filters_cases_and_runs_each_peer_once() {
         let options = Options::try_parse_from([
-            "bench", "xor", "present", "--test", "--rounds", "7", "--repeat", "3",
+            "bench",
+            "xor",
+            "present",
+            "--peers-only",
+            "--test",
+            "--rounds",
+            "7",
+            "--repeat",
+            "3",
         ])
         .unwrap();
         let mut runner = Runner {
@@ -278,16 +301,15 @@ mod tests {
             matched: 0,
         };
         let calls = RefCell::new(Vec::new());
-        runner.case("xor/absent", 100, |_| panic!("filtered out"));
-        runner.case("bloom/present", 100, |_| panic!("filtered out"));
-        runner.compare(
-            "xor/present",
-            100,
-            &[
-                ("ref", &|b| b.bench_local(|| calls.borrow_mut().push('A'))),
-                ("peer", &|b| b.bench_local(|| calls.borrow_mut().push('B'))),
-            ],
-        );
+        let implementations: &[Implementation<'_>] = &[
+            ("ref", &|b| b.bench_local(|| calls.borrow_mut().push('A'))),
+            ("peer", &|b| b.bench_local(|| calls.borrow_mut().push('B'))),
+        ];
+        runner.case("xor/present/local", 100, |_| panic!("local workload"));
+        runner.compare("xor/present/strategies", 100, implementations);
+        for name in ["xor/absent", "bloom/present", "xor/present"] {
+            runner.compare_peers(name, 100, implementations);
+        }
         assert_eq!(runner.matched, 1);
         assert_eq!(calls.into_inner(), ['A', 'B']);
     }

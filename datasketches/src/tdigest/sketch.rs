@@ -189,9 +189,9 @@ impl TDigestMut {
 
     /// Merges the given t-digest into this one.
     ///
-    /// Retains this digest's `k`, even if the other digest uses a different value.
-    /// The borrowed input remains available for reuse. Collecting owned inputs into a
-    /// [`TDigestMut`] with [`Iterator::collect`] combines a batch with one compression pass.
+    /// Retains this digest's `k`, even if the other digest uses a different value. The borrowed
+    /// input remains available for reuse. Collecting owned inputs into a [`TDigestMut`] with
+    /// [`Iterator::collect`] combines a batch with one compression pass.
     ///
     /// # Panics
     ///
@@ -261,8 +261,8 @@ impl TDigestMut {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing, even
-    /// if this t-digest is empty.
+    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing,
+    /// even if this t-digest is empty.
     ///
     /// # Examples
     ///
@@ -292,8 +292,8 @@ impl TDigestMut {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing, even
-    /// if this t-digest is empty.
+    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing,
+    /// even if this t-digest is empty.
     ///
     /// # Examples
     ///
@@ -359,8 +359,8 @@ impl TDigestMut {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`, even if this t-digest is
-    /// empty.
+    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`,
+    /// even if this t-digest is empty.
     ///
     /// # Examples
     ///
@@ -392,8 +392,8 @@ impl TDigestMut {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`, even if this t-digest
-    /// is empty.
+    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`,
+    /// even if this t-digest is empty.
     pub fn quantiles(&mut self, ranks: &[f64]) -> Result<Option<Vec<f64>>, Error> {
         ranks.iter().copied().try_for_each(validate_rank)?;
 
@@ -589,8 +589,8 @@ impl TDigestMut {
 
     /// Compresses nonempty, sorted centroids whose combined weight is `total_weight`.
     ///
-    /// Includes all retained and incoming values, with finite means and nonzero weights.
-    /// Callers ensure the total fits in `u64` before taking the buffer.
+    /// Includes all retained and incoming values, with finite means and nonzero weights. Callers
+    /// ensure the total fits in `u64` before taking the buffer.
     fn compress_sorted_centroids(&mut self, mut centroids: Vec<Centroid>, total_weight: u64) {
         debug_assert!(!centroids.is_empty());
         debug_assert!(centroids_are_sorted(&centroids));
@@ -844,18 +844,17 @@ impl TDigest {
     /// # Returns
     ///
     /// An array of m+1 doubles, which are a consecutive approximation to the CDF of the input
-    /// stream given the split points. The value at array position j of the returned CDF array
-    /// is the sum of the returned values in positions 0 through j of the returned PMF array.
-    /// This can be viewed as array of ranks of the given split points plus one more value that
-    /// is always 1. For a non-empty t-digest, an empty `split_points` slice returns
-    /// `Ok(Some(vec![1.0]))`.
+    /// stream given the split points. The value at array position j of the returned CDF array is
+    /// the sum of the returned values in positions 0 through j of the returned PMF array. This can
+    /// be viewed as array of ranks of the given split points plus one more value that is always 1.
+    /// For a non-empty t-digest, an empty `split_points` slice returns `Ok(Some(vec![1.0]))`.
     ///
     /// Returns `Ok(None)` if this t-digest is empty.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing, even
-    /// if this t-digest is empty.
+    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing,
+    /// even if this t-digest is empty.
     ///
     /// # Examples
     ///
@@ -875,8 +874,8 @@ impl TDigest {
         Ok(self.view().cdf(split_points))
     }
 
-    /// Returns an approximation to the Probability Mass Function (PMF) of the input stream
-    /// given a set of split points.
+    /// Returns an approximation to the Probability Mass Function (PMF) of the input stream given a
+    /// set of split points.
     ///
     /// # Arguments
     ///
@@ -886,15 +885,15 @@ impl TDigest {
     /// # Returns
     ///
     /// An array of m+1 doubles each of which is an approximation to the fraction of the input
-    /// stream values (the mass) that fall into one of those intervals.
-    /// For a non-empty t-digest, an empty `split_points` slice returns `Ok(Some(vec![1.0]))`.
+    /// stream values (the mass) that fall into one of those intervals. For a non-empty t-digest, an
+    /// empty `split_points` slice returns `Ok(Some(vec![1.0]))`.
     ///
     /// Returns `Ok(None)` if this t-digest is empty.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing, even
-    /// if this t-digest is empty.
+    /// Returns `InvalidArgument` if `split_points` contains NaN or is not strictly increasing,
+    /// even if this t-digest is empty.
     ///
     /// # Examples
     ///
@@ -950,8 +949,8 @@ impl TDigest {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`, even if this t-digest is
-    /// empty.
+    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`,
+    /// even if this t-digest is empty.
     ///
     /// # Examples
     ///
@@ -982,8 +981,8 @@ impl TDigest {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`, even if this t-digest
-    /// is empty.
+    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`,
+    /// even if this t-digest is empty.
     ///
     /// # Examples
     ///
@@ -1049,13 +1048,13 @@ impl TDigest {
 /// uses the smallest `k` among the non-empty inputs. A single non-empty input is returned
 /// unchanged.
 ///
-/// Collecting consumes each digest without cloning it. Callers that need to retain their inputs
-/// can use [`TDigestMut::merge`] or explicitly clone them before collection.
+/// Collecting consumes each digest without cloning it. Callers that need to retain their inputs can
+/// use [`TDigestMut::merge`] or explicitly clone them before collection.
 ///
-/// Batch collection can save repeated compression work when combining many small partials, but
-/// is not always faster than repeated [`TDigestMut::merge`] calls. Larger compressed inputs can
-/// favor incremental merging. Input count, retained centroid count, and value distribution all
-/// affect performance; the number of original samples alone does not determine the cost.
+/// Batch collection can save repeated compression work when combining many small partials, but is
+/// not always faster than repeated [`TDigestMut::merge`] calls. Larger compressed inputs can favor
+/// incremental merging. Input count, retained centroid count, and value distribution all affect
+/// performance; the number of original samples alone does not determine the cost.
 ///
 /// Collection retains all non-empty input buffers before compression, even with a lazy iterator.
 /// Fully compressed inputs are merged directly into the result; inputs with buffered updates also
@@ -1748,8 +1747,8 @@ impl TDigestView<'_> {
     }
 }
 
-/// Checks the sequential validity of the given array of double values.
-/// They must be unique, monotonically increasing and not NaN.
+/// Checks the sequential validity of the given array of double values. They must be unique,
+/// monotonically increasing and not NaN.
 fn check_split_points(split_points: &[f64]) -> Result<(), Error> {
     if split_points.iter().any(|split_point| split_point.is_nan()) {
         return Err(Error::invalid_argument(
@@ -1779,17 +1778,17 @@ fn centroids_are_sorted(centroids: &[Centroid]) -> bool {
 
 /// Whether the last output centroid can absorb the next input under the K_2 weight limit.
 ///
-/// `input_index` (zero-based) and `input_len` count input centroids in scan order.
-/// `weight_before` sums the finalized output weights, excluding the last output centroid;
-/// `proposed_weight` combines that centroid and the next input. `total_weight` sums all
-/// input weights, and `normalizer` is the K_2 normalizer for compression `2 * sketch.k`.
+/// `input_index` (zero-based) and `input_len` count input centroids in scan order. `weight_before`
+/// sums the finalized output weights, excluding the last output centroid; `proposed_weight`
+/// combines that centroid and the next input. `total_weight` sums all input weights, and
+/// `normalizer` is the K_2 normalizer for compression `2 * sketch.k`.
 ///
-/// The [paper] limits a centroid with weight > 1 to a scale span of at most one (Section 2.3,
-/// Eq. 4). As in the [reference implementation], we use a conservative weight limit instead of
-/// evaluating that span: K_2's reciprocal slope, `q * (1 - q) / normalizer`, bounds the
-/// allowed fraction of total weight. Both ends of the proposed rank interval must allow
-/// the merge, so we take the smaller limit. This keeps centroids finer near the tails;
-/// symmetry under `q -> 1 - q` also permits scanning in reverse. See Section 2.8, Eq. 8 for K_2.
+/// The [paper] limits a centroid with weight > 1 to a scale span of at most one (Section 2.3, Eq.
+/// 4). As in the [reference implementation], we use a conservative weight limit instead of
+/// evaluating that span: K_2's reciprocal slope, `q * (1 - q) / normalizer`, bounds the allowed
+/// fraction of total weight. Both ends of the proposed rank interval must allow the merge, so we
+/// take the smaller limit. This keeps centroids finer near the tails; symmetry under `q -> 1 - q`
+/// also permits scanning in reverse. See Section 2.8, Eq. 8 for K_2.
 ///
 /// [paper]: https://arxiv.org/abs/1902.04023
 /// [reference implementation]: https://github.com/tdunning/t-digest/blob/eca1125a39c13e918d7054105dc89bcda11cfa44/core/src/main/java/com/tdunning/math/stats/MergingDigest.java#L421-L436
@@ -1892,8 +1891,8 @@ impl Centroid {
 
 /// Generates cluster sizes proportional to `q*(1-q)`.
 ///
-/// The use of a normalizing function results in a strictly bounded number of clusters no matter
-/// how many samples.
+/// The use of a normalizing function results in a strictly bounded number of clusters no matter how
+/// many samples.
 ///
 /// Corresponds to K_2 in the reference implementation
 mod scale_function {
@@ -1926,8 +1925,8 @@ fn interpolate_weight(value: f64, interval: &[Centroid], weight_below: u64) -> f
     )
 }
 
-/// Keeps cumulative counts exact until a centroid's midpoint is needed for interpolation.
-/// All intervals and tails use this same center to avoid inconsistent boundary rounding.
+/// Keeps cumulative counts exact until a centroid's midpoint is needed for interpolation. All
+/// intervals and tails use this same center to avoid inconsistent boundary rounding.
 fn centroid_weight_center(weight_before: u64, weight: u64) -> f64 {
     (weight_before + weight / 2) as f64 + (weight % 2) as f64 * 0.5
 }

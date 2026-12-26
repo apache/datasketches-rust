@@ -28,9 +28,9 @@
 //! * Use `i64`/`u64` for 64-bit integers and [`sign_extend`](crate::hash::value::sign_extend) for
 //!   narrower integers.
 //!
-//! For multi-string keys use [`ArrayOfStringsSketch::update_with_string_key`], which joins the
-//! key elements with `,`, hashes the joined string as UTF-16LE with XXH64 seeded `0x7A3CCA71`, and
-//! then hashes the result with the sketch's own update seed. Skip empty string and byte-slice keys
+//! For multi-string keys use [`ArrayOfStringsSketch::update_with_string_key`], which joins the key
+//! elements with `,`, hashes the joined string as UTF-16LE with XXH64 seeded `0x7A3CCA71`, and then
+//! hashes the result with the sketch's own update seed. Skip empty string and byte-slice keys
 //! before updating the sketch.
 //!
 //! # Cross-language compatibility

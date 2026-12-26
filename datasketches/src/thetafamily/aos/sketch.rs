@@ -225,13 +225,12 @@ impl<'a> From<&'a CompactArrayOfStringsSketch> for ArrayOfStringsSketchView<'a> 
 ///
 /// # Cross-language compatibility
 ///
-/// `ArrayOfStrings` retains the name of DataSketches Java's `ArrayOfStringsTupleSketch` and
-/// stores UTF-8 string arrays in Rust. Its counterparts are
-/// `compact_array_of_strings_tuple_sketch` in DataSketches C++ and the `ArrayOfStrings`
-/// summary in DataSketches Go. Rust requires valid UTF-8 for both keys and summary strings,
-/// while DataSketches C++ and Go accept arbitrary bytes in summary payloads and Java replaces
-/// malformed byte sequences with `U+FFFD`. Use valid UTF-8 for sketches shared across
-/// languages.
+/// `ArrayOfStrings` retains the name of DataSketches Java's `ArrayOfStringsTupleSketch` and stores
+/// UTF-8 string arrays in Rust. Its counterparts are `compact_array_of_strings_tuple_sketch` in
+/// DataSketches C++ and the `ArrayOfStrings` summary in DataSketches Go. Rust requires valid UTF-8
+/// for both keys and summary strings, while DataSketches C++ and Go accept arbitrary bytes in
+/// summary payloads and Java replaces malformed byte sequences with `U+FFFD`. Use valid UTF-8 for
+/// sketches shared across languages.
 ///
 /// # Examples
 ///
@@ -518,8 +517,8 @@ impl CompactArrayOfStringsSketch {
     ///
     /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
     /// to decode a single frame from a concatenated or padded buffer, or [`Self::deserialize_with`]
-    /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
-    /// seed.
+    /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply
+    /// a custom hash seed.
     ///
     /// Also accepts data serialized by other DataSketches implementations when encoded in the
     /// compact Tuple format (`sketch_type = 1`) with the ArrayOfStrings summary serde. Summary
@@ -549,8 +548,8 @@ impl CompactArrayOfStringsSketch {
     ///
     /// Returns any error produced by `deserializer`. The built-in deserializer returns
     /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
-    /// malformed, violates the sketch's invariants, or contains trailing bytes. The supplied
-    /// seed's 16-bit hash must be nonzero and match any seed hash validated by the format.
+    /// malformed, violates the sketch's invariants, or contains trailing bytes. The supplied seed's
+    /// 16-bit hash must be nonzero and match any seed hash validated by the format.
     pub fn deserialize_with<D: Deserializer<Self>>(
         bytes: &[u8],
         deserializer: D,
@@ -561,8 +560,8 @@ impl CompactArrayOfStringsSketch {
     /// Deserializes one self-delimiting sketch frame from the front of `bytes` using the default
     /// hash seed, returning the decoded sketch and the remaining unread bytes.
     ///
-    /// Use [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
-    /// seed.
+    /// Use [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply
+    /// a custom hash seed.
     ///
     /// # Errors
     ///
@@ -660,8 +659,8 @@ impl ArrayOfStringsSketchBuilder {
 
 /// Stateful union operator for ArrayOfStrings sketches.
 ///
-/// Summaries of keys present in multiple inputs are kept from the first-seen input; later
-/// summaries for shared keys are ignored.
+/// Summaries of keys present in multiple inputs are kept from the first-seen input; later summaries
+/// for shared keys are ignored.
 ///
 /// # Examples
 ///
@@ -730,8 +729,8 @@ impl ArrayOfStringsUnion {
 
     /// Returns an estimate of heap memory usage in bytes.
     ///
-    /// Includes the union hash-table overhead and the heap memory used by each retained
-    /// summary's [`ArrayOfStringsSummary`] string storage.
+    /// Includes the union hash-table overhead and the heap memory used by each retained summary's
+    /// [`ArrayOfStringsSummary`] string storage.
     pub fn estimated_size(&self) -> usize {
         self.0.estimated_size()
             + self
@@ -780,9 +779,9 @@ impl ArrayOfStringsUnionBuilder {
 
 /// Stateful intersection operator for ArrayOfStrings sketches.
 ///
-/// Summaries of keys present in multiple inputs are kept from the first-seen input; later
-/// summaries for shared keys are ignored. A newly created operator has no result until its first
-/// successful [`update`](Self::update).
+/// Summaries of keys present in multiple inputs are kept from the first-seen input; later summaries
+/// for shared keys are ignored. A newly created operator has no result until its first successful
+/// [`update`](Self::update).
 ///
 /// # Examples
 ///

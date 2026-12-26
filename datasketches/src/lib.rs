@@ -56,10 +56,10 @@
 //!
 //! ## Cross-language hashing
 //!
-//! Compatible serialization does not by itself make ordinary Rust [`Hash`](std::hash::Hash)
-//! input compatible across languages. Rust strings and slices include type-specific framing,
-//! and short integers require different widening rules for different sketch families. When
-//! sketches must represent the same updates across languages, use the wrappers in [`hash::value`]:
+//! Compatible serialization does not by itself make ordinary Rust [`Hash`](std::hash::Hash) input
+//! compatible across languages. Rust strings and slices include type-specific framing, and short
+//! integers require different widening rules for different sketch families. When sketches must
+//! represent the same updates across languages, use the wrappers in [`hash::value`]:
 //!
 //! * `raw_bytes` for byte and string contents;
 //! * `canonical_float` for floating-point values;

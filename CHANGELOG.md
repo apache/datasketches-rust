@@ -19,6 +19,7 @@ All significant changes to this project will be documented in this file.
 ### New features
 
 * Add `CpcUnion::{lg_max_k, is_empty, estimate, lower_bound, upper_bound, reset}` to query merged cardinality and reuse a `CpcUnion` without constructing an intermediate `CpcSketch`.
+* Add `DdSketch::merge_datadog_binary` to merge sketches in Datadog's compact binary format directly into an existing sketch.
 * Add `kolmogorov_smirnov::{distance, threshold, test}` to compare distributions within and across KLL and Classic Quantiles sketches.
 * Add `TupleSketchView::filter` to create a compact Tuple sketch from entries matching a summary predicate while preserving sampling metadata.
 * Add `aos` (`ArrayOfStringsSketch`, `ArrayOfStringsUnion`, `ArrayOfStringsIntersection`, `ArrayOfStringsANotB`, `ArrayOfStringsSummary`, and `CompactArrayOfStringsSketch`) for Theta distinct-count estimation with a variable-size array of UTF-8 string summaries attached to each retained key, sharing the compact Tuple binary format with DataSketches Java, C++, and Go, including cross-language multi-string key hashing.
@@ -33,12 +34,14 @@ All significant changes to this project will be documented in this file.
 
 * Implement `Clone` for `ThetaSketch`, `ThetaUnion`, `ThetaIntersection`, `ArrayOfNumbersSketch`, `ArrayOfNumbersUnion`, `ArrayOfNumbersIntersection`, `TupleSketch`, `TupleUnion`, `TupleIntersection`, and `ReqSketchIterator`.
 * Relax trait bounds on `ReqSketch::serialize` and `FrequentItemsSketch::serialize` to require only `T: codec::Value` instead of `Clone + Ord` or `Eq + Hash`.
+* Preserve exact `min_value`, `max_value`, and `sum` when `DdSketch<f64>` reads, writes, or merges sketches whose bucket weights all round to `0.0` in Datadog's compact binary format. `is_empty()` still returns `true` for zero total bucket weight.
 
 ### Performance improvements
 
 * Speed up `HllSketch` updates in sparse set mode and for high-cardinality `HllType::Hll8` streams.
 * Speed up `ArrayOfNumbersIntersection` for overlapping sketches and reduce temporary memory for wide summaries.
 * Speed up `ThetaIntersection` and `TupleIntersection` when the first input is a large compact sketch.
+* Avoid cloning discarded heap-backed summaries when `TupleUnion::to_sketch` trims a result to its nominal size.
 * Avoid cloning incoming summaries for shared keys in `TupleUnion`, subsequent inputs to `TupleIntersection`, and entries excluded by `TupleANotB`.
 * Speed up `UddSketch::quantiles` for percentile grids and batches of upper-tail ranks on populated sketches.
 * Speed up `UddSketch` updates on uniform, heavy-tailed, and mixed-sign data, grouped aggregation over many distinct values, merges of many small partial sketches, and median queries over many buckets.

@@ -15,8 +15,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! HLL wire-format constants. Preamble lengths ending in `PREINTS` count 32-bit words;
-//! those ending in `PREAMBLE_SIZE` count bytes.
+//! HLL wire-format constants. Preamble lengths ending in `PREINTS` count 32-bit words; those ending
+//! in `PREAMBLE_SIZE` count bytes.
 
 use crate::codec::BytesWriter;
 use crate::codec::family::Family;

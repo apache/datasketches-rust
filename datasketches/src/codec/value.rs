@@ -23,12 +23,12 @@ use crate::error::Error;
 /// The binary representation of one sketch item or summary.
 ///
 /// Implement [`encode`](Self::encode) and [`decode`](Self::decode) once to use the same encoding
-/// across sketch families. Use a newtype for each distinct encoding of a domain type.
-/// A round trip must preserve the equality and ordering used by the sketch.
+/// across sketch families. Use a newtype for each distinct encoding of a domain type. A round trip
+/// must preserve the equality and ordering used by the sketch.
 ///
 /// The sketch determines how values are arranged in an image.
-/// [`Deserializer`](crate::codec::Deserializer) and [`FrameDeserializer`](crate::codec::FrameDeserializer)
-/// handle complete sketches and frames.
+/// [`Deserializer`](crate::codec::Deserializer) and
+/// [`FrameDeserializer`](crate::codec::FrameDeserializer) handle complete sketches and frames.
 ///
 /// Built-in numbers use little-endian bytes. `f32` and `f64` preserve all bit patterns, while
 /// [`NonNanFloat`] rejects NaN. A [`String`] uses a little-endian `u32` byte length followed by
@@ -37,8 +37,8 @@ use crate::error::Error;
 /// # Cross-language compatibility
 ///
 /// DataSketches Java's `ArrayOfStringsSerDe` requires lengths to fit in an `i32`. Java's natural
-/// string order compares UTF-16 code units. For ordered sketches, compare unsigned UTF-8 bytes
-/// in Java to match Rust's `String` ordering.
+/// string order compares UTF-16 code units. For ordered sketches, compare unsigned UTF-8 bytes in
+/// Java to match Rust's `String` ordering.
 ///
 /// # Examples
 ///
@@ -67,8 +67,8 @@ pub trait Value: Sized {
     ///
     /// # Panics
     ///
-    /// Panics if encoding exceeds a length limit of the [`Value`] implementation
-    /// (for example, a `String` longer than `u32::MAX` bytes).
+    /// Panics if encoding exceeds a length limit of the [`Value`] implementation (for example, a
+    /// `String` longer than `u32::MAX` bytes).
     fn encode(&self, writer: &mut BytesWriter);
 
     /// Reads one value from `reader`, advancing past its encoding.

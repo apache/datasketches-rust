@@ -17,6 +17,7 @@
 
 use std::borrow::Borrow;
 use std::fmt;
+use std::mem::needs_drop;
 
 use crate::common::ResizeFactor;
 use crate::error::Error;
@@ -95,6 +96,25 @@ impl<E: SketchEntry> UnionState<E> {
             return CompactSketchState::empty(self.table.seed_hash());
         };
 
+        // Drop glue is a hint that cloning may allocate. For scalar summaries, copying
+        // entries directly is cheaper than building a second buffer of references.
+        if needs_drop::<E>() && self.table.num_retained() > self.nominal_size() {
+            let selected = self.to_borrowed_compact_sketch_state(false);
+            let entries = selected
+                .retained_entries()
+                .iter()
+                .copied()
+                .cloned()
+                .collect();
+            return CompactSketchState::compact(
+                entries,
+                selected.theta(),
+                self.table.seed_hash(),
+                false,
+                ordered,
+            );
+        }
+
         let entries = if theta >= self.table.retention_theta() {
             self.table.iter_entries().cloned().collect()
         } else {
@@ -127,7 +147,6 @@ impl<E: SketchEntry> UnionState<E> {
     }
 
     /// Returns the union as canonical compact-sketch state that borrows the retained entries.
-    #[cfg(feature = "tuple")]
     pub fn to_borrowed_compact_sketch_state(&self, ordered: bool) -> CompactSketchState<&E> {
         let Some(theta) = self.result_theta else {
             return CompactSketchState::empty(self.table.seed_hash());
@@ -145,6 +164,10 @@ impl<E: SketchEntry> UnionState<E> {
         self.finish_compaction(entries, theta, ordered)
     }
 
+    fn nominal_size(&self) -> usize {
+        1usize << self.table.lg_nom_size()
+    }
+
     fn finish_compaction<T: SketchEntry>(
         &self,
         mut retained_entries: Vec<T>,
@@ -152,7 +175,7 @@ impl<E: SketchEntry> UnionState<E> {
         ordered: bool,
     ) -> CompactSketchState<T> {
         let mut theta = result_theta.min(self.table.retention_theta());
-        let nominal_num = 1usize << self.table.lg_nom_size();
+        let nominal_num = self.nominal_size();
         if retained_entries.len() > nominal_num {
             let (_, kth, _) =
                 retained_entries.select_nth_unstable_by_key(nominal_num, SketchEntry::hash);

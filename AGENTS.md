@@ -15,6 +15,12 @@ For first-time setup (`rustup`, MSRV, nightly toolchain) and community policies,
 | `datagen`           | Local Rust serialization snapshot generator for cross-language compatibility fixtures.              |
 | `xtask`             | Workspace automation entrypoint exposed via the `cargo x` alias defined in `.cargo/config.toml`.    |
 
+## Cargo Dependencies
+
+Use inline tables for dependencies. Give registry crates a three-part version such as `name = { version = "1.2.3" }` and let `Cargo.lock` record the exact resolution. Inherit shared dependencies with `name = { workspace = true }`.
+
+Keep crates used only for peer comparisons in the `[dev-dependencies]` section of `benchmarks/Cargo.toml`. Group them after the inherited dependencies, separated by a blank line. Sort each group by crate name.
+
 ## Development Workflow
 
 Use `cargo x` as the single entrypoint for repository checks and automation:
@@ -91,6 +97,9 @@ cargo run --release --package datagen -- --output-dir target/snapshots --sketch 
 
 - Describe types with noun phrases and API behavior with third-person present-tense verbs such as `Creates`, `Updates`, and `Returns`.
 - End summary sentences with punctuation, and format Rust identifiers, literals, and numeric ranges as inline code.
+- Use public names in prose and link labels. Keep `crate::`, `super::`, and `self::` in link destinations only.
+- Reserve `#[doc(alias = "...")]` for substantially different names in other DataSketches implementations or earlier Rust releases.
+- Reflow edited rustdoc paragraphs close to the line width, keeping inline code and links intact.
 - Put contract and compatibility sections before examples. When applicable, order sections as `# Deserializers`, `# Errors`, `# Panics`, `# Cross-language compatibility`, and `# Examples`, including only sections that apply.
 - Document return values and error conditions on the relevant methods rather than repeating them in crate or module overviews.
 - Describe this crate's own capabilities and contracts in language-neutral terms first. Name another implementation (`DataSketches Java`, `DataSketches C++`, `DataSketches Go`, or `DataSketches Python`) only when documenting interoperability requirements, format variants, or behavior differences; retain repository references such as `datasketches-java` in internal code comments.

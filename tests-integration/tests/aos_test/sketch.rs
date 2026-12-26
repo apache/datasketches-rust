@@ -316,8 +316,8 @@ fn different_seeds_keep_keys_separate() {
 }
 
 /// Variable-length summaries are observable per entry rather than through a single sketch-wide
-/// `num_values`, which the compact sketch no longer exposes because summaries may differ in
-/// length across keys.
+/// `num_values`, which the compact sketch no longer exposes because summaries may differ in length
+/// across keys.
 #[test]
 fn variable_length_summaries_are_queryable_per_entry() {
     let mut sketch = ArrayOfStringsSketchBuilder::default().build().unwrap();
@@ -339,8 +339,8 @@ fn variable_length_summaries_are_queryable_per_entry() {
     );
 }
 
-/// Duplicate keys keep only the last summary, and each retained key's summary length is queried
-/// per entry rather than inferred from the first entry.
+/// Duplicate keys keep only the last summary, and each retained key's summary length is queried per
+/// entry rather than inferred from the first entry.
 #[test]
 fn duplicate_keys_replace_summary_and_per_entry_lengths_differ() {
     let mut sketch = ArrayOfStringsSketchBuilder::default().build().unwrap();

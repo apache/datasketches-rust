@@ -60,14 +60,13 @@ impl ThetaIntersection {
 
     /// Updates the intersection with a given sketch.
     ///
-    /// The intersection can be viewed as starting from the "universe" set,
-    /// and every update can reduce the current set to leave the overlapping
-    /// subset only.
+    /// The intersection can be viewed as starting from the "universe" set, and every update can
+    /// reduce the current set to leave the overlapping subset only.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if a non-empty input has a different seed hash or a duplicate
-    /// hash is encountered while building the result. An error leaves the intersection unchanged.
+    /// Returns `InvalidArgument` if a non-empty input has a different seed hash or a duplicate hash
+    /// is encountered while building the result. An error leaves the intersection unchanged.
     pub fn update<'a>(&mut self, sketch: impl Into<ThetaSketchView<'a>>) -> Result<(), Error> {
         self.state.update(sketch.into(), |_, _| {})
     }

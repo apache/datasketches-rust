@@ -24,10 +24,7 @@ use crate::ddsketch::DEFAULT_RELATIVE_ACCURACY;
 use crate::ddsketch::iter::DdSketchIter;
 use crate::ddsketch::mapping::IndexMapping;
 use crate::ddsketch::mapping::MappingKind;
-use crate::ddsketch::serialization::deserialize_compat_sketch;
-use crate::ddsketch::serialization::deserialize_native;
-use crate::ddsketch::serialization::serialize_compat_sketch;
-use crate::ddsketch::serialization::serialize_sketch;
+use crate::ddsketch::serialization;
 use crate::ddsketch::store::Store;
 use crate::ddsketch::store::StoreKind;
 use crate::ddsketch::store::validate_store_kind;
@@ -47,37 +44,45 @@ pub struct DatadogDeserializer {
 impl DatadogDeserializer {
     /// Creates a deserializer that reads Datadog's compact binary format into `store`.
     ///
-    /// Datadog's `sketches-java` and `sketches-go` use this format. Python and JavaScript use
-    /// a separate Protobuf format.
+    /// Datadog's `sketches-java` and `sketches-go` use this format. Python and JavaScript use a
+    /// separate Protobuf format.
     ///
     /// Use `DdSketch::<f64>::deserialize_with` when images may contain fractional weights, or
     /// `DdSketch::<u64>::deserialize_with` to enforce exact integer counts.
     ///
-    /// The compact binary format has no end-of-sketch delimiter and merges repeated
-    /// compatible blocks. Callers must supply an externally framed slice containing one sketch.
+    /// The compact binary format has no end-of-sketch delimiter and merges repeated compatible
+    /// blocks. Supply one externally framed sketch. Truncation at a block boundary can leave a
+    /// valid image with missing buckets.
     ///
     /// # Errors
     ///
     /// Decoding returns [`ErrorKind::InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if
     /// `store` has an invalid `max_num_bins` bound, or
     /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is empty,
-    /// truncated, missing an index mapping, encodes a mapping that cannot index up to [`f64::MAX`]
-    /// within 32-bit bucket bounds, contains unsupported flags or invalid counts (non-integer or
-    /// `>= 2^64` for `u64`, negative or non-finite for `f64`), overflows index or weight bounds, or
-    /// spans more than `67_108_864` total bins across negative and positive stores when `store` is
-    /// [`StoreKind::UnboundedDense`].
+    /// ends partway through a block, lacks an index mapping, encodes a mapping that cannot index up
+    /// to [`f64::MAX`] within 32-bit bucket bounds, contains unsupported flags or invalid summary
+    /// statistics or counts (non-integer or `>= 2^64` for `u64`, negative or non-finite for `f64`),
+    /// overflows index or weight bounds, or spans more than `67_108_864` total bins across negative
+    /// and positive stores when `store` is [`StoreKind::UnboundedDense`].
     ///
     /// # Cross-language compatibility
     ///
-    /// Preserves optional exact summary-statistic blocks (`count`, `sum`, `min`, `max`) emitted by
-    /// `DDSketchWithExactSummaryStatistics` in Java and Go; bare `DDSketch` images without summary
-    /// blocks decode with [`min_value`](DdSketch::min_value), [`max_value`](DdSketch::max_value), and
-    /// [`sum`](DdSketch::sum) set to `None` and re-encode without summary blocks. Exact summary extrema
-    /// and finite sums must be sign-consistent with occupied buckets. Custom `minIndexedValue`
-    /// thresholds are not stored in Datadog's compact binary format, so non-empty zero buckets
-    /// accept any sign-consistent summary bounds while subsequent updates use the mapping-derived
-    /// [`zero_threshold`](DdSketch::zero_threshold). Extreme bucket index bounds allow `0.25` bins of
-    /// slack before flooring to accept `sketches-go` `1 / math.Log2(gamma)` rounding near domain
+    /// Reads the optional exact summary statistics emitted by `DDSketchWithExactSummaryStatistics`
+    /// in Java and Go. Bare `DDSketch` images without summary blocks decode with
+    /// [`min_value`](DdSketch::min_value), [`max_value`](DdSketch::max_value), and
+    /// [`sum`](DdSketch::sum) set to `None` and re-encode without summary blocks.
+    ///
+    /// [`total_weight`](DdSketch::total_weight) is computed from decoded buckets. The summary
+    /// `count` is not stored separately. For `f64` weights, all buckets can round to zero even if
+    /// `count` is positive. In that case the sketch retains the exact bounds and sum when present,
+    /// and re-encodes without a count block.
+    ///
+    /// Exact bounds must agree with occupied buckets. Finite sums must agree with the bounds, as
+    /// must infinite sums when all bucket weights are zero. Custom `minIndexedValue` thresholds are
+    /// not stored in Datadog's compact binary format, so non-empty zero buckets accept any
+    /// sign-consistent summary bounds while subsequent updates use the mapping-derived
+    /// [`zero_threshold`](DdSketch::zero_threshold). Extreme bucket index bounds allow `0.25` bins
+    /// of slack before flooring to accept `sketches-go` `1 / math.Log2(gamma)` rounding near domain
     /// limits.
     ///
     /// Datadog's compact binary format omits [`StoreKind`] and encodes sparse bins as compact index
@@ -150,9 +155,9 @@ impl DdSketchBuilder {
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if
-    /// `relative_accuracy` is NaN or outside `[1e-6, 1.0)`, or if `store` specifies a collapsing
-    /// dense store with `max_num_bins` outside `1..=67_108_864`.
+    /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if `relative_accuracy`
+    /// is NaN or outside `[1e-6, 1.0)`, or if `store` specifies a collapsing dense store with
+    /// `max_num_bins` outside `1..=67_108_864`.
     pub fn build<W: DdSketchWeight>(self) -> Result<DdSketch<W>, Error> {
         validate_store_kind(self.store_kind)?;
         let mapping = IndexMapping::from_accuracy(self.mapping_kind, self.relative_accuracy)?;
@@ -270,8 +275,8 @@ impl<W: DdSketchWeight> DdSketch<W> {
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if
-    /// `relative_accuracy` is NaN or outside `[1e-6, 1.0)`.
+    /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if `relative_accuracy`
+    /// is NaN or outside `[1e-6, 1.0)`.
     ///
     /// # Examples
     ///
@@ -293,8 +298,12 @@ impl<W: DdSketchWeight> DdSketch<W> {
         zero_weight: W,
         summary: SummaryState,
     ) -> Self {
-        let is_empty = negative.is_empty() && zero_weight.is_zero() && positive.is_empty();
-        debug_assert_eq!(is_empty, matches!(summary, SummaryState::Empty));
+        let stores_empty = negative.is_empty() && zero_weight.is_zero() && positive.is_empty();
+        debug_assert!(match summary {
+            SummaryState::Empty => stores_empty,
+            SummaryState::Missing => !stores_empty,
+            SummaryState::Active { .. } => !stores_empty || W::ALLOWS_UNDERFLOW,
+        });
         debug_assert!(
             checked_combine_weights(
                 negative.total_weight(),
@@ -332,6 +341,21 @@ impl<W: DdSketchWeight> DdSketch<W> {
         &self.negative
     }
 
+    #[inline]
+    pub(super) fn stores_mut(&mut self) -> (&mut Store<W>, &mut Store<W>) {
+        (&mut self.negative, &mut self.positive)
+    }
+
+    #[inline]
+    pub(super) fn set_zero_weight(&mut self, zero_weight: W) {
+        self.zero_weight = zero_weight;
+    }
+
+    #[inline]
+    pub(super) fn merge_summary(&mut self, summary: SummaryState) {
+        self.summary.merge_non_empty(summary);
+    }
+
     /// Returns the relative value accuracy guaranteed for non-collapsed buckets.
     #[inline]
     pub fn relative_accuracy(&self) -> f64 {
@@ -360,7 +384,11 @@ impl<W: DdSketchWeight> DdSketch<W> {
         self.mapping.min_indexable_value()
     }
 
-    /// Returns `true` if this sketch has not recorded any finite observations.
+    /// Returns `true` if this sketch has zero accumulated bucket weight.
+    ///
+    /// For `DdSketch<f64>` decoded from a Datadog binary image whose weights all rounded to `0.0`
+    /// under `varfloat64` encoding, `is_empty()` is `true` while [`min_value`](Self::min_value),
+    /// [`max_value`](Self::max_value), and [`sum`](Self::sum) may still retain the exact summary.
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.negative.is_empty() && self.zero_weight.is_zero() && self.positive.is_empty()
@@ -523,9 +551,11 @@ impl<W: DdSketchWeight> DdSketch<W> {
     ///
     /// Sketches that share an equivalent index mapping can be merged even when they use different
     /// [`StoreKind`] strategies. Merging a non-empty sketch whose exact summary statistics are
-    /// unknown (decoded from a bare compatibility image without summary blocks) makes `self`'s
+    /// unknown (decoded from a bare Datadog binary image without summary blocks) makes `self`'s
     /// [`min_value`](Self::min_value), [`max_value`](Self::max_value), and [`sum`](Self::sum)
     /// `None` and disables quantile clamping until [`reset`](Self::reset) is called.
+    /// Exact summary statistics in `other` contribute to the merged summary even if all its bucket
+    /// weights rounded to zero.
     ///
     /// # Errors
     ///
@@ -569,7 +599,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
             )));
         }
 
-        if other.is_empty() {
+        if matches!(other.summary, SummaryState::Empty) {
             return Ok(());
         }
 
@@ -608,6 +638,52 @@ impl<W: DdSketchWeight> DdSketch<W> {
         Ok(())
     }
 
+    /// Merges a sketch in Datadog's compact binary format into `self`, retaining its [`StoreKind`].
+    ///
+    /// Produces the same result as decoding one externally framed image with
+    /// [`DatadogDeserializer::binary`] using this sketch's store and calling [`merge`](Self::merge).
+    /// For `f64` weights, this may require an intermediate sketch to preserve the order of
+    /// floating-point additions.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `self` unchanged on error.
+    ///
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// malformed or exceeds the limits of [`DatadogDeserializer::binary`] for this sketch's store.
+    ///
+    /// Returns [`ErrorKind::InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if the
+    /// index mappings are incompatible (even when either sketch is empty), a bucket index falls
+    /// outside the destination mapping's domain, the combined [`total_weight`](Self::total_weight)
+    /// would overflow `W`, or merging into [`StoreKind::UnboundedDense`] would exceed addressable
+    /// slice capacity.
+    ///
+    /// # Cross-language compatibility
+    ///
+    /// Accepts images produced by [`serialize_datadog_binary`](Self::serialize_datadog_binary),
+    /// `sketches-java`, and `sketches-go`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use datasketches::ddsketch::DdSketch;
+    ///
+    /// let mut left = DdSketch::<f64>::new(0.01)?;
+    /// left.update_with_weight(1.0, 1.5);
+    /// let mut right = DdSketch::<f64>::new(0.01)?;
+    /// right.update_with_weight(100.0, 2.5);
+    ///
+    /// let right_bytes = right.serialize_datadog_binary()?;
+    /// left.merge_datadog_binary(&right_bytes)?;
+    /// assert_eq!(left.total_weight(), 4.0);
+    /// assert_eq!(left.min_value(), Some(1.0));
+    /// assert_eq!(left.max_value(), Some(100.0));
+    /// # Ok::<(), datasketches::error::Error>(())
+    /// ```
+    pub fn merge_datadog_binary(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        serialization::merge_datadog_binary(self, bytes)
+    }
+
     /// Resets this sketch to its empty state while retaining its configuration and allocated
     /// dense-store capacity.
     pub fn reset(&mut self) {
@@ -617,9 +693,9 @@ impl<W: DdSketchWeight> DdSketch<W> {
         self.summary = SummaryState::Empty;
     }
 
-    /// Returns the exact minimum value recorded by this sketch, or `None` if this sketch is empty
-    /// or its exact summary statistics are unknown (after decoding from or merging a compatibility
-    /// image without exact summary blocks).
+    /// Returns the exact minimum value recorded by this sketch, or `None` if no exact summary
+    /// statistics are present (on a fresh empty sketch, or after decoding from or merging a
+    /// Datadog binary image without exact summary blocks).
     #[inline]
     pub fn min_value(&self) -> Option<f64> {
         match self.summary {
@@ -628,9 +704,9 @@ impl<W: DdSketchWeight> DdSketch<W> {
         }
     }
 
-    /// Returns the exact maximum value recorded by this sketch, or `None` if this sketch is empty
-    /// or its exact summary statistics are unknown (after decoding from or merging a compatibility
-    /// image without exact summary blocks).
+    /// Returns the exact maximum value recorded by this sketch, or `None` if no exact summary
+    /// statistics are present (on a fresh empty sketch, or after decoding from or merging a
+    /// Datadog binary image without exact summary blocks).
     #[inline]
     pub fn max_value(&self) -> Option<f64> {
         match self.summary {
@@ -639,9 +715,9 @@ impl<W: DdSketchWeight> DdSketch<W> {
         }
     }
 
-    /// Returns the exact sum of recorded values, or `None` if this sketch is empty or its exact
-    /// summary statistics are unknown (after decoding from or merging a compatibility image without
-    /// exact summary blocks).
+    /// Returns the exact sum of recorded values, or `None` if no exact summary statistics are
+    /// present (on a fresh empty sketch, or after decoding from or merging a Datadog binary image
+    /// without exact summary blocks).
     ///
     /// Accumulated with standard IEEE 754 `f64` addition (`value * weight`); the Java and Go
     /// reference implementations use compensated (Kahan) summation in memory, so `sum` can differ
@@ -654,21 +730,21 @@ impl<W: DdSketchWeight> DdSketch<W> {
         }
     }
 
-    /// Returns the approximate lower discrete quantile for `rank` in `[0.0, 1.0]`, or `Ok(None)`
-    /// if this sketch is empty.
+    /// Returns the approximate lower discrete quantile for `rank` in `[0.0, 1.0]`, or `Ok(None)` if
+    /// this sketch is empty.
     ///
     /// For `u64` weights, selects the bucket containing zero-based sorted item
     /// `floor(rank * (total_weight - 1))` using the standard `f64` product when
     /// `total_weight <= 2^53` (matching the Java reference implementation) and exact integer
     /// significand scaling when `total_weight > 2^53`. For `f64` weights, selects the first bucket
-    /// in ascending order whose cumulative weight exceeds `rank * (total_weight - 1.0)` (clamped
-    /// to `>= 0.0`, returning the minimum bucket at `rank == 0.0` and the maximum bucket at
+    /// in ascending order whose cumulative weight exceeds `rank * (total_weight - 1.0)` (clamped to
+    /// `>= 0.0`, returning the minimum bucket at `rank == 0.0` and the maximum bucket at
     /// `rank == 1.0`). Because `f64` weights use this unit-count offset rather than
     /// `rank * total_weight`, any sketch with `total_weight <= 1.0` returns the minimum bucket for
-    /// all interior ranks `0.0 < rank < 1.0`, and small fractional totals above `1.0` skew
-    /// interior quantiles downward. When exact summary statistics are present, `rank == 0.0`
-    /// returns [`min_value`](Self::min_value), `rank == 1.0` returns [`max_value`](Self::max_value),
-    /// and interior estimates are clamped to `[min_value, max_value]`.
+    /// all interior ranks `0.0 < rank < 1.0`, and small fractional totals above `1.0` skew interior
+    /// quantiles downward. When exact summary statistics are present, `rank == 0.0` returns
+    /// [`min_value`](Self::min_value), `rank == 1.0` returns [`max_value`](Self::max_value), and
+    /// interior estimates are clamped to `[min_value, max_value]`.
     ///
     /// # Errors
     ///
@@ -805,8 +881,8 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// [`MappingKind`], [`StoreKind`], collapse state, exact summary statistics, and bucket
     /// weights.
     ///
-    /// This format (family ID `25`) is experimental and may change
-    /// in future releases while cross-language DataSketches standardization is underway.
+    /// This format (family ID `25`) is experimental and may change in future releases while
+    /// cross-language DataSketches standardization is underway.
     ///
     /// # Examples
     ///
@@ -821,11 +897,11 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// # Ok::<(), datasketches::error::Error>(())
     /// ```
     pub fn serialize(&self) -> Vec<u8> {
-        serialize_sketch(self)
+        serialization::serialize_sketch(self)
     }
 
-    /// Deserializes a sketch from the DataSketches DdSketch binary format, restoring its
-    /// encoded [`StoreKind`] and exact summary statistics (when present).
+    /// Deserializes a sketch from the DataSketches DdSketch binary format, restoring its encoded
+    /// [`StoreKind`] and exact summary statistics (when present).
     ///
     /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
     /// to decode a single frame from a concatenated or padded buffer, or [`Self::deserialize_with`]
@@ -841,7 +917,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// family, version, and flags must be supported, the weight type must match, and indices,
     /// stores, and weights must be within bounds.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        BytesReader::decode_complete(bytes, "DDSketch", deserialize_native)
+        BytesReader::decode_complete(bytes, "DDSketch", serialization::deserialize_native)
     }
 
     /// Deserializes a complete sketch from `bytes` using the supplied [`Deserializer`].
@@ -882,10 +958,14 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// flags must be supported, the weight type must match, and indices, stores, and weights must
     /// be within bounds.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        BytesReader::decode_frame(bytes, deserialize_native)
+        BytesReader::decode_frame(bytes, serialization::deserialize_native)
     }
 
     /// Serializes this sketch in Datadog's compact binary format.
+    ///
+    /// For `f64` weights, `varfloat64` rounds each bucket weight and the total independently to the
+    /// precision of `v + 1.0`. Weights at or below `2^-53` round to `0.0`. Exact summary bounds and
+    /// the sum are retained even when all buckets round to zero.
     ///
     /// # Errors
     ///
@@ -893,33 +973,31 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// [`ErrorKind::InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if
     /// [`zero_weight`](Self::zero_weight), any retained bucket weight, or (when exact summary
     /// statistics are present) [`total_weight`](Self::total_weight) exceeds `2^53 - 1`
-    /// (`9_007_199_254_740_991`), the maximum integer representable without rounding in
-    /// Datadog's compact binary format's `v + 1.0` floating-point counter encoding. For `f64`
-    /// weights, counts are encoded directly with `varfloat64` (`v + 1.0`), which rounds fractional
-    /// weights to the precision of `v + 1.0` (weights at or below `2^-53` round to `0.0`, matching
-    /// the Java and Go reference implementations), and returns
-    /// [`ErrorKind::InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if a non-empty
-    /// sketch has no retained bucket or [`zero_weight`](Self::zero_weight) above `2^-53` (so every
-    /// weight would encode as `0.0`).
+    /// (`9_007_199_254_740_991`), the maximum integer representable without rounding in Datadog's
+    /// compact binary format's `v + 1.0` floating-point counter encoding.
+    ///
+    /// For `f64` weights, returns
+    /// [`ErrorKind::InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if
+    /// a non-empty sketch has no exact summary statistics and all bucket weights would round to
+    /// zero.
     ///
     /// # Cross-language compatibility
     ///
-    /// Datadog's [`sketches-java`][java-ref] and [`sketches-go`][go-ref] use this format.
-    /// Python and JavaScript use a separate Protobuf format.
+    /// Datadog's [`sketches-java`][java-ref] and [`sketches-go`][go-ref] use this format. Python
+    /// and JavaScript use a separate Protobuf format.
     ///
-    /// When exact summary statistics are present, emits `count`, `min`, `max`, and non-zero `sum`
-    /// feature blocks: `DDSketchWithExactSummaryStatistics` in `sketches-java` and
-    /// `DecodeDDSketchWithExactSummaryStatistics` in `sketches-go` decode them, `sketches-java`'s
-    /// bare `DDSketch` skips them, and `sketches-go`'s bare `DecodeDDSketch` cannot read them (it
-    /// skips a fixed 8 bytes on variable-length `FlagCount`). Sketches whose exact summary
-    /// statistics are unknown write no summary blocks; read non-empty summary-less images with bare
-    /// `DDSketch` / `DecodeDDSketch`, as the exact-summary decoders reject them.
+    /// When exact summary statistics are present, emits `min` and `max`, plus `count` and `sum`
+    /// when their encoded values are non-zero. `DDSketchWithExactSummaryStatistics` in
+    /// `sketches-java` and `DecodeDDSketchWithExactSummaryStatistics` in `sketches-go` decode these
+    /// blocks. Java omits the bounds when re-encoding a sketch with a zero count. The bare Java
+    /// `DDSketch` skips summary blocks, while Go's bare `DecodeDDSketch` skips a fixed 8 bytes on
+    /// variable-length `FlagCount`. Read non-empty sketches without exact summary statistics with
+    /// the bare decoders, as the exact-summary decoders reject them.
     ///
-    /// Datadog's compact binary format omits [`StoreKind`] and collapse state.
-    /// To select the target store, use [`Self::deserialize_with`] with
-    /// [`DatadogDeserializer::binary`]. For downstream Java or Go readers, keep integer
-    /// [`total_weight`](Self::total_weight) at or below `2^53 - 1` (Java computes
-    /// `total_weight - 1` in `f64`), per-sign bucket index spans at or below `2^26`
+    /// Datadog's compact binary format omits [`StoreKind`] and collapse state. To select the target
+    /// store, use [`Self::deserialize_with`] with [`DatadogDeserializer::binary`]. For downstream
+    /// Java or Go readers, keep integer [`total_weight`](Self::total_weight) at or below `2^53 - 1`
+    /// (Java computes `total_weight - 1` in `f64`), per-sign bucket index spans at or below `2^26`
     /// (`MaxDecodeIndexRange` on `sketches-go` `main`; unreleased as of `v1.4.8`), and input
     /// magnitudes within the target reader's `maxIndexableValue` (reference readers do not clamp
     /// near-[`f64::MAX`] buckets).
@@ -936,14 +1014,14 @@ impl<W: DdSketchWeight> DdSketch<W> {
     ///
     /// let mut sketch = DdSketch::<f64>::new(0.01)?;
     /// sketch.update_with_weight(42.0, 1.5);
-    /// let compat_bytes = sketch.serialize_datadog_binary()?;
+    /// let bytes = sketch.serialize_datadog_binary()?;
     /// let decoder = DatadogDeserializer::binary(StoreKind::default());
-    /// let decoded = DdSketch::<f64>::deserialize_with(&compat_bytes, decoder)?;
+    /// let decoded = DdSketch::<f64>::deserialize_with(&bytes, decoder)?;
     /// assert_eq!(decoded.total_weight(), 1.5);
     /// # Ok::<(), datasketches::error::Error>(())
     /// ```
     pub fn serialize_datadog_binary(&self) -> Result<Vec<u8>, Error> {
-        serialize_compat_sketch(self)
+        serialization::serialize_datadog_binary(self)
     }
 
     fn bucket_min_value(&self) -> f64 {
@@ -1122,7 +1200,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
 impl<W: DdSketchWeight> Deserializer<DdSketch<W>> for DatadogDeserializer {
     fn deserialize(self, bytes: &[u8]) -> Result<DdSketch<W>, Error> {
         validate_store_kind(self.store)?;
-        deserialize_compat_sketch(bytes, self.store)
+        serialization::deserialize_datadog_binary(bytes, self.store)
     }
 }
 
@@ -1143,8 +1221,22 @@ fn total_weight_overflow() -> ! {
 }
 
 #[inline]
-fn checked_combine_weights<W: DdSketchWeight>(neg: W, zero: W, pos: W) -> Option<W> {
+pub(super) fn checked_combine_weights<W: DdSketchWeight>(neg: W, zero: W, pos: W) -> Option<W> {
     neg.checked_add(zero)?.checked_add(pos)
+}
+
+#[inline]
+pub(super) fn validate_domain_bounds(
+    mapping: &IndexMapping,
+    lo: i32,
+    hi: i32,
+) -> Result<(), Error> {
+    if !mapping.contains_valid_index(lo) || !mapping.contains_valid_index(hi) {
+        return Err(Error::invalid_argument(format!(
+            "cannot merge DDSketch bucket range [{lo}, {hi}] outside destination mapping domain"
+        )));
+    }
+    Ok(())
 }
 
 #[inline]
@@ -1153,11 +1245,7 @@ fn validate_store_domain<W: DdSketchWeight>(
     store: &Store<W>,
 ) -> Result<(), Error> {
     if let (Some(lo), Some(hi)) = (store.min_index(), store.max_index()) {
-        if !mapping.contains_valid_index(lo) || !mapping.contains_valid_index(hi) {
-            return Err(Error::invalid_argument(format!(
-                "cannot merge DDSketch bucket range [{lo}, {hi}] outside destination mapping domain"
-            )));
-        }
+        validate_domain_bounds(mapping, lo, hi)?;
     }
     Ok(())
 }

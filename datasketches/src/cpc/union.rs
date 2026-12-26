@@ -32,8 +32,8 @@
 //! coupons). If it is NOT in sparse mode, immediately convert it to a bitMatrix.
 //!
 //! At this point, we have `source.K >= union.K`. (We won't keep mentioning this, but in all the
-//! following the source's row indices are used mod union.K while updating the union's sketch.
-//! That takes care of the situation where `source.K < union.K`.)
+//! following the source's row indices are used mod union.K while updating the union's sketch. That
+//! takes care of the situation where `source.K < union.K`.)
 //!
 //! Case A: union is Sparse and source is Sparse. We walk the source sketch updating the union's
 //! sketch. At the end, if the union's sketch is no longer in sparse mode, we convert it to a
@@ -50,8 +50,8 @@
 //!
 //! Case D: union is bitMatrix, and source is Sliding. Then we convert the source into a bitMatrix,
 //! and OR it into the union's bitMatrix. (Important note; merely walking the source wouldn't work
-//! because of the partially inverted Logic in the Sliding flavor, where the presence of coupons
-//! is sometimes indicated by the ABSENCE of row_col pairs in the surprises table.)
+//! because of the partially inverted Logic in the Sliding flavor, where the presence of coupons is
+//! sometimes indicated by the ABSENCE of row_col pairs in the surprises table.)
 //!
 //! Result extraction and serialization:
 //!
@@ -59,10 +59,10 @@
 //! [`CpcUnion::serialize`] borrows it directly. Its estimator state must therefore be maintained
 //! during merging, including input adoption and downsampling, rather than repaired on export.
 //!
-//! A bit matrix has no sliding window or surprise table. [`CpcUnion::to_sketch`] reconstructs
-//! both to return a mutable sketch, while [`CpcUnion::serialize`] streams the window bytes and
-//! ordered coupon pairs directly from the matrix into the compressed encoder. Neither export path
-//! has the stream history needed by HIP, so both emit the merged estimator state.
+//! A bit matrix has no sliding window or surprise table. [`CpcUnion::to_sketch`] reconstructs both
+//! to return a mutable sketch, while [`CpcUnion::serialize`] streams the window bytes and ordered
+//! coupon pairs directly from the matrix into the compressed encoder. Neither export path has the
+//! stream history needed by HIP, so both emit the merged estimator state.
 
 use std::fmt;
 use std::iter::Empty;
@@ -103,8 +103,8 @@ enum UnionState {
     ///
     /// Every nonempty accumulator has `merge_flag = true`, including one adopted from a single
     /// input. Union results use the merged estimator consistently, regardless of whether the
-    /// input's HIP history was retained by cloning or lost during table traversal.
-    /// Empty accumulators keep `merge_flag = false` to preserve the existing empty-result encoding.
+    /// input's HIP history was retained by cloning or lost during table traversal. Empty
+    /// accumulators keep `merge_flag = false` to preserve the existing empty-result encoding.
     Accumulator(CpcSketch),
     /// A full coupon matrix, used once an input or the accumulator outgrows sparse mode.
     ///
@@ -152,8 +152,8 @@ impl CpcUnion {
 
     /// Returns the current `lg_k`.
     ///
-    /// Note that due to merging with source sketches that may have a lower `lg_k`, this
-    /// value can be less than what the union object was configured with.
+    /// Note that due to merging with source sketches that may have a lower `lg_k`, this value can
+    /// be less than what the union object was configured with.
     pub fn lg_k(&self) -> u8 {
         self.lg_k
     }
@@ -329,8 +329,8 @@ impl CpcUnion {
 
     /// Serializes the union's result as a `CpcSketch`.
     ///
-    /// Produces the same bytes as [`Self::to_sketch`] followed by [`CpcSketch::serialize`]
-    /// without constructing an intermediate sketch.
+    /// Produces the same bytes as [`Self::to_sketch`] followed by [`CpcSketch::serialize`] without
+    /// constructing an intermediate sketch.
     ///
     /// The serialized data can be read by other DataSketches implementations.
     ///

@@ -17,9 +17,9 @@
 
 //! Compressed Probabilistic Counting sketch.
 //!
-//! This is a unique-counting sketch that implements the Compressed Probabilistic Counting (CPC,
-//! a.k.a. FM85) algorithms developed by Kevin Lang in his paper [Back to the Future: an Even More
-//! Nearly Optimal Cardinality Estimation Algorithm](https://arxiv.org/abs/1708.06839).
+//! This is a unique-counting sketch that implements the Compressed Probabilistic Counting
+//! (CPC, a.k.a. FM85) algorithms developed by Kevin Lang in his paper
+//! [Back to the Future: an Even More Nearly Optimal Cardinality Estimation Algorithm][paper].
 //!
 //! This sketch is extremely space-efficient when serialized. In an apples-to-apples empirical
 //! comparison against compressed HyperLogLog sketches, this new algorithm simultaneously wins on
@@ -58,6 +58,8 @@
 //! assert!(sketch.upper_bound(NumStdDev::Two) >= sketch.estimate());
 //! # Ok::<(), datasketches::error::Error>(())
 //! ```
+//!
+//! [paper]: https://arxiv.org/abs/1708.06839
 
 mod compression;
 mod compression_data;

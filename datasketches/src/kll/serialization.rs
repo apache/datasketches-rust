@@ -18,9 +18,8 @@
 //! Binary serialization format constants for KLL sketches.
 //!
 //! Naming and layout follow datasketches-java's `KllPreambleUtil` and datasketches-cpp's
-//! `kll_sketch` compact serialization format.
-//! datasketches-java's updatable-memory layout is not a cross-language wire format and is
-//! intentionally outside this module's scope.
+//! `kll_sketch` compact serialization format. datasketches-java's updatable-memory layout is not a
+//! cross-language wire format and is intentionally outside this module's scope.
 
 /// Serialization version for empty or full sketches (KllPreambleUtil.SERIAL_VERSION_EMPTY_FULL).
 pub const SERIAL_VERSION_1: u8 = 1;
