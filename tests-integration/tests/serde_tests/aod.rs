@@ -238,9 +238,9 @@ fn empty_serialization_matches_the_cpp_canonical_image() {
         "aod_1_n0_cpp.sk",
     ))
     .unwrap();
-    let sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let sketch = ArrayOfNumbersSketchBuilder::default()
         .seed(123)
-        .build()
+        .build::<f64>()
         .unwrap()
         .compact(true);
     assert_eq!(sketch.serialize(), expected);
@@ -253,13 +253,13 @@ fn empty_deserialization_uses_the_supplied_seed() {
         "aod_1_n0_java.sk",
     ))
     .unwrap();
-    let other_seed_hash = ArrayOfNumbersSketchBuilder::<f64>::default()
-        .build()
+    let other_seed_hash = ArrayOfNumbersSketchBuilder::default()
+        .build::<f64>()
         .unwrap()
         .seed_hash();
-    let expected_seed_hash = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let expected_seed_hash = ArrayOfNumbersSketchBuilder::default()
         .seed(123)
-        .build()
+        .build::<f64>()
         .unwrap()
         .seed_hash();
 
@@ -343,10 +343,10 @@ fn invalid_header_fields_are_rejected() {
     empty_with_entries[4] |= 1 << 2;
     assert_invalid_data(&empty_with_entries);
 
-    let mut zero_hash_sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let mut zero_hash_sketch = ArrayOfNumbersSketchBuilder::default()
         .seed(0)
         .num_values(2)
-        .build()
+        .build::<f64>()
         .unwrap();
     zero_hash_sketch.update((), [1.0, 2.0]).unwrap();
     assert!(!zero_hash_sketch.is_empty());
@@ -419,9 +419,9 @@ fn invalid_hashes_are_rejected() {
 
 #[test]
 fn duplicate_hashes_are_rejected_in_unordered_images() {
-    let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let mut sketch = ArrayOfNumbersSketchBuilder::default()
         .num_values(3)
-        .build()
+        .build::<f64>()
         .unwrap();
     for key in 0..10 {
         sketch.update(key, vec![key as f64; 3]).unwrap();
@@ -436,9 +436,9 @@ fn duplicate_hashes_are_rejected_in_unordered_images() {
 
 #[test]
 fn direct_union_serialization_matches_compact_sketch_path() {
-    let empty = ArrayOfNumbersUnionBuilder::<f64>::default()
+    let empty = ArrayOfNumbersUnionBuilder::default()
         .num_values(2)
-        .build()
+        .build::<f64>()
         .unwrap();
     for ordered in [true, false] {
         assert_eq!(
@@ -458,28 +458,28 @@ fn direct_union_serialization_matches_compact_sketch_path() {
         (5, 1e-12, 1.0, 10),
         (5, 1.0, 0.1, 200),
     ] {
-        let mut a = ArrayOfNumbersSketchBuilder::<f64>::default()
+        let mut a = ArrayOfNumbersSketchBuilder::default()
             .num_values(2)
             .seed(seed)
-            .build()
+            .build::<f64>()
             .unwrap();
-        let mut b = ArrayOfNumbersSketchBuilder::<f64>::default()
+        let mut b = ArrayOfNumbersSketchBuilder::default()
             .num_values(2)
             .seed(seed)
             .sampling_probability(input_p)
-            .build()
+            .build::<f64>()
             .unwrap();
         for key in 0..count {
             a.update(key, [1.0, key as f64]).unwrap();
             b.update(key + count / 2, [2.0, 10.0]).unwrap();
         }
 
-        let mut union = ArrayOfNumbersUnionBuilder::<f64>::default()
+        let mut union = ArrayOfNumbersUnionBuilder::default()
             .num_values(2)
             .seed(seed)
             .lg_k(lg_k)
             .sampling_probability(union_p)
-            .build()
+            .build::<f64>()
             .unwrap();
         union.update(&a).unwrap();
         union.update(&b).unwrap();
@@ -516,21 +516,21 @@ fn direct_union_serialization_matches_compact_sketch_path() {
         }
     }
 
-    let mut a = ArrayOfNumbersSketchBuilder::<f32>::default()
+    let mut a = ArrayOfNumbersSketchBuilder::default()
         .num_values(2)
-        .build()
+        .build::<f32>()
         .unwrap();
     a.update("shared", [1.0, 2.0]).unwrap();
     a.update("only_a", [3.0, 4.0]).unwrap();
-    let mut b = ArrayOfNumbersSketchBuilder::<f32>::default()
+    let mut b = ArrayOfNumbersSketchBuilder::default()
         .num_values(2)
-        .build()
+        .build::<f32>()
         .unwrap();
     b.update("shared", [10.0, 20.0]).unwrap();
     b.update("only_b", [30.0, 40.0]).unwrap();
-    let mut union = ArrayOfNumbersUnionBuilder::<f32>::default()
+    let mut union = ArrayOfNumbersUnionBuilder::default()
         .num_values(2)
-        .build()
+        .build::<f32>()
         .unwrap();
     union.update(&a).unwrap();
     union.update(&b.compact(true)).unwrap();
@@ -566,9 +566,9 @@ fn assert_f32_n10_reference(hex: &str) {
     let expected = decode_hex(hex);
     assert_eq!(expected.len(), 224);
 
-    let mut sketch = ArrayOfNumbersSketchBuilder::<f32>::default()
+    let mut sketch = ArrayOfNumbersSketchBuilder::default()
         .num_values(3)
-        .build()
+        .build::<f32>()
         .unwrap();
     for key in 0..10 {
         sketch.update(key as i64, [key as f32; 3]).unwrap();
@@ -599,9 +599,9 @@ fn f32_serialization_matches_cpp() {
 
 #[test]
 fn cross_type_deserialization_is_rejected() {
-    let mut f64_sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let mut f64_sketch = ArrayOfNumbersSketchBuilder::default()
         .num_values(1)
-        .build()
+        .build::<f64>()
         .unwrap();
     f64_sketch.update(1_i64, [1.0]).unwrap();
     let f64_bytes = f64_sketch.compact(true).serialize();
@@ -615,9 +615,9 @@ fn cross_type_deserialization_is_rejected() {
 
 #[test]
 fn compact_round_trip_preserves_values() {
-    let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let mut sketch = ArrayOfNumbersSketchBuilder::default()
         .num_values(3)
-        .build()
+        .build::<f64>()
         .unwrap();
     for i in 0..100 {
         sketch
@@ -643,9 +643,9 @@ fn compact_round_trip_preserves_values() {
         assert_eq!(actual, expected);
     }
 
-    let mut sketch = ArrayOfNumbersSketchBuilder::<f32>::default()
+    let mut sketch = ArrayOfNumbersSketchBuilder::default()
         .num_values(2)
-        .build()
+        .build::<f32>()
         .unwrap();
     sketch.update("shared", [1.0, 2.0]).unwrap();
     sketch.update("shared", [3.0, 4.0]).unwrap();
@@ -664,15 +664,15 @@ fn compact_round_trip_preserves_values() {
 
 #[test]
 fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
-    let first = ArrayOfNumbersSketchBuilder::<f64>::default()
-        .build()
+    let first = ArrayOfNumbersSketchBuilder::default()
+        .build::<f64>()
         .unwrap()
         .compact(true)
         .serialize();
-    let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
+    let mut sketch = ArrayOfNumbersSketchBuilder::default()
         .seed(123)
         .num_values(2)
-        .build()
+        .build::<f64>()
         .unwrap();
     sketch.update(7, [1., 2.]).unwrap();
     let second = sketch.compact(true).serialize();

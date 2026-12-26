@@ -15,32 +15,27 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use std::fmt;
+
 use crate::codec::BytesWriter;
 
-/// Marker trait identifying the coordinate types supported by
-/// [`DensitySketch`](crate::density::DensitySketch).
+/// A coordinate type supported by [`DensitySketch`](crate::density::DensitySketch).
 ///
 /// Implemented for `f32` and `f64`.
-pub trait DensityValue: private::DensityValue {}
+pub trait DensityValue: DensityValueOps {}
 
-mod private {
-    use std::fmt;
+pub trait DensityValueOps: Copy + Send + Sync + fmt::Debug + 'static {
+    const BYTE_LEN: usize;
 
-    use crate::codec::BytesWriter;
-
-    pub trait DensityValue: Copy + Send + Sync + fmt::Debug + 'static {
-        const BYTE_LEN: usize;
-
-        fn is_finite_val(self) -> bool;
-        fn to_f64(self) -> f64;
-        fn write_le(self, buf: &mut BytesWriter);
-        fn from_le_slice(bytes: &[u8]) -> Self;
-    }
+    fn is_finite_val(self) -> bool;
+    fn to_f64(self) -> f64;
+    fn write_le(self, buf: &mut BytesWriter);
+    fn from_le_slice(bytes: &[u8]) -> Self;
 }
 
 macro_rules! impl_density_value {
     ($ty:ty, $write_fn:ident) => {
-        impl private::DensityValue for $ty {
+        impl DensityValueOps for $ty {
             const BYTE_LEN: usize = size_of::<Self>();
 
             #[inline]

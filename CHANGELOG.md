@@ -6,17 +6,20 @@ All significant changes to this project will be documented in this file.
 
 ### Breaking changes
 
+* `CanonicalFloat`, `NaturalExtend`, `SignExtend`, and `RawBytes` are now distinct structs. Use these types in place of the hidden `hash::value::Value<T, S>` and its strategy markers. For custom input encodings, implement `std::hash::Hash` on your own wrapper instead of implementing `HashStrategy`.
 * Consolidate non-default sketch deserialization entry points (`deserialize_with_seed`, `deserialize_f32`, `deserialize_compat`, and `deserialize_with_kernel`) into `deserialize_with` and `deserialize_frame_with` using dedicated deserializer types (`codec::SeededDeserializer`, `tdigest::TDigestDeserializer`, `ddsketch::DatadogDeserializer`, and `density::DensityDeserializer`), and rename `DdSketch::serialize_compat` to `DdSketch::serialize_datadog_binary`.
 * Replace `codec::SketchBytes` and `codec::SketchSlice` with `codec::BytesWriter` and `codec::BytesReader`. `BytesWriter` renames `write(&[u8])` to `write_slice(&[u8])` (update existing calls so they do not resolve to `std::io::Write::write`) and adds `new`, `len`, `is_empty`, `as_slice`, `as_mut_vec`, `std::io::Write`, `AsRef<[u8]>`, and `Vec<u8>` conversions. `BytesReader` returns `Result<_, Error>` directly from inherent read methods instead of `std::io::Result<_>`, and adds `len`, `is_empty`, `read_slice`, `From<&[u8]>`, `std::io::Read`, and `'a`-lifetime `remaining()`.
 * Replace `kll::KllFloat` and `req::ReqFloat` with `common::NonNanFloat`. Use the same wrapper for non-NaN `f32` and `f64` items in KLL, REQ, Classic Quantiles, and Frequent Items.
 * Replace `FrequentItemValue`, `KllValue`, `ReqValue`, and `TupleSummaryValue` with `codec::Value`. Implement `encode(&self, &mut BytesWriter)` and `decode(&mut BytesReader<'_>) -> Result<Self, Error>` once per value type; built-in implementations cover `i32`, `i64`, `u32`, `u64`, `f32`, `f64`, `NonNanFloat<f32>`, `NonNanFloat<f64>`, and `String` across all five families.
-* Replace the concrete `f64` `aod::ArrayOfDoubles*` types and `aod::ArrayOfDoublesCombiner` trait with generic `aod::ArrayOfNumbers*` definitions (`ArrayOfNumbersSketch<T>`, `ArrayOfNumbersSketchBuilder<T>`, `CompactArrayOfNumbersSketch<T>`, `ArrayOfNumbersSketchView<'a, T>`, `ArrayOfNumbersEntry<'a, T>`, `ArrayOfNumbersUnion<T>`, `ArrayOfNumbersUnionBuilder<T>`, `ArrayOfNumbersIntersection<T, C>`, `ArrayOfNumbersCombiner<T>`, and `ArrayOfNumbersANotB`) supporting `f32` and `f64` summaries (`ArrayOfNumbersValue`). Migrate `ArrayOfDoubles*` callers by instantiating the corresponding `ArrayOfNumbers*` items with `f64`; compact images keep `num_values` as an element count without an element-type tag, so callers must deserialize with the matching `T`.
+* Replace the `aod::ArrayOfDoubles*` API with `aod::ArrayOfNumbers*` for `f32` and `f64` summaries. To migrate, rename `ArrayOfDoubles` to `ArrayOfNumbers`, call `build::<f64>()` on `ArrayOfNumbersSketchBuilder` and `ArrayOfNumbersUnionBuilder`, and use `f64` as the element type in generic APIs. For `ArrayOfNumbersIntersection<T, Combine>`, pass a function or closure implementing `Fn(&mut [T], &[T])` in place of an `ArrayOfDoublesCombiner` implementation. Compact images store the element count without a type tag, so deserialize with the matching `CompactArrayOfNumbersSketch<T>`.
+* Replace Tuple's `SummaryPolicy`, `SummaryUpdatePolicy`, `SummaryCombinePolicy`, `DefaultUpdatePolicy`, and `DefaultUnionPolicy` with functions chosen at construction. For additive summaries, use `TupleSketchBuilder::default().build::<S>()` and `TupleUnionBuilder::default().build::<S>()`. For custom summaries, use `.build_with(create_summary, apply_update)` on the sketch builder, `.build_with(combine_summaries)` on the union builder, and `TupleIntersection::new(combine_summaries)` for intersections. Explicit types are `TupleSketch<S, Init, Update>`, `TupleUnion<S, Combine>`, and `TupleIntersection<S, Combine>`. Omit the function types for additive sketches and unions.
 * Sketch deserializers (`CompactArrayOfNumbersSketch`, `BloomFilter`, `CountMinSketch`, `CpcSketch`, `FrequentItemsSketch`, `HllSketch`, `ReqSketch`, `TDigest`, `TDigestMut`, `CompactThetaSketch`, `CompactTupleSketch`, and `XorFilter`) now match `DdSketch`, `DensitySketch`, `KllSketch`, `QuantilesSketch`, and `UddSketch` in returning `InvalidData` when an input slice contains trailing bytes beyond the serialized sketch, so all sketch families consistently reject trailing bytes. Callers decoding from padded buffers or concatenated records should migrate to `deserialize_frame(&bytes)` (or `deserialize_frame_with(&bytes, deserializer)`).
 * `HllSketch::deserialize` now requires the full updatable physical layout for empty `LIST` images (8 empty slots) and `HLL4` images with zero auxiliary entries (reserved zeroed auxiliary table), and bounds updatable `HLL4` `lg_arr` by `lg_config_k + 1`. This breaks non-compact `HLL4` images written by `datasketches <= 0.3.0` without a reserved auxiliary table.
 
 ### New features
 
 * Add `TupleSketchView::filter` to create a compact Tuple sketch from entries matching a summary predicate while preserving sampling metadata.
+* Add `aos` (`ArrayOfStringsSketch`, `ArrayOfStringsUnion`, `ArrayOfStringsIntersection`, `ArrayOfStringsANotB`, `ArrayOfStringsSummary`, and `CompactArrayOfStringsSketch`) for Theta distinct-count estimation with a variable-size array of UTF-8 string summaries attached to each retained key, sharing the compact Tuple binary format with DataSketches Java, C++, and Go, including cross-language multi-string key hashing.
 * Add `kll::SortedView::iter` to read items in sorted order with their individual integer weights.
 * Add `UddSketch::serialize_compressed` to reduce the size of sketches with many nearby weighted buckets. Upgrade readers to support version 2 before enabling compression. `UddSketch::serialize` continues to write version 1.
 * Add `UddSketch::merge_all` to combine an iterator of owned partial sketches.
@@ -26,12 +29,14 @@ All significant changes to this project will be documented in this file.
 
 ### Improvements
 
-* Implement `Clone` for `ThetaSketch`, `ThetaUnion`, `ThetaIntersection`, `ArrayOfNumbersSketch`, `ArrayOfNumbersUnion`, `ArrayOfNumbersIntersection`, `TupleSketch`, `TupleUnion`, `TupleIntersection`, and `ReqSketchIterator`, and remove unnecessary summary trait bounds from `DefaultUpdatePolicy` and `DefaultUnionPolicy`.
+* Implement `Clone` for `ThetaSketch`, `ThetaUnion`, `ThetaIntersection`, `ArrayOfNumbersSketch`, `ArrayOfNumbersUnion`, `ArrayOfNumbersIntersection`, `TupleSketch`, `TupleUnion`, `TupleIntersection`, and `ReqSketchIterator`.
 * Relax trait bounds on `ReqSketch::serialize` and `FrequentItemsSketch::serialize` to require only `T: codec::Value` instead of `Clone + Ord` or `Eq + Hash`.
 
 ### Performance improvements
 
+* Speed up `ArrayOfNumbersIntersection` for overlapping sketches and reduce temporary memory for wide summaries.
 * Speed up `ThetaIntersection` and `TupleIntersection` when the first input is a large compact sketch.
+* Avoid cloning incoming summaries for shared keys in `TupleUnion`, subsequent inputs to `TupleIntersection`, and entries excluded by `TupleANotB`.
 * Speed up `UddSketch::quantiles` for percentile grids and batches of upper-tail ranks on populated sketches.
 * Speed up `UddSketch` updates on uniform, heavy-tailed, and mixed-sign data, grouped aggregation over many distinct values, merges of many small partial sketches, and median queries over many buckets.
 * Speed up native `DdSketch::<u64>::deserialize` on populated sketches.
@@ -42,19 +47,22 @@ All significant changes to this project will be documented in this file.
 
 ### Bug fixes
 
+* Theta, Tuple, and ArrayOfNumbers sketch and union builders now reject sampling probabilities below `2^-63` with `InvalidArgument`. Such probabilities produced a zero threshold, causing `NaN` estimates, panics in bound queries, and unreadable serialized sketches.
 * `HllSketch` now reads HLL8 union results from older Java and C++ versions without mistaking nonempty sketches for empty ones or skipping them during merges.
 * `KllSketch::deserialize` and `KllSketch::deserialize_frame` now return `InvalidData` when a single-level exact-mode image omits its serialized `min_item` or `max_item` from the retained items.
 * `CpcWrapper::new` now validates CPC compressed preamble coupon counts and flavor flags consistently with `CpcSketch::deserialize`, rejecting corrupt images with contradictory empty/table/window flags or out-of-range coupon counts.
 * `CpcSketch` now supports dense sets of surprising values at small `lg_k` during updates and deserialization. `CpcSketch` and `CpcWrapper` reject sliding windows that extend past the last column.
 * `CompactThetaSketch` and `CompactTupleSketch` now reject ordered images with duplicate or descending hashes. Compressed Theta images are always decoded as ordered, even when the ordered flag is clear.
 * Theta and Tuple intersections and set differences now reject non-empty inputs with a mismatched seed hash even when the result is already known to be empty. Failed intersection updates preserve the previous result.
+* At very small sampling probabilities, non-empty Theta, Tuple, and ArrayOfNumbers sketches now return a positive upper bound for zero retained entries and a corrected lower bound for one retained entry.
 * `FrequentItemsSketch` now allocates storage based on the number of retained items when deserializing, while preserving the reported map size. It rejects duplicate keys and inconsistent weights for sketches with zero error.
 * `TDigest` and `TDigestMut` deserializers now validate payload length before allocating centroid storage for reference compatibility images.
 * `KllSketch` and `FrequentItemsSketch` now panic if a `String` exceeds `u32::MAX` bytes, preventing a truncated length prefix.
 * `ReqSketch::deserialize` and `ReqSketch::deserialize_frame` now limit the number of items decoded from compactor counts, including for custom values encoded with zero bytes.
 * `KllSketch::merge` now traverses unsorted level 0 in reverse insertion order to match serialization and peer implementations.
 * `CpcSketch::deserialize` now initializes `kxp` to `2^lg_k` when HIP fields are absent, fixing `+inf` cardinality estimates after updating a deserialized empty sketch.
-* `ThetaSketchBuilder`, `ThetaUnionBuilder`, `TupleSketchBuilder`, `TupleUnionBuilder`, `ArrayOfDoublesSketchBuilder`, and `ArrayOfDoublesUnionBuilder` now accept `lg_k = 4` (16 nominal entries), the minimum used by DataSketches Java, C++, and Go. `lg_k` below 4 is still rejected. Sketches with `lg_k` of 5 or more are unchanged.
+* `ThetaSketchBuilder`, `ThetaUnionBuilder`, `TupleSketchBuilder`, `TupleUnionBuilder`, `ArrayOfNumbersSketchBuilder`, and `ArrayOfNumbersUnionBuilder` now accept `lg_k = 4` (16 nominal entries), the minimum used by DataSketches Java, C++, and Go. `lg_k` below 4 is still rejected. Sketches with `lg_k` of 5 or more are unchanged.
+* `CompactTupleSketch` rejects malformed empty images with `InvalidData`. Empty sketches require a single-word preamble, and version 3 also checks the unused byte and flags while allowing either ordering and any seed hash.
 
 ## v0.7.1 (2026-12-04)
 

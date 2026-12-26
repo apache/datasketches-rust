@@ -33,6 +33,7 @@ pub use self::writer::BytesWriter;
 
 #[cfg(any(
     feature = "aod",
+    feature = "aos",
     feature = "bloom",
     feature = "countmin",
     feature = "cpc",
@@ -54,6 +55,7 @@ pub(crate) mod assert;
 
 #[cfg(any(
     feature = "aod",
+    feature = "aos",
     feature = "bloom",
     feature = "countmin",
     feature = "cpc",

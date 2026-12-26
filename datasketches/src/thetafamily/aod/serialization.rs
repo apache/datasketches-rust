@@ -57,8 +57,8 @@ pub fn serialize_compact<T: ArrayOfNumbersValue>(
     for &hash in &sketch.hashes {
         bytes.write_u64_le(hash);
     }
-    for &value in &sketch.values {
-        value.write_le(&mut bytes);
+    for value in &sketch.values {
+        value.encode(&mut bytes);
     }
     bytes.into_bytes()
 }
@@ -99,8 +99,8 @@ pub fn serialize_union<T: ArrayOfNumbersValue>(
         bytes.write_u64_le(hash);
     }
     for (_, slot) in slots {
-        for &value in slots_storage.slot_values(slot as usize) {
-            value.write_le(&mut bytes);
+        for value in slots_storage.slot_values(slot as usize) {
+            value.encode(&mut bytes);
         }
     }
     bytes.into_bytes()
@@ -262,9 +262,16 @@ pub fn deserialize_compact<T: ArrayOfNumbersValue>(
         hashes.push(hash);
     }
 
-    let values: Vec<T> = value_bytes
+    // Both float codecs accept every bit pattern. Checking exact consumption also lets
+    // the optimizer see the fixed stride and turn the loop into a bulk copy on little endian.
+    let values = value_bytes
         .chunks_exact(size_of::<T>())
-        .map(T::from_le_slice)
+        .map(|chunk| {
+            let mut reader = BytesReader::new(chunk);
+            let value = T::decode(&mut reader).unwrap();
+            assert!(reader.is_empty());
+            value
+        })
         .collect();
     Ok(CompactArrayOfNumbersSketch::from_raw_parts(
         false, is_ordered, seed_hash, theta, num_values, hashes, values,

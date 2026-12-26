@@ -21,6 +21,7 @@ pub mod value;
 
 #[cfg(any(
     feature = "aod",
+    feature = "aos",
     feature = "countmin",
     feature = "cpc",
     feature = "frequencies",
@@ -31,6 +32,7 @@ pub mod value;
 mod murmurhash;
 #[cfg(any(
     feature = "aod",
+    feature = "aos",
     feature = "countmin",
     feature = "cpc",
     feature = "frequencies",
@@ -40,13 +42,24 @@ mod murmurhash;
 ))]
 pub(crate) use self::murmurhash::*;
 
-#[cfg(any(feature = "bloom", feature = "countmin", feature = "xor"))]
+#[cfg(any(
+    feature = "aos",
+    feature = "bloom",
+    feature = "countmin",
+    feature = "xor"
+))]
 mod xxhash;
-#[cfg(any(feature = "bloom", feature = "countmin", feature = "xor"))]
+#[cfg(any(
+    feature = "aos",
+    feature = "bloom",
+    feature = "countmin",
+    feature = "xor"
+))]
 pub(crate) use self::xxhash::*;
 
 #[cfg(any(
     feature = "aod",
+    feature = "aos",
     feature = "countmin",
     feature = "cpc",
     feature = "theta",
@@ -55,6 +68,7 @@ pub(crate) use self::xxhash::*;
 mod seed;
 #[cfg(any(
     feature = "aod",
+    feature = "aos",
     feature = "countmin",
     feature = "cpc",
     feature = "theta",
@@ -77,6 +91,7 @@ pub(crate) use self::seed::*;
 /// a history of stored sketches you are stuck with it.
 #[cfg(any(
     feature = "aod",
+    feature = "aos",
     feature = "bloom",
     feature = "countmin",
     feature = "cpc",
@@ -89,6 +104,7 @@ pub(crate) const DEFAULT_UPDATE_SEED: u64 = 9001;
 
 #[cfg(any(
     feature = "aod",
+    feature = "aos",
     feature = "bloom",
     feature = "countmin",
     feature = "cpc",
@@ -105,6 +121,7 @@ fn read_u32_le(bytes: &[u8]) -> u32 {
 
 #[cfg(any(
     feature = "aod",
+    feature = "aos",
     feature = "bloom",
     feature = "countmin",
     feature = "cpc",
@@ -121,6 +138,7 @@ fn read_u64_le(bytes: &[u8]) -> u64 {
 
 #[cfg(any(
     feature = "aod",
+    feature = "aos",
     feature = "bloom",
     feature = "countmin",
     feature = "cpc",
@@ -144,6 +162,7 @@ fn read_u128_le_partial(bytes: &[u8]) -> u128 {
 
 #[cfg(any(
     feature = "aod",
+    feature = "aos",
     feature = "bloom",
     feature = "countmin",
     feature = "cpc",

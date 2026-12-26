@@ -20,6 +20,7 @@
 //! This module provides ThetaSketch (mutable) and CompactThetaSketch (immutable)
 //! for cardinality estimation.
 
+use std::borrow::Borrow;
 use std::fmt;
 use std::hash::Hash;
 use std::iter::FusedIterator;
@@ -47,9 +48,7 @@ use crate::thetafamily::common::constants::DEFAULT_LG_K;
 use crate::thetafamily::common::constants::FLAGS_IS_EMPTY;
 use crate::thetafamily::common::constants::FLAGS_IS_ORDERED;
 use crate::thetafamily::common::constants::MAX_THETA;
-use crate::thetafamily::entry::EntrySketch;
-use crate::thetafamily::entry::KeySketch;
-use crate::thetafamily::entry::SketchEntry;
+use crate::thetafamily::entry::SketchView;
 use crate::thetafamily::entry::check_retained_hash;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
 use crate::thetafamily::entry::hash_table::SketchHashTableIter;
@@ -184,7 +183,9 @@ impl<'a> ThetaSketchView<'a> {
     }
 }
 
-impl KeySketch for ThetaSketchView<'_> {
+impl SketchView for ThetaSketchView<'_> {
+    type Entry = ThetaEntry;
+
     fn metadata(self) -> ThetaFamilySketchMetadata {
         if self.is_empty() {
             ThetaFamilySketchMetadata::Empty
@@ -198,24 +199,16 @@ impl KeySketch for ThetaSketchView<'_> {
         }
     }
 
-    fn hashes(self) -> impl Iterator<Item = u64> {
-        self.iter().map(|entry| entry.hash())
+    fn entries(self) -> impl Iterator<Item: Borrow<Self::Entry>> {
+        self.iter()
     }
 
     #[inline]
-    fn hash_table(&self) -> Option<&SketchHashTable<impl SketchEntry>> {
+    fn hash_table(&self) -> Option<&SketchHashTable<Self::Entry>> {
         match self.0 {
             ThetaSketchViewState::Mutable(sketch) => Some(&sketch.table),
             ThetaSketchViewState::Compact(_) => None,
         }
-    }
-}
-
-impl EntrySketch for ThetaSketchView<'_> {
-    type Entry = ThetaEntry;
-
-    fn entries(self) -> impl Iterator<Item = Self::Entry> {
-        self.iter()
     }
 }
 
@@ -424,8 +417,6 @@ impl ThetaSketch {
         if !self.is_estimation_mode() {
             return self.num_retained() as f64;
         }
-        // This is safe because sampling_probability is guaranteed to be > 0,
-        // so theta will always be > 0, and binomial_bounds will never fail
         binomial_bounds::lower_bound(self.num_retained() as u64, self.theta(), num_std_dev)
             .expect("theta should always be valid")
     }
@@ -458,8 +449,6 @@ impl ThetaSketch {
         if !self.is_estimation_mode() {
             return self.num_retained() as f64;
         }
-        // This is safe because sampling_probability is guaranteed to be > 0,
-        // so theta will always be > 0, and binomial_bounds will never fail
         binomial_bounds::upper_bound(
             self.num_retained() as u64,
             self.theta(),
@@ -986,10 +975,7 @@ impl ThetaSketchBuilder {
         self
     }
 
-    /// Sets the sampling probability.
-    ///
-    /// The sampling probability controls the fraction of hashed values that are retained.
-    /// It must be greater than `0.0` to ensure valid theta values for bound calculations.
+    /// Sets the initial uniform sampling probability in `[2^-63, 1.0]`.
     ///
     /// # Examples
     ///
@@ -1025,7 +1011,7 @@ impl ThetaSketchBuilder {
     /// # Errors
     ///
     /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside
-    /// `(0.0, 1.0]`, or the computed seed hash is zero.
+    /// `[2^-63, 1.0]`, or the computed seed hash is zero.
     ///
     /// # Examples
     ///

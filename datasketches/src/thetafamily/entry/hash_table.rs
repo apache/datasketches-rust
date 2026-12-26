@@ -20,10 +20,8 @@ use std::slice;
 
 use crate::common::ResizeFactor;
 use crate::error::Error;
-use crate::thetafamily::common::constants::HASH_TABLE_REBUILD_THRESHOLD;
 use crate::thetafamily::common::hash_table::RawHashTable;
 use crate::thetafamily::common::hash_table::TableSlots;
-use crate::thetafamily::common::hash_table::lg_size_from_count_for_rebuild;
 use crate::thetafamily::entry::SketchEntry;
 use crate::thetafamily::entry::sketch_state::CompactSketchState;
 
@@ -110,19 +108,9 @@ impl<E: SketchEntry> SketchHashTable<E> {
     }
 
     pub fn for_intersection(count: usize, retention_theta: u64, seed: u64, seed_hash: u16) -> Self {
-        let lg_size = if count == 0 {
-            0
-        } else {
-            lg_size_from_count_for_rebuild(count, HASH_TABLE_REBUILD_THRESHOLD)
-        };
-        Self::for_set_operation_with_slots(
-            lg_size,
-            lg_size.saturating_sub(1),
-            retention_theta,
-            seed,
-            seed_hash,
-            |n| std::iter::repeat_with(|| None).take(n).collect(),
-        )
+        Self::for_intersection_with_slots(count, retention_theta, seed, seed_hash, |n| {
+            std::iter::repeat_with(|| None).take(n).collect()
+        })
     }
 
     pub fn upsert_entry<F>(&mut self, hash: u64, f: F) -> bool

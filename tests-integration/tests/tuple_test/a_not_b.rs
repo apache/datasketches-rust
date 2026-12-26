@@ -22,7 +22,6 @@ use std::rc::Rc;
 use datasketches::common::NumStdDev;
 use datasketches::error::ErrorKind;
 use datasketches::tuple::CompactTupleSketch;
-use datasketches::tuple::DefaultUpdatePolicy;
 use datasketches::tuple::TupleANotB;
 use datasketches::tuple::TupleSketchBuilder;
 use googletest::assert_that;
@@ -31,7 +30,6 @@ use googletest::prelude::ge;
 use googletest::prelude::le;
 use tests_integration::MAX_THETA;
 
-use crate::default_tuple_sketch_builder;
 use crate::tuple_sketch_with_range;
 
 fn entries(sketch: &CompactTupleSketch<u64>) -> Vec<(u64, u64)> {
@@ -49,10 +47,10 @@ fn sorted_entries(sketch: &CompactTupleSketch<u64>) -> Vec<(u64, u64)> {
 
 #[test]
 fn difference_keeps_only_a_summaries() {
-    let mut a = default_tuple_sketch_builder().build().unwrap();
+    let mut a = TupleSketchBuilder::default().build::<u64>().unwrap();
     a.update("shared", 3u64);
     a.update("only_a", 5u64);
-    let mut b = default_tuple_sketch_builder().build().unwrap();
+    let mut b = TupleSketchBuilder::default().build::<u64>().unwrap();
     b.update("shared", 9u64);
     b.update("only_b", 7u64);
 
@@ -80,8 +78,14 @@ fn accepts_mutable_and_compact_inputs() {
 
 #[test]
 fn input_and_result_ordering_preserve_entries() {
-    let mut a = default_tuple_sketch_builder().lg_k(8).build().unwrap();
-    let mut b = default_tuple_sketch_builder().lg_k(8).build().unwrap();
+    let mut a = TupleSketchBuilder::default()
+        .lg_k(8)
+        .build::<u64>()
+        .unwrap();
+    let mut b = TupleSketchBuilder::default()
+        .lg_k(8)
+        .build::<u64>()
+        .unwrap();
     for value in 0..20_000 {
         a.update(value, 1u64);
     }
@@ -112,10 +116,10 @@ fn input_and_result_ordering_preserve_entries() {
 
 #[test]
 fn empty_inputs_do_not_impose_a_seed() {
-    let empty_other_seed = default_tuple_sketch_builder()
+    let empty_other_seed = TupleSketchBuilder::default()
         .sampling_probability(0.5)
         .seed(2)
-        .build()
+        .build::<u64>()
         .unwrap();
     let non_empty = tuple_sketch_with_range(0, 10);
     let op = TupleANotB::default();
@@ -135,9 +139,12 @@ fn empty_inputs_do_not_impose_a_seed() {
 
 #[test]
 fn non_empty_inputs_require_the_operator_seed() {
-    let mut other_seed = default_tuple_sketch_builder().seed(2).build().unwrap();
+    let mut other_seed = TupleSketchBuilder::default()
+        .seed(2)
+        .build::<u64>()
+        .unwrap();
     other_seed.update("value", 1u64);
-    let empty = default_tuple_sketch_builder().build().unwrap();
+    let empty = TupleSketchBuilder::default().build::<u64>().unwrap();
     let good = tuple_sketch_with_range(0, 10);
     let op = TupleANotB::default();
 
@@ -155,21 +162,24 @@ fn non_empty_inputs_require_the_operator_seed() {
 fn empty_b_preserves_logically_non_empty_a_without_retained_entries() {
     let screened_value = (0u64..)
         .find(|candidate| {
-            let mut sketch = default_tuple_sketch_builder()
+            let mut sketch = TupleSketchBuilder::default()
                 .sampling_probability(0.001)
-                .build()
+                .build::<u64>()
                 .unwrap();
             sketch.update(*candidate, 1u64);
             !sketch.is_empty() && sketch.num_retained() == 0
         })
         .expect("failed to find a value screened out by the sampling theta");
 
-    let mut a = default_tuple_sketch_builder()
+    let mut a = TupleSketchBuilder::default()
         .sampling_probability(0.001)
-        .build()
+        .build::<u64>()
         .unwrap();
     a.update(screened_value, 1u64);
-    let empty_b = default_tuple_sketch_builder().seed(999).build().unwrap();
+    let empty_b = TupleSketchBuilder::default()
+        .seed(999)
+        .build::<u64>()
+        .unwrap();
 
     let result = TupleANotB::default().compute(&a, &empty_b, true).unwrap();
 
@@ -179,7 +189,7 @@ fn empty_b_preserves_logically_non_empty_a_without_retained_entries() {
 }
 
 #[test]
-fn non_empty_b_without_retained_entries_screens_ordered_a_with_early_stop() {
+fn non_empty_b_without_retained_entries_clones_only_survivors_from_ordered_a() {
     #[derive(Default)]
     struct CountingSummary {
         value: u64,
@@ -206,8 +216,8 @@ fn non_empty_b_without_retained_entries_screens_ordered_a_with_early_stop() {
     }
 
     let clones = Rc::new(Cell::new(0));
-    let mut a = TupleSketchBuilder::new(DefaultUpdatePolicy::<CountingSummary>::default())
-        .build()
+    let mut a = TupleSketchBuilder::default()
+        .build::<CountingSummary>()
         .unwrap();
     for key in 0..1000u64 {
         a.update(key, (1u64, Rc::clone(&clones)));
@@ -217,18 +227,18 @@ fn non_empty_b_without_retained_entries_screens_ordered_a_with_early_stop() {
 
     let screened_value = (0u64..)
         .find(|candidate| {
-            let mut sketch = default_tuple_sketch_builder()
+            let mut sketch = TupleSketchBuilder::default()
                 .sampling_probability(0.1)
-                .build()
+                .build::<u64>()
                 .unwrap();
             sketch.update(*candidate, 1u64);
             !sketch.is_empty() && sketch.num_retained() == 0
         })
         .expect("failed to find a value screened out by the sampling theta");
 
-    let mut b = default_tuple_sketch_builder()
+    let mut b = TupleSketchBuilder::default()
         .sampling_probability(0.1)
-        .build()
+        .build::<u64>()
         .unwrap();
     b.update(screened_value, 1u64);
     assert!(!b.is_empty() && b.num_retained() == 0);
@@ -237,16 +247,20 @@ fn non_empty_b_without_retained_entries_screens_ordered_a_with_early_stop() {
 
     assert_eq!(result.theta64(), b.theta64());
     assert!(result.iter().all(|entry| entry.hash() < b.theta64()));
-    // Ordered A stops at the first entry at or above theta, cloning at most one boundary entry
-    // beyond the surviving prefix rather than all 1000 summaries.
-    assert!(clones.get() <= result.num_retained() + 1);
-    assert!(result.num_retained() + 1 < a_ordered.num_retained());
+    assert!(result.num_retained() < a_ordered.num_retained());
+    assert_eq!(clones.get(), result.num_retained());
 }
 
 #[test]
 fn estimation_bounds_cover_the_true_difference() {
-    let mut a = default_tuple_sketch_builder().lg_k(8).build().unwrap();
-    let mut b = default_tuple_sketch_builder().lg_k(8).build().unwrap();
+    let mut a = TupleSketchBuilder::default()
+        .lg_k(8)
+        .build::<u64>()
+        .unwrap();
+    let mut b = TupleSketchBuilder::default()
+        .lg_k(8)
+        .build::<u64>()
+        .unwrap();
     for value in 0..50_000 {
         a.update(value, 1u64);
     }

@@ -34,13 +34,11 @@ use crate::tuple::TupleSketchView;
 /// # Examples
 ///
 /// ```
-/// use datasketches::tuple::DefaultUpdatePolicy;
 /// use datasketches::tuple::TupleJaccardSimilarity;
 /// use datasketches::tuple::TupleSketchBuilder;
 ///
-/// let policy = DefaultUpdatePolicy::<u64>::default();
-/// let mut a = TupleSketchBuilder::new(policy).build().unwrap();
-/// let mut b = TupleSketchBuilder::new(policy).build().unwrap();
+/// let mut a = TupleSketchBuilder::default().build::<u64>().unwrap();
+/// let mut b = TupleSketchBuilder::default().build::<u64>().unwrap();
 /// a.update("apple", 1);
 /// b.update("apple", 2);
 ///

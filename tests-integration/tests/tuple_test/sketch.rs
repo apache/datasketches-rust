@@ -19,9 +19,6 @@ use datasketches::common::NumStdDev;
 use datasketches::error::ErrorKind;
 use datasketches::hash::value;
 use datasketches::tuple::CompactTupleSketch;
-use datasketches::tuple::DefaultUpdatePolicy;
-use datasketches::tuple::SummaryPolicy;
-use datasketches::tuple::SummaryUpdatePolicy;
 use datasketches::tuple::TupleEntry;
 use datasketches::tuple::TupleSketch;
 use datasketches::tuple::TupleSketchBuilder;
@@ -32,37 +29,38 @@ use googletest::prelude::lt;
 use tests_integration::MAX_THETA;
 use tests_integration::ZERO_HASH_SEED;
 
-use crate::default_tuple_sketch_builder;
-
 #[test]
 fn builder_validates_configuration_at_build() {
-    let error = default_tuple_sketch_builder().lg_k(3).build().unwrap_err();
+    let error = TupleSketchBuilder::default()
+        .lg_k(3)
+        .build::<u64>()
+        .unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidArgument);
     assert_eq!(
-        default_tuple_sketch_builder()
+        TupleSketchBuilder::default()
             .lg_k(4)
-            .build()
+            .build::<u64>()
             .unwrap()
             .lg_k(),
         4
     );
 
-    let error = default_tuple_sketch_builder()
+    let error = TupleSketchBuilder::default()
         .sampling_probability(f32::INFINITY)
-        .build()
+        .build::<u64>()
         .unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidArgument);
 
-    let error = default_tuple_sketch_builder()
+    let error = TupleSketchBuilder::default()
         .seed(ZERO_HASH_SEED)
-        .build()
+        .build::<u64>()
         .unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidArgument);
 }
 
 #[test]
 fn updates_distinct_keys_and_accumulates_summaries() {
-    let mut sketch = default_tuple_sketch_builder().build().unwrap();
+    let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
     sketch.update("shared", 2u64);
     sketch.update("shared", 3u64);
     sketch.update("other", 7u64);
@@ -77,7 +75,7 @@ fn updates_distinct_keys_and_accumulates_summaries() {
 
 #[test]
 fn accepts_supported_hash_representations() {
-    let mut sketch = default_tuple_sketch_builder().build().unwrap();
+    let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
     sketch.update("string", 1u64);
     sketch.update(42i64, 1u64);
     sketch.update(42u64, 1u64);
@@ -89,59 +87,43 @@ fn accepts_supported_hash_representations() {
 }
 
 #[test]
-fn default_update_policy_accepts_distinct_rhs_type() {
-    let mut sketch = TupleSketchBuilder::new(DefaultUpdatePolicy::<String>::default())
-        .build()
-        .unwrap();
+fn additive_updates_accept_a_distinct_rhs_type() {
+    let mut sketch = TupleSketchBuilder::default().build::<String>().unwrap();
     sketch.update("key", "hello");
     sketch.update("key", " world");
 
     assert_eq!(sketch.iter().next().unwrap().summary(), "hello world");
 }
 
-struct ArraySumPolicy {
-    num_values: usize,
-}
-
-impl SummaryPolicy for ArraySumPolicy {
-    type Summary = Vec<f64>;
-
-    fn create(&self) -> Self::Summary {
-        vec![0.0; self.num_values]
-    }
-}
-
-impl<U> SummaryUpdatePolicy<U> for ArraySumPolicy
-where
-    U: AsRef<[f64]>,
-{
-    fn update(&self, summary: &mut Self::Summary, value: U) {
-        let value = value.as_ref();
-        assert_eq!(value.len(), self.num_values);
-        for (summary, value) in summary.iter_mut().zip(value) {
-            *summary += value;
-        }
-    }
-}
-
 #[test]
-fn custom_update_policy_accepts_multiple_value_representations() {
-    let mut sketch = TupleSketchBuilder::new(ArraySumPolicy { num_values: 2 })
-        .build()
+fn reset_preserves_custom_summary_functions() {
+    let width = 2;
+    let add_row = |summary: &mut Vec<f64>, values: &[f64]| {
+        assert_eq!(values.len(), width);
+        for (total, value) in summary.iter_mut().zip(values) {
+            *total += value;
+        }
+    };
+    let mut sketch = TupleSketchBuilder::default()
+        .build_with(|| vec![0.0; width], add_row)
         .unwrap();
-    sketch.update("key", &[1.0, 2.0]);
-    sketch.update("key", vec![3.0, 4.0]);
 
-    assert_eq!(sketch.num_retained(), 1);
-    assert_eq!(
-        sketch.iter().next().unwrap().summary().as_slice(),
-        [4.0, 6.0]
-    );
+    for row in [vec![1.0, 2.0], vec![3.0, 4.0]] {
+        sketch.update("key", row.as_slice());
+    }
+    assert_eq!(sketch.iter().next().unwrap().summary(), &[4.0, 6.0]);
+
+    sketch.reset();
+    sketch.update("key", [3.0, 4.0].as_slice());
+    assert_eq!(sketch.iter().next().unwrap().summary(), &[3.0, 4.0]);
 }
 
 #[test]
 fn trim_and_reset_update_public_state() {
-    let mut sketch = default_tuple_sketch_builder().lg_k(4).build().unwrap();
+    let mut sketch = TupleSketchBuilder::default()
+        .lg_k(4)
+        .build::<u64>()
+        .unwrap();
     for value in 0..1000 {
         sketch.update(value, 1u64);
     }
@@ -160,14 +142,17 @@ fn trim_and_reset_update_public_state() {
 
 #[test]
 fn bounds_cover_exact_and_estimation_results() {
-    let mut exact = default_tuple_sketch_builder().build().unwrap();
+    let mut exact = TupleSketchBuilder::default().build::<u64>().unwrap();
     for value in 0..100 {
         exact.update(value, 1u64);
     }
     assert_eq!(exact.lower_bound(NumStdDev::One), 100.0);
     assert_eq!(exact.upper_bound(NumStdDev::Three), 100.0);
 
-    let mut estimated = default_tuple_sketch_builder().lg_k(8).build().unwrap();
+    let mut estimated = TupleSketchBuilder::default()
+        .lg_k(8)
+        .build::<u64>()
+        .unwrap();
     for value in 0..50_000 {
         estimated.update(value, 1u64);
     }
@@ -186,9 +171,9 @@ fn bounds_cover_exact_and_estimation_results() {
 
 #[test]
 fn empty_sampled_sketch_has_zero_bounds() {
-    let sketch = default_tuple_sketch_builder()
+    let sketch = TupleSketchBuilder::default()
         .sampling_probability(0.1)
-        .build()
+        .build::<u64>()
         .unwrap();
 
     assert!(sketch.is_empty());
@@ -207,7 +192,7 @@ fn sorted_entries<'a>(entries: impl Iterator<Item = &'a TupleEntry<u64>>) -> Vec
 }
 
 fn assert_compact_preserves_state(
-    updatable: &TupleSketch<DefaultUpdatePolicy<u64>>,
+    updatable: &TupleSketch<u64>,
     compact: &CompactTupleSketch<u64>,
     ordered: bool,
 ) {
@@ -238,7 +223,10 @@ fn compact_preserves_state_in_exact_and_estimation_modes() {
     for (lg_k, num_updates, expected_estimation_mode) in
         [(12, 1, false), (12, 2_000, false), (5, 5_000, true)]
     {
-        let mut sketch = default_tuple_sketch_builder().lg_k(lg_k).build().unwrap();
+        let mut sketch = TupleSketchBuilder::default()
+            .lg_k(lg_k)
+            .build::<u64>()
+            .unwrap();
         for key in 0..num_updates {
             sketch.update(key, key + 1);
             sketch.update(key, 10u64);
@@ -256,18 +244,21 @@ fn compact_preserves_state_in_exact_and_estimation_modes() {
 fn sampling_state_transitions_through_compaction_and_reset() {
     let screened_value = (0u64..)
         .find(|candidate| {
-            let mut sketch = default_tuple_sketch_builder()
+            let mut sketch = TupleSketchBuilder::default()
                 .sampling_probability(0.5)
-                .build()
+                .build::<u64>()
                 .unwrap();
             sketch.update(*candidate, 1u64);
             !sketch.is_empty() && sketch.num_retained() == 0
         })
         .expect("failed to find a value screened out by the sampling theta");
 
-    let mut sketch = default_tuple_sketch_builder()
+    let mut sketch = TupleSketchBuilder::default()
         .sampling_probability(0.5)
-        .build()
+        .build_with(
+            || -> u64 { panic!("created a summary for a screened key") },
+            |_, _: u64| panic!("updated a screened key"),
+        )
         .unwrap();
 
     assert!(sketch.is_empty());
@@ -306,10 +297,10 @@ fn sampling_state_transitions_through_compaction_and_reset() {
 #[test]
 fn filter_preserves_entries_and_sampling_metadata() {
     for (lg_k, num_updates, estimation_mode) in [(12, 20, false), (5, 5_000, true)] {
-        let mut sketch = default_tuple_sketch_builder()
+        let mut sketch = TupleSketchBuilder::default()
             .lg_k(lg_k)
             .seed(42)
-            .build()
+            .build::<u64>()
             .unwrap();
         let empty = sketch.as_view().filter(|_| panic!("no summaries"), false);
         assert!(empty.is_empty());

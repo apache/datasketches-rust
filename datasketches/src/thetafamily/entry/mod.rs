@@ -17,6 +17,8 @@
 
 //! Per-entry (Array-of-Structs) traits and state machines shared by Theta and Tuple sketches.
 
+use std::borrow::Borrow;
+
 use crate::codec::BytesReader;
 use crate::codec::assert::insufficient_data;
 use crate::error::Error;
@@ -101,7 +103,11 @@ impl<E: SketchEntry> SketchEntry for &E {
     }
 }
 
-pub trait KeySketch: Copy {
+/// A read-only input to Theta and Tuple set operations.
+pub trait SketchView: Copy {
+    /// The entry stored in a result. Iteration may yield it by value or by reference.
+    type Entry: SketchEntry;
+
     fn metadata(self) -> ThetaFamilySketchMetadata;
 
     fn checked_metadata(
@@ -116,14 +122,30 @@ pub trait KeySketch: Copy {
         Ok(metadata)
     }
 
-    fn hashes(self) -> impl Iterator<Item = u64>;
+    fn entries(self) -> impl Iterator<Item: Borrow<Self::Entry>>;
 
-    /// Returns the backing hash table when this sketch stores entries in one.
-    fn hash_table(&self) -> Option<&SketchHashTable<impl SketchEntry>>;
+    fn hashes(self) -> impl Iterator<Item = u64> {
+        self.entries().map(|entry| entry.borrow().hash())
+    }
+
+    /// Returns the backing table when the view stores its entries in one.
+    fn hash_table(&self) -> Option<&SketchHashTable<Self::Entry>> {
+        None
+    }
 }
 
-pub trait EntrySketch: KeySketch {
-    type Entry: SketchEntry;
+/// Projects a sketch onto its hashes for set operations that ignore summaries.
+#[derive(Clone, Copy)]
+pub struct HashView<S>(pub S);
 
-    fn entries(self) -> impl Iterator<Item = Self::Entry>;
+impl<S: SketchView> SketchView for HashView<S> {
+    type Entry = u64;
+
+    fn metadata(self) -> ThetaFamilySketchMetadata {
+        self.0.metadata()
+    }
+
+    fn entries(self) -> impl Iterator<Item: Borrow<Self::Entry>> {
+        self.0.hashes()
+    }
 }

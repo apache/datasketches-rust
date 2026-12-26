@@ -30,10 +30,10 @@ use crate::hash_inputs::variable_byte_slices;
 fn update_u64<const N: usize>(bencher: Bencher) {
     let summary = [1.0; N];
     bencher.bench_local(|| {
-        let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
+        let mut sketch = ArrayOfNumbersSketchBuilder::default()
             .lg_k(14)
             .num_values(N as u8)
-            .build()
+            .build::<f64>()
             .unwrap();
         for value in 0..ITEMS as u64 {
             sketch.update(black_box(value), summary).unwrap();
@@ -46,10 +46,10 @@ fn bytes_32_3(bencher: Bencher) {
     let values = bytes_32_values();
 
     bencher.bench_local(|| {
-        let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
+        let mut sketch = ArrayOfNumbersSketchBuilder::default()
             .lg_k(14)
             .num_values(3)
-            .build()
+            .build::<f64>()
             .unwrap();
         for value in &values {
             sketch
@@ -65,10 +65,10 @@ fn variable_bytes_3(bencher: Bencher) {
     let keys = variable_byte_slices(&values);
 
     bencher.bench_local(|| {
-        let mut sketch = ArrayOfNumbersSketchBuilder::<f64>::default()
+        let mut sketch = ArrayOfNumbersSketchBuilder::default()
             .lg_k(14)
             .num_values(3)
-            .build()
+            .build::<f64>()
             .unwrap();
         for &key in &keys {
             sketch
