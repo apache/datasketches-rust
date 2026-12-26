@@ -15,14 +15,15 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use std::borrow::Borrow;
 use std::fmt;
 
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::hash::compute_seed_hash;
 use crate::thetafamily::common::constants::MAX_THETA;
-use crate::thetafamily::entry::EntrySketch;
 use crate::thetafamily::entry::SketchEntry;
+use crate::thetafamily::entry::SketchView;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
 use crate::thetafamily::entry::sketch_state::CompactSketchState;
 use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
@@ -58,7 +59,7 @@ impl<E: SketchEntry> IntersectionState<E> {
     /// reduces the current set to the keys it shares with `sketch`.
     pub fn update(
         &mut self,
-        sketch: impl EntrySketch<Entry = E>,
+        sketch: impl SketchView<Entry: Borrow<E>>,
         merge: impl Fn(&mut E, &E),
     ) -> Result<(), Error>
     where
@@ -94,7 +95,11 @@ impl<E: SketchEntry> IntersectionState<E> {
         }
 
         if num_retained == 0 || self.result_state == IntersectionResultState::Uninitialized {
-            self.table = self.build_table(theta, num_retained, sketch.entries())?;
+            self.table = self.build_table(
+                theta,
+                num_retained,
+                sketch.entries().map(|entry| entry.borrow().clone()),
+            )?;
             self.result_state = IntersectionResultState::NonEmpty;
             return Ok(());
         }
@@ -118,7 +123,7 @@ impl<E: SketchEntry> IntersectionState<E> {
                     ));
                 }
                 let mut merged = existing.clone();
-                merge(&mut merged, &entry);
+                merge(&mut merged, entry.borrow());
                 matches.push(merged);
             }
         }

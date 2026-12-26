@@ -47,9 +47,8 @@ use crate::thetafamily::common::constants::DEFAULT_LG_K;
 use crate::thetafamily::common::constants::FLAGS_IS_EMPTY;
 use crate::thetafamily::common::constants::FLAGS_IS_ORDERED;
 use crate::thetafamily::common::constants::MAX_THETA;
-use crate::thetafamily::entry::EntrySketch;
-use crate::thetafamily::entry::KeySketch;
 use crate::thetafamily::entry::SketchEntry;
+use crate::thetafamily::entry::SketchView;
 use crate::thetafamily::entry::check_retained_hash;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
 use crate::thetafamily::entry::hash_table::SketchHashTableIter;
@@ -213,7 +212,9 @@ impl<'a, S> TupleSketchView<'a, S> {
     }
 }
 
-impl<S> KeySketch for TupleSketchView<'_, S> {
+impl<'a, S> SketchView for TupleSketchView<'a, S> {
+    type Entry = &'a TupleEntry<S>;
+
     fn metadata(self) -> ThetaFamilySketchMetadata {
         if self.is_empty() {
             ThetaFamilySketchMetadata::Empty
@@ -227,8 +228,8 @@ impl<S> KeySketch for TupleSketchView<'_, S> {
         }
     }
 
-    fn hashes(self) -> impl Iterator<Item = u64> {
-        self.iter().map(TupleEntry::hash)
+    fn entries(self) -> impl Iterator<Item = Self::Entry> {
+        self.iter()
     }
 
     #[inline]
@@ -237,17 +238,6 @@ impl<S> KeySketch for TupleSketchView<'_, S> {
             TupleSketchViewState::Mutable { table, .. } => Some(table),
             TupleSketchViewState::Compact(_) => None,
         }
-    }
-}
-
-impl<'a, S> EntrySketch for TupleSketchView<'a, S>
-where
-    S: Clone + 'a,
-{
-    type Entry = TupleEntry<S>;
-
-    fn entries(self) -> impl Iterator<Item = Self::Entry> {
-        self.iter().cloned()
     }
 }
 

@@ -35,6 +35,7 @@ All significant changes to this project will be documented in this file.
 
 * Speed up `ArrayOfNumbersIntersection` for overlapping sketches and reduce temporary memory for wide summaries.
 * Speed up `ThetaIntersection` and `TupleIntersection` when the first input is a large compact sketch.
+* Avoid cloning incoming summaries for shared keys in `TupleUnion`, subsequent inputs to `TupleIntersection`, and entries excluded by `TupleANotB`.
 * Speed up `UddSketch::quantiles` for percentile grids and batches of upper-tail ranks on populated sketches.
 * Speed up `UddSketch` updates on uniform, heavy-tailed, and mixed-sign data, grouped aggregation over many distinct values, merges of many small partial sketches, and median queries over many buckets.
 * Speed up native `DdSketch::<u64>::deserialize` on populated sketches.

@@ -189,7 +189,7 @@ fn empty_b_preserves_logically_non_empty_a_without_retained_entries() {
 }
 
 #[test]
-fn non_empty_b_without_retained_entries_screens_ordered_a_with_early_stop() {
+fn non_empty_b_without_retained_entries_clones_only_survivors_from_ordered_a() {
     #[derive(Default)]
     struct CountingSummary {
         value: u64,
@@ -247,10 +247,8 @@ fn non_empty_b_without_retained_entries_screens_ordered_a_with_early_stop() {
 
     assert_eq!(result.theta64(), b.theta64());
     assert!(result.iter().all(|entry| entry.hash() < b.theta64()));
-    // Ordered A stops at the first entry at or above theta, cloning at most one boundary entry
-    // beyond the surviving prefix rather than all 1000 summaries.
-    assert!(clones.get() <= result.num_retained() + 1);
-    assert!(result.num_retained() + 1 < a_ordered.num_retained());
+    assert!(result.num_retained() < a_ordered.num_retained());
+    assert_eq!(clones.get(), result.num_retained());
 }
 
 #[test]

@@ -47,9 +47,8 @@ use crate::thetafamily::common::constants::DEFAULT_LG_K;
 use crate::thetafamily::common::constants::FLAGS_IS_EMPTY;
 use crate::thetafamily::common::constants::FLAGS_IS_ORDERED;
 use crate::thetafamily::common::constants::MAX_THETA;
-use crate::thetafamily::entry::EntrySketch;
-use crate::thetafamily::entry::KeySketch;
 use crate::thetafamily::entry::SketchEntry;
+use crate::thetafamily::entry::SketchView;
 use crate::thetafamily::entry::check_retained_hash;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
 use crate::thetafamily::entry::hash_table::SketchHashTableIter;
@@ -184,7 +183,9 @@ impl<'a> ThetaSketchView<'a> {
     }
 }
 
-impl KeySketch for ThetaSketchView<'_> {
+impl SketchView for ThetaSketchView<'_> {
+    type Entry = ThetaEntry;
+
     fn metadata(self) -> ThetaFamilySketchMetadata {
         if self.is_empty() {
             ThetaFamilySketchMetadata::Empty
@@ -198,8 +199,8 @@ impl KeySketch for ThetaSketchView<'_> {
         }
     }
 
-    fn hashes(self) -> impl Iterator<Item = u64> {
-        self.iter().map(|entry| entry.hash())
+    fn entries(self) -> impl Iterator<Item = Self::Entry> {
+        self.iter()
     }
 
     #[inline]
@@ -208,14 +209,6 @@ impl KeySketch for ThetaSketchView<'_> {
             ThetaSketchViewState::Mutable(sketch) => Some(&sketch.table),
             ThetaSketchViewState::Compact(_) => None,
         }
-    }
-}
-
-impl EntrySketch for ThetaSketchView<'_> {
-    type Entry = ThetaEntry;
-
-    fn entries(self) -> impl Iterator<Item = Self::Entry> {
-        self.iter()
     }
 }
 
