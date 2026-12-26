@@ -38,6 +38,7 @@ All significant changes to this project will be documented in this file.
 * Speed up `HllSketch` updates in sparse set mode and for high-cardinality `HllType::Hll8` streams.
 * Speed up `ArrayOfNumbersIntersection` for overlapping sketches and reduce temporary memory for wide summaries.
 * Speed up `ThetaIntersection` and `TupleIntersection` when the first input is a large compact sketch.
+* Avoid cloning discarded heap-backed summaries when `TupleUnion::to_sketch` trims a result to its nominal size.
 * Avoid cloning incoming summaries for shared keys in `TupleUnion`, subsequent inputs to `TupleIntersection`, and entries excluded by `TupleANotB`.
 * Speed up `UddSketch::quantiles` for percentile grids and batches of upper-tail ranks on populated sketches.
 * Speed up `UddSketch` updates on uniform, heavy-tailed, and mixed-sign data, grouped aggregation over many distinct values, merges of many small partial sketches, and median queries over many buckets.
