@@ -15,7 +15,47 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use crate::error::Error;
+
+#[inline]
+pub fn validate_rank(rank: f64) -> Result<(), Error> {
+    if !(0.0..=1.0).contains(&rank) {
+        return Err(Error::invalid_argument(format!(
+            "rank must be in [0.0, 1.0], got {rank}"
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(any(feature = "kll", feature = "quantiles", feature = "req"))]
+pub fn validate_split_points<T: Ord>(split_points: &[T]) -> Result<(), Error> {
+    for (index, pair) in split_points.windows(2).enumerate() {
+        if pair[0] >= pair[1] {
+            return Err(Error::invalid_argument(format!(
+                "split points at indices {index} and {} must be strictly increasing",
+                index + 1
+            )));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(any(
+    feature = "kll",
+    feature = "quantiles",
+    feature = "req",
+    feature = "tdigest"
+))]
+#[inline]
+pub fn pmf_from_cdf(mut buckets: Vec<f64>) -> Vec<f64> {
+    for index in (1..buckets.len()).rev() {
+        buckets[index] -= buckets[index - 1];
+    }
+    buckets
+}
+
 /// Returns the zero-based index of the lower quantile for a validated rank and a nonempty stream.
+#[cfg(any(feature = "ddsketch", feature = "uddsketch"))]
 #[inline]
 pub fn lower_quantile_index(rank: f64, total_weight: u64) -> u64 {
     let last = total_weight - 1;

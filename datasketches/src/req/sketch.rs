@@ -19,9 +19,6 @@
 
 use std::fmt;
 
-use super::sorted_view::pmf_from_cdf;
-use super::sorted_view::validate_rank;
-use super::sorted_view::validate_split_points;
 use crate::codec::BytesReader;
 use crate::codec::BytesWriter;
 use crate::codec::Value;
@@ -29,6 +26,9 @@ use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
 use crate::common::NumStdDev;
 use crate::common::SearchCriteria;
+use crate::common::quantile::pmf_from_cdf;
+use crate::common::quantile::validate_rank;
+use crate::common::quantile::validate_split_points;
 use crate::common::random::SplitMix64;
 use crate::error::Error;
 use crate::req::DEFAULT_K;

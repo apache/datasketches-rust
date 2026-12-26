@@ -19,6 +19,7 @@ use std::fmt;
 
 use crate::codec::BytesReader;
 use crate::common::quantile::lower_quantile_index;
+use crate::common::quantile::validate_rank;
 use crate::error::Error;
 use crate::uddsketch::DEFAULT_ALPHA;
 use crate::uddsketch::DEFAULT_MAX_BUCKETS;
@@ -441,7 +442,7 @@ impl UddSketch {
     /// # Ok::<(), datasketches::error::Error>(())
     /// ```
     pub fn quantile(&self, rank: f64) -> Result<Option<f64>, Error> {
-        check_rank(rank)?;
+        validate_rank(rank)?;
         if self.is_empty() {
             return Ok(None);
         }
@@ -460,7 +461,7 @@ impl UddSketch {
     pub fn quantiles(&self, ranks: &[f64]) -> Result<Option<Vec<f64>>, Error> {
         let mut interior = 0;
         for &rank in ranks {
-            check_rank(rank)?;
+            validate_rank(rank)?;
             interior += usize::from(rank > 0.0 && rank < 1.0);
         }
         if self.is_empty() {
@@ -713,14 +714,4 @@ impl UddSketch {
             estimate.clamp(self.min, self.max)
         }
     }
-}
-
-#[inline]
-fn check_rank(rank: f64) -> Result<(), Error> {
-    if !(0.0..=1.0).contains(&rank) {
-        return Err(Error::invalid_argument(format!(
-            "rank must be in [0.0, 1.0], got {rank}"
-        )));
-    }
-    Ok(())
 }
