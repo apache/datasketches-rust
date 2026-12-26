@@ -31,44 +31,12 @@ use googletest::prelude::le;
 use googletest::prelude::lt;
 use googletest::prelude::near;
 
+use self::hll_assertions::assert_hll_sketches_eq;
 use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
-fn canonical_hll_bytes(sketch: &HllSketch) -> Vec<u8> {
-    let mut bytes = sketch.serialize();
-    bytes[4] = 0; // lg_arr depends on table history / compact vs updatable form
-    let trailing_offset = match bytes[7] & 0x3 {
-        // Set mode stores open-addressing coupons after the 12-byte preamble.
-        1 => Some(12),
-        // HLL4 stores auxiliary exception coupons after the 40-byte preamble and 4-bit nibbles.
-        2 if sketch.target_type() == HllType::Hll4 => {
-            Some(40 + (1usize << (sketch.lg_config_k() - 1)))
-        }
-        _ => None,
-    };
-    if let Some(offset) = trailing_offset {
-        let mut coupons: Vec<u32> = bytes[offset..]
-            .chunks_exact(4)
-            .map(|chunk| u32::from_le_bytes(chunk.try_into().unwrap()))
-            .collect();
-        coupons.sort_unstable();
-        for (dst, coupon) in bytes[offset..].chunks_exact_mut(4).zip(coupons) {
-            dst.copy_from_slice(&coupon.to_le_bytes());
-        }
-    }
-    bytes
-}
-
-fn assert_hll_sketches_eq(actual: &HllSketch, expected: &HllSketch, context: &str) {
-    assert_eq!(actual.lg_config_k(), expected.lg_config_k(), "{context}");
-    assert_eq!(actual.target_type(), expected.target_type(), "{context}");
-    assert_eq!(actual.is_empty(), expected.is_empty(), "{context}");
-    assert_eq!(
-        canonical_hll_bytes(actual),
-        canonical_hll_bytes(expected),
-        "{context}"
-    );
-}
+#[path = "../common/hll.rs"]
+mod hll_assertions;
 
 #[test]
 fn union_serialization_preserves_result_and_subsequent_updates() {
