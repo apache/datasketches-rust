@@ -17,9 +17,9 @@
 
 use super::sketch::QuantilesSketch;
 use super::sorted_view::SortedView;
-use super::sorted_view::rank;
 use crate::common::SearchCriteria;
 use crate::common::quantile::pmf_from_cdf;
+use crate::common::quantile::rank_from_levels;
 use crate::common::quantile::validate_rank;
 use crate::common::quantile::validate_split_points;
 use crate::error::Error;
@@ -35,8 +35,9 @@ impl<T: Clone + Ord> QuantilesSketch<T> {
     /// Estimates the fraction of items below `item` (`Exclusive`) or at or below it (`Inclusive`).
     /// Returns `None` if the sketch is empty.
     pub fn rank(&self, item: &T, criteria: SearchCriteria) -> Option<f64> {
-        rank(
+        rank_from_levels(
             &self.levels,
+            false,
             self.min_item().zip(self.max_item()),
             self.total_weight(),
             item,
