@@ -52,7 +52,7 @@ Non-serialization tests are grouped into one directory-style integration-test ta
 
 ### Serialization Compatibility and Snapshots
 
-Cargo discovers `tests-integration/tests/serde_tests.rs`, which aggregates per-sketch modules under `tests-integration/tests/serde_tests/<sketch>.rs`. Shared path handling belongs in `serde_tests.rs`, and fixtures belong in subdirectories under `tests-integration/tests/serde_tests`.
+The `serde_tests` target uses `tests-integration/tests/serde_tests/main.rs` for shared fixture paths and module declarations. Keep per-sketch tests in `tests-integration/tests/serde_tests/<sketch>.rs` and fixtures in subdirectories of the same directory.
 
 Serialization tests use cross-language snapshots from a pinned revision of [`apache/datasketches-tck`](https://github.com/apache/datasketches-tck) (`cpp`, `go`, `java`) together with locally generated Rust snapshots from `datagen` (`rust`). Run `cargo x prepare-testdata` (or specify individual languages such as `cargo x prepare-testdata rust`) to populate the gitignored `tests-integration/tests/serde_tests/<lang>_generated_files` directories. Run it before the first test run and whenever the pinned TCK revision or Rust serialization behavior changes. Preparing `cpp`, `go`, or `java` requires network access; `cargo x prepare-testdata rust` runs offline.
 

@@ -15,6 +15,24 @@
 // specific language governing permissions and limitations
 // under the License.
 
+mod aod;
+mod aos;
+mod bloom;
+mod countmin;
+mod cpc;
+mod ddsketch;
+mod density;
+mod frequencies;
+mod hll;
+mod kll;
+mod quantiles;
+mod req;
+mod tdigest;
+mod theta;
+mod tuple;
+mod uddsketch;
+mod xor;
+
 use std::cmp::Ordering;
 use std::path::PathBuf;
 
@@ -120,54 +138,3 @@ pub fn serialization_test_data(sub_dir: &str, name: &str) -> PathBuf {
 
     path
 }
-
-#[path = "serde_tests/aod.rs"]
-mod aod;
-
-#[path = "serde_tests/aos.rs"]
-mod aos;
-
-#[path = "serde_tests/bloom.rs"]
-mod bloom;
-
-#[path = "serde_tests/countmin.rs"]
-mod countmin;
-
-#[path = "serde_tests/cpc.rs"]
-mod cpc;
-
-#[path = "serde_tests/ddsketch.rs"]
-mod ddsketch;
-
-#[path = "serde_tests/density.rs"]
-mod density;
-
-#[path = "serde_tests/frequencies.rs"]
-mod frequencies;
-
-#[path = "serde_tests/hll.rs"]
-mod hll;
-
-#[path = "serde_tests/kll.rs"]
-mod kll;
-
-#[path = "serde_tests/quantiles.rs"]
-mod quantiles;
-
-#[path = "serde_tests/req.rs"]
-mod req;
-
-#[path = "serde_tests/tdigest.rs"]
-mod tdigest;
-
-#[path = "serde_tests/theta.rs"]
-mod theta;
-
-#[path = "serde_tests/tuple.rs"]
-mod tuple;
-
-#[path = "serde_tests/uddsketch.rs"]
-mod uddsketch;
-
-#[path = "serde_tests/xor.rs"]
-mod xor;
