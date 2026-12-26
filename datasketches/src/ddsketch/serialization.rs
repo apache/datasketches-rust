@@ -185,7 +185,7 @@ pub fn serialize_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Vec<u8> {
     out.into_bytes()
 }
 
-pub fn serialize_compat_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Result<Vec<u8>, Error> {
+pub fn serialize_datadog_binary<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Result<Vec<u8>, Error> {
     let mapping = sketch.mapping();
     let mapping_subflag = match mapping.kind() {
         MappingKind::Logarithmic => DD_SUBFLAG_MAPPING_LOGARITHMIC,
@@ -276,15 +276,15 @@ pub fn serialize_compat_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Resul
     Ok(out.into_bytes())
 }
 
-pub fn deserialize_compat_sketch<W: DdSketchWeight>(
+pub fn deserialize_datadog_binary<W: DdSketchWeight>(
     bytes: &[u8],
     store_kind: StoreKind,
 ) -> Result<DdSketch<W>, Error> {
     let scan = scan_datadog_stream(bytes, store_kind)?;
-    deserialize_datadog(bytes, store_kind, scan)
+    build_datadog_sketch(bytes, store_kind, scan)
 }
 
-pub fn merge_compat_sketch<W: DdSketchWeight>(
+pub fn merge_datadog_binary<W: DdSketchWeight>(
     sketch: &mut DdSketch<W>,
     bytes: &[u8],
 ) -> Result<(), Error> {
@@ -310,7 +310,7 @@ pub fn merge_compat_sketch<W: DdSketchWeight>(
     // With strictly increasing indices and no source collapse, replay visits each bin once
     // in merge order. Otherwise group the input first so f64 addition rounds identically.
     if W::ALLOWS_UNDERFLOW && scan.needs_grouping(store_kind) {
-        return sketch.merge(&deserialize_datadog(bytes, store_kind, scan)?);
+        return sketch.merge(&build_datadog_sketch(bytes, store_kind, scan)?);
     }
 
     let next_neg = sketch
@@ -1103,7 +1103,7 @@ impl<W: DdSketchWeight> DatadogScan<W> {
     }
 }
 
-fn deserialize_datadog<W: DdSketchWeight>(
+fn build_datadog_sketch<W: DdSketchWeight>(
     bytes: &[u8],
     store_kind: StoreKind,
     scan: DatadogScan<W>,
@@ -1313,7 +1313,7 @@ fn apply_datadog_bins<W: DdSketchWeight>(
 ) {
     let mut cursor = BytesReader::new(bytes);
     while !cursor.is_empty() {
-        let flag = cursor.read_u8().expect("validated compat flag");
+        let flag = cursor.read_u8().expect("validated Datadog flag");
         let flag_type = flag & DD_FLAG_TYPE_MASK;
         let subflag = flag & !DD_FLAG_TYPE_MASK;
 
