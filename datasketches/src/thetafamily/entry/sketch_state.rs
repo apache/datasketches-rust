@@ -17,11 +17,11 @@
 
 use crate::thetafamily::common::constants::MAX_THETA;
 use crate::thetafamily::common::sort::sort_by_hash_key;
-#[cfg(feature = "tuple")]
+#[cfg(any(feature = "aos", feature = "tuple"))]
 use crate::thetafamily::common::sort::with_bucket_starts;
 use crate::thetafamily::entry::SketchEntry;
-#[cfg(feature = "tuple")]
-use crate::tuple::TupleEntry;
+#[cfg(any(feature = "aos", feature = "tuple"))]
+use crate::thetafamily::tuple::TupleEntry;
 
 /// Observable metadata consumed by shared Theta-family set operations.
 ///
@@ -163,7 +163,7 @@ pub fn sort_copy_by_hash<E: SketchEntry + Copy>(entries: &mut Vec<E>) {
     sort_by_hash_key(entries, SketchEntry::hash);
 }
 
-#[cfg(feature = "tuple")]
+#[cfg(any(feature = "aos", feature = "tuple"))]
 pub fn sort_niche_by_hash<S>(entries: &mut Vec<TupleEntry<S>>) {
     const {
         if size_of::<TupleEntry<S>>() != size_of::<Option<TupleEntry<S>>>() {

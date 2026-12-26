@@ -54,15 +54,15 @@ use crate::thetafamily::entry::hash_table::SketchHashTableIter;
 use crate::thetafamily::entry::read_count_and_theta;
 use crate::thetafamily::entry::sketch_state::CompactSketchState;
 use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
-use crate::tuple::hash_table::TupleEntry;
-use crate::tuple::hash_table::TupleHashTable;
-use crate::tuple::serialization::EMPTY_SKETCH_MASK;
-use crate::tuple::serialization::EMPTY_SKETCH_TEST;
-use crate::tuple::serialization::SERIAL_VERSION;
-use crate::tuple::serialization::SERIAL_VERSION_LEGACY;
-use crate::tuple::serialization::SKETCH_TYPE;
-use crate::tuple::serialization::SKETCH_TYPE_LEGACY;
-use crate::tuple::serialization::serialize_compact_uncompressed;
+use crate::thetafamily::tuple::hash_table::TupleEntry;
+use crate::thetafamily::tuple::hash_table::TupleHashTable;
+use crate::thetafamily::tuple::serialization::EMPTY_SKETCH_MASK;
+use crate::thetafamily::tuple::serialization::EMPTY_SKETCH_TEST;
+use crate::thetafamily::tuple::serialization::SERIAL_VERSION;
+use crate::thetafamily::tuple::serialization::SERIAL_VERSION_LEGACY;
+use crate::thetafamily::tuple::serialization::SKETCH_TYPE;
+use crate::thetafamily::tuple::serialization::SKETCH_TYPE_LEGACY;
+use crate::thetafamily::tuple::serialization::serialize_compact_uncompressed;
 
 /// Read-only view of a mutable or compact Tuple sketch.
 ///
@@ -72,6 +72,8 @@ use crate::tuple::serialization::serialize_compact_uncompressed;
 /// # Examples
 ///
 /// ```
+/// # #[cfg(feature = "tuple")]
+/// # {
 /// use datasketches::tuple::TupleSketchBuilder;
 ///
 /// let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
@@ -79,6 +81,7 @@ use crate::tuple::serialization::serialize_compact_uncompressed;
 /// let view = sketch.as_view();
 /// assert_eq!(view.iter().next().unwrap().summary(), &1);
 /// assert_eq!(view.filter(|summary| *summary > 0, true).num_retained(), 1);
+/// # }
 /// ```
 pub struct TupleSketchView<'a, S>(TupleSketchViewState<'a, S>);
 
@@ -301,6 +304,8 @@ impl<'a, S> From<&'a CompactTupleSketch<S>> for TupleSketchView<'a, S> {
 /// # Examples
 ///
 /// ```
+/// # #[cfg(feature = "tuple")]
+/// # {
 /// use datasketches::tuple::TupleSketchBuilder;
 ///
 /// let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
@@ -308,6 +313,7 @@ impl<'a, S> From<&'a CompactTupleSketch<S>> for TupleSketchView<'a, S> {
 /// sketch.update("apple", 1);
 /// assert!(sketch.estimate() >= 1.0);
 /// assert_eq!(sketch.num_retained(), 1);
+/// # }
 /// ```
 #[derive(Clone)]
 pub struct TupleSketch<S, Init = (), Update = ()> {
@@ -453,12 +459,15 @@ impl<S, Init, Update> TupleSketch<S, Init, Update> {
     /// # Examples
     ///
     /// ```
+    /// # #[cfg(feature = "tuple")]
+    /// # {
     /// use datasketches::tuple::TupleSketchBuilder;
     ///
     /// let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
     /// sketch.update("apple", 1);
     /// let compact = sketch.compact(true);
     /// assert_eq!(compact.num_retained(), 1);
+    /// # }
     /// ```
     #[must_use = "compact returns a new compact sketch without modifying this sketch"]
     pub fn compact(&self, ordered: bool) -> CompactTupleSketch<S>
@@ -590,12 +599,15 @@ impl<S> CompactTupleSketch<S> {
     /// # Examples
     ///
     /// ```
+    /// # #[cfg(feature = "tuple")]
+    /// # {
     /// use datasketches::tuple::TupleSketchBuilder;
     ///
     /// let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
     /// sketch.update("apple", 1);
     /// let bytes = sketch.compact(true).serialize();
     /// assert!(!bytes.is_empty());
+    /// # }
     /// ```
     pub fn serialize(&self) -> Vec<u8>
     where
@@ -897,12 +909,15 @@ impl TupleSketchBuilder {
     /// # Examples
     ///
     /// ```
+    /// # #[cfg(feature = "tuple")]
+    /// # {
     /// use datasketches::tuple::TupleSketchBuilder;
     ///
     /// let mut sketch = TupleSketchBuilder::default().build::<String>().unwrap();
     /// sketch.update("key", "hello");
     /// sketch.update("key", " world");
     /// assert_eq!(sketch.iter().next().unwrap().summary(), "hello world");
+    /// # }
     /// ```
     pub fn build<S: Default>(self) -> Result<TupleSketch<S>, Error> {
         self.build_inner((), ())
@@ -923,6 +938,8 @@ impl TupleSketchBuilder {
     /// # Examples
     ///
     /// ```
+    /// # #[cfg(feature = "tuple")]
+    /// # {
     /// use datasketches::tuple::TupleSketchBuilder;
     ///
     /// let mut sketch = TupleSketchBuilder::default()
@@ -931,9 +948,12 @@ impl TupleSketchBuilder {
     /// sketch.update("key", 7);
     /// sketch.update("key", 3);
     /// assert_eq!(sketch.iter().next().unwrap().summary(), &7);
+    /// # }
     /// ```
     ///
     /// ```
+    /// # #[cfg(feature = "tuple")]
+    /// # {
     /// use datasketches::tuple::TupleSketchBuilder;
     ///
     /// let mut sketch = TupleSketchBuilder::default()
@@ -943,6 +963,7 @@ impl TupleSketchBuilder {
     ///     sketch.update("key", batch.as_slice());
     /// }
     /// assert_eq!(sketch.iter().next().unwrap().summary(), &[1, 2, 3]);
+    /// # }
     /// ```
     pub fn build_with<Summary, Input, Init, Update>(
         self,
