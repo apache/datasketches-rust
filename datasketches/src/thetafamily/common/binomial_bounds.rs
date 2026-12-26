@@ -341,15 +341,11 @@ pub fn approximate_lower_bound_on_p(n: u64, k: u64, num_std_devs: f64) -> Result
     if n == 0 || k == 0 {
         Ok(0.0)
     } else if k == 1 {
-        Ok(exact_lower_bound_on_p_k_eq_1(
-            n,
-            delta_of_num_stdevs(num_std_devs),
-        ))
+        let delta = delta_of_num_stdevs(num_std_devs);
+        Ok(1.0 - (1.0 - delta).powf(1.0 / n as f64))
     } else if k == n {
-        Ok(exact_lower_bound_on_p_k_eq_n(
-            n,
-            delta_of_num_stdevs(num_std_devs),
-        ))
+        let delta = delta_of_num_stdevs(num_std_devs);
+        Ok(delta.powf(1.0 / n as f64))
     } else {
         let x = abramowitz_stegun_formula_26p5p22((n - k) as f64 + 1.0, k as f64, -num_std_devs);
         Ok(1.0 - x)
@@ -362,15 +358,11 @@ pub fn approximate_upper_bound_on_p(n: u64, k: u64, num_std_devs: f64) -> Result
     if n == 0 || k == n {
         Ok(1.0)
     } else if k == n - 1 {
-        Ok(exact_upper_bound_on_p_k_eq_minusone(
-            n,
-            delta_of_num_stdevs(num_std_devs),
-        ))
+        let delta = delta_of_num_stdevs(num_std_devs);
+        Ok((1.0 - delta).powf(1.0 / n as f64))
     } else if k == 0 {
-        Ok(exact_upper_bound_on_p_k_eq_zero(
-            n,
-            delta_of_num_stdevs(num_std_devs),
-        ))
+        let delta = delta_of_num_stdevs(num_std_devs);
+        Ok(1.0 - delta.powf(1.0 / n as f64))
     } else {
         let x = abramowitz_stegun_formula_26p5p22((n - k) as f64, k as f64 + 1.0, num_std_devs);
         Ok(1.0 - x)
@@ -433,22 +425,6 @@ fn abramowitz_stegun_formula_26p5p22(a: f64, b: f64, yp: f64) -> f64 {
     let term3 = (lambda + (5.0 / 6.0)) - (2.0 / (3.0 * h));
     let w = term1 - (term2 * term3);
     a / (a + (b * (2.0 * w).exp()))
-}
-
-fn exact_upper_bound_on_p_k_eq_zero(n: u64, delta: f64) -> f64 {
-    1.0 - delta.powf(1.0 / n as f64)
-}
-
-fn exact_lower_bound_on_p_k_eq_n(n: u64, delta: f64) -> f64 {
-    delta.powf(1.0 / n as f64)
-}
-
-fn exact_lower_bound_on_p_k_eq_1(n: u64, delta: f64) -> f64 {
-    1.0 - (1.0 - delta).powf(1.0 / n as f64)
-}
-
-fn exact_upper_bound_on_p_k_eq_minusone(n: u64, delta: f64) -> f64 {
-    (1.0 - delta).powf(1.0 / n as f64)
 }
 
 /// Computes the lower bound using a Gaussian approximation with continuity correction.

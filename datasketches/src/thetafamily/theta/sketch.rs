@@ -43,7 +43,7 @@ use crate::hash::compute_seed_hash;
 use crate::theta::hash_table::ThetaEntry;
 use crate::theta::hash_table::ThetaHashTable;
 use crate::theta::serialization;
-use crate::thetafamily::common::binomial_bounds;
+use crate::thetafamily::common;
 use crate::thetafamily::common::constants::DEFAULT_LG_K;
 use crate::thetafamily::common::constants::FLAGS_IS_EMPTY;
 use crate::thetafamily::common::constants::FLAGS_IS_ORDERED;
@@ -287,17 +287,12 @@ impl ThetaSketch {
     /// assert!(sketch.estimate() >= 1.0);
     /// ```
     pub fn estimate(&self) -> f64 {
-        if self.is_empty() {
-            return 0.0;
-        }
-        let num_retained = self.table.num_retained() as f64;
-        let theta = self.theta64() as f64 / MAX_THETA as f64;
-        num_retained / theta
+        common::estimate(self.num_retained(), self.theta64())
     }
 
     /// Returns theta as a fraction in `[0.0, 1.0]`.
     pub fn theta(&self) -> f64 {
-        self.theta64() as f64 / MAX_THETA as f64
+        common::theta_fraction(self.theta64())
     }
 
     /// Returns theta as a `u64`.
@@ -414,11 +409,7 @@ impl ThetaSketch {
     /// assert!(estimate <= upper_bound);
     /// ```
     pub fn lower_bound(&self, num_std_dev: NumStdDev) -> f64 {
-        if !self.is_estimation_mode() {
-            return self.num_retained() as f64;
-        }
-        binomial_bounds::lower_bound(self.num_retained() as u64, self.theta(), num_std_dev)
-            .expect("theta should always be valid")
+        common::lower_bound(self.num_retained(), self.theta64(), num_std_dev)
     }
 
     /// Returns the approximate upper error bound for the specified number of standard deviations.
@@ -446,16 +437,7 @@ impl ThetaSketch {
     /// assert!(estimate <= upper_bound);
     /// ```
     pub fn upper_bound(&self, num_std_dev: NumStdDev) -> f64 {
-        if !self.is_estimation_mode() {
-            return self.num_retained() as f64;
-        }
-        binomial_bounds::upper_bound(
-            self.num_retained() as u64,
-            self.theta(),
-            num_std_dev,
-            self.is_empty(),
-        )
-        .expect("theta should always be valid")
+        common::upper_bound(self.num_retained(), self.theta64(), num_std_dev)
     }
 
     /// Returns an estimate of the sketch's memory usage in bytes.
@@ -502,20 +484,12 @@ impl CompactThetaSketch {
 
     /// Returns the cardinality estimate.
     pub fn estimate(&self) -> f64 {
-        if self.is_empty() {
-            return 0.0;
-        }
-        let num_retained = self.num_retained() as f64;
-        if self.theta64() == MAX_THETA {
-            return num_retained;
-        }
-        let theta = self.theta();
-        num_retained / theta
+        common::estimate(self.num_retained(), self.theta64())
     }
 
     /// Returns theta as a fraction in `[0.0, 1.0]`.
     pub fn theta(&self) -> f64 {
-        self.theta64() as f64 / MAX_THETA as f64
+        common::theta_fraction(self.theta64())
     }
 
     /// Returns theta as a `u64`.
@@ -559,25 +533,12 @@ impl CompactThetaSketch {
 
     /// Returns the approximate lower error bound for the specified number of standard deviations.
     pub fn lower_bound(&self, num_std_dev: NumStdDev) -> f64 {
-        if !self.is_estimation_mode() {
-            return self.num_retained() as f64;
-        }
-        binomial_bounds::lower_bound(self.num_retained() as u64, self.theta(), num_std_dev)
-            .expect("compact theta should always be valid")
+        common::lower_bound(self.num_retained(), self.theta64(), num_std_dev)
     }
 
     /// Returns the approximate upper error bound for the specified number of standard deviations.
     pub fn upper_bound(&self, num_std_dev: NumStdDev) -> f64 {
-        if !self.is_estimation_mode() {
-            return self.num_retained() as f64;
-        }
-        binomial_bounds::upper_bound(
-            self.num_retained() as u64,
-            self.theta(),
-            num_std_dev,
-            self.is_empty(),
-        )
-        .expect("compact theta should always be valid")
+        common::upper_bound(self.num_retained(), self.theta64(), num_std_dev)
     }
 
     /// Serializes this sketch into bytes in compressed form when possible.
