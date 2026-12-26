@@ -42,11 +42,20 @@ fn builder_validates_configuration_at_build() {
         4
     );
 
-    let error = ThetaSketchBuilder::default()
-        .sampling_probability(f32::NAN)
+    let min_probability = 2.0_f32.powi(-63);
+    for p in [f32::NAN, min_probability / 2.0] {
+        let error = ThetaSketchBuilder::default()
+            .sampling_probability(p)
+            .build()
+            .unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+    }
+    let mut sketch = ThetaSketchBuilder::default()
+        .sampling_probability(min_probability)
         .build()
-        .unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+        .unwrap();
+    sketch.update(1_u64);
+    assert_eq!(sketch.theta64(), 1);
 
     let error = ThetaSketchBuilder::default()
         .seed(ZERO_HASH_SEED)

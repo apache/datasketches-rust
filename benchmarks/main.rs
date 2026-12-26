@@ -16,6 +16,7 @@
 // under the License.
 
 mod aod;
+mod aos;
 mod bloom;
 mod countmin;
 mod cpc;
@@ -36,6 +37,7 @@ mod xor;
 fn main() {
     let mut runner = benchmarks::Runner::from_args();
     aod::register(&mut runner);
+    aos::register(&mut runner);
     bloom::register(&mut runner);
     countmin::register(&mut runner);
     cpc::register(&mut runner);

@@ -27,11 +27,6 @@ use datasketches::codec::Value;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
 use datasketches::tuple::CompactTupleSketch;
-use datasketches::tuple::DefaultUnionPolicy;
-use datasketches::tuple::DefaultUpdatePolicy;
-use datasketches::tuple::SummaryCombinePolicy;
-use datasketches::tuple::SummaryPolicy;
-use datasketches::tuple::SummaryUpdatePolicy;
 use datasketches::tuple::TupleSketchBuilder;
 use datasketches::tuple::TupleUnionBuilder;
 use googletest::assert_that;
@@ -148,16 +143,16 @@ fn empty_sketch_serialization() {
         "tuple_int_n0_cpp.sk",
     ))
     .unwrap();
-    let sketch = TupleSketchBuilder::new(DefaultUpdatePolicy::<i32>::default())
+    let sketch = TupleSketchBuilder::default()
         .seed(123)
         .sampling_probability(0.5)
-        .build()
+        .build::<i32>()
         .unwrap()
         .compact(false);
     assert_eq!(sketch.serialize(), expected);
 
-    let other_seed_hash = TupleSketchBuilder::new(DefaultUpdatePolicy::<i32>::default())
-        .build()
+    let other_seed_hash = TupleSketchBuilder::default()
+        .build::<i32>()
         .unwrap()
         .seed_hash();
     for stored_seed_hash in [0, other_seed_hash] {
@@ -173,10 +168,10 @@ fn empty_sketch_serialization() {
 
 #[test]
 fn non_empty_images_without_entries_preserve_seed_hash() {
-    let mut sketch = TupleSketchBuilder::new(DefaultUpdatePolicy::<i32>::default())
+    let mut sketch = TupleSketchBuilder::default()
         .seed(123)
         .sampling_probability(1e-12)
-        .build()
+        .build::<i32>()
         .unwrap();
     sketch.update("apple", 1);
     let compact = sketch.compact(true);
@@ -194,9 +189,7 @@ fn non_empty_images_without_entries_preserve_seed_hash() {
 
 #[test]
 fn round_trip_preserves_summaries() {
-    let mut sketch = TupleSketchBuilder::new(DefaultUpdatePolicy::<u64>::default())
-        .build()
-        .unwrap();
+    let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
     for value in 0..50 {
         sketch.update(value, 1);
         sketch.update(value, 2);
@@ -210,9 +203,7 @@ fn round_trip_preserves_summaries() {
     assert_that!(summaries, each(eq(&3)));
 
     // Raw float summaries can represent NaNs, including a caller-defined payload.
-    let mut floats = TupleSketchBuilder::new(DefaultUpdatePolicy::<f64>::default())
-        .build()
-        .unwrap();
+    let mut floats = TupleSketchBuilder::default().build::<f64>().unwrap();
     floats.update(1, f64::from_bits(0x7ff8_0000_0000_0042));
     let compact = floats.compact(true);
     let restored = CompactTupleSketch::<f64>::deserialize(&compact.serialize()).unwrap();
@@ -224,9 +215,7 @@ fn round_trip_preserves_summaries() {
 
 #[test]
 fn malformed_input_is_rejected() {
-    let mut sketch = TupleSketchBuilder::new(DefaultUpdatePolicy::<u64>::default())
-        .build()
-        .unwrap();
+    let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
     for value in 0..100 {
         sketch.update(value, 1);
     }
@@ -255,9 +244,7 @@ fn malformed_input_is_rejected() {
 
 #[test]
 fn ordered_hashes_must_be_strictly_increasing() {
-    let mut sketch = TupleSketchBuilder::new(DefaultUpdatePolicy::<u64>::default())
-        .build()
-        .unwrap();
+    let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
     sketch.update(1, 10);
     sketch.update(2, 20);
 
@@ -274,9 +261,7 @@ fn ordered_hashes_must_be_strictly_increasing() {
 
 #[test]
 fn declared_entry_payload_is_checked_before_allocating() {
-    let mut sketch = TupleSketchBuilder::new(DefaultUpdatePolicy::<u64>::default())
-        .build()
-        .unwrap();
+    let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
     for value in 0..100 {
         sketch.update(value, 1);
     }
@@ -315,8 +300,7 @@ where
 
 #[test]
 fn union_serialization_matches_compact_result() {
-    let union_builder = || TupleUnionBuilder::new(DefaultUnionPolicy::<u64>::default());
-    let empty = union_builder().build().unwrap();
+    let empty = TupleUnionBuilder::default().build::<u64>().unwrap();
     for ordered in [true, false] {
         assert_eq!(
             empty.serialize(ordered),
@@ -337,24 +321,24 @@ fn union_serialization_matches_compact_result() {
         (5, 1e-12, 1.0, 10),
         (5, 1.0, 0.1, 100),
     ] {
-        let mut a = TupleSketchBuilder::new(DefaultUpdatePolicy::<u64>::default())
+        let mut a = TupleSketchBuilder::default()
             .seed(seed)
-            .build()
+            .build::<u64>()
             .unwrap();
-        let mut b = TupleSketchBuilder::new(DefaultUpdatePolicy::<u64>::default())
+        let mut b = TupleSketchBuilder::default()
             .seed(seed)
             .sampling_probability(input_probability)
-            .build()
+            .build::<u64>()
             .unwrap();
         for value in 0..count {
             a.update(value, 1u64);
             b.update(value + count / 2, 2u64);
         }
-        let mut union = union_builder()
+        let mut union = TupleUnionBuilder::default()
             .seed(seed)
             .lg_k(lg_k)
             .sampling_probability(sampling_probability)
-            .build()
+            .build::<u64>()
             .unwrap();
         union.update(&a).unwrap();
         union.update(&b).unwrap();
@@ -403,27 +387,8 @@ impl Value for Tags {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-struct TagsPolicy;
-
-impl SummaryPolicy for TagsPolicy {
-    type Summary = Tags;
-
-    fn create(&self) -> Self::Summary {
-        Tags::default()
-    }
-}
-
-impl SummaryUpdatePolicy<&str> for TagsPolicy {
-    fn update(&self, summary: &mut Self::Summary, value: &str) {
-        summary.0.push(value.to_string());
-    }
-}
-
-impl SummaryCombinePolicy for TagsPolicy {
-    fn combine(&self, summary: &mut Self::Summary, other: &Self::Summary) {
-        summary.0.extend(other.0.iter().cloned());
-    }
+fn add_tag(summary: &mut Tags, value: &str) {
+    summary.0.push(value.to_string());
 }
 
 #[test]
@@ -431,19 +396,27 @@ fn union_serialization_with_heap_backed_summaries_supports_later_merges() {
     for lg_k in [5, 9] {
         let seed = 123;
         let sketch = |values: std::ops::Range<u64>, tag: &str| {
-            let mut sketch = TupleSketchBuilder::new(TagsPolicy)
+            let mut sketch = TupleSketchBuilder::default()
                 .lg_k(lg_k)
                 .seed(seed)
-                .build()
+                .build_with(Tags::default, add_tag)
                 .unwrap();
             for value in values {
                 sketch.update(value, tag);
             }
             sketch
         };
-        let union_builder = || TupleUnionBuilder::new(TagsPolicy).lg_k(lg_k).seed(seed);
+        let new_union = || {
+            TupleUnionBuilder::default()
+                .lg_k(lg_k)
+                .seed(seed)
+                .build_with(|existing: &mut Tags, incoming| {
+                    existing.0.extend_from_slice(&incoming.0)
+                })
+                .unwrap()
+        };
 
-        let mut union = union_builder().build().unwrap();
+        let mut union = new_union();
         union.update(&sketch(0..1_000, "first")).unwrap();
         union
             .update(&sketch(500..1_500, "a longer second tag"))
@@ -460,11 +433,11 @@ fn union_serialization_with_heap_backed_summaries_supports_later_merges() {
             let restored =
                 CompactTupleSketch::<Tags>::deserialize_with(&bytes, SeededDeserializer::new(seed))
                     .unwrap();
-            let mut from_bytes = union_builder().build().unwrap();
+            let mut from_bytes = new_union();
             from_bytes.update(&restored).unwrap();
             from_bytes.update(&later).unwrap();
 
-            let mut from_sketch = union_builder().build().unwrap();
+            let mut from_sketch = new_union();
             from_sketch.update(&union.to_sketch(ordered)).unwrap();
             from_sketch.update(&later).unwrap();
 
@@ -475,14 +448,14 @@ fn union_serialization_with_heap_backed_summaries_supports_later_merges() {
 
 #[test]
 fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
-    let first = TupleSketchBuilder::new(TagsPolicy)
-        .build()
+    let first = TupleSketchBuilder::default()
+        .build_with(Tags::default, add_tag)
         .unwrap()
         .compact(true)
         .serialize();
-    let mut sketch = TupleSketchBuilder::new(TagsPolicy)
+    let mut sketch = TupleSketchBuilder::default()
         .seed(123)
-        .build()
+        .build_with(Tags::default, add_tag)
         .unwrap();
     sketch.update(7, "variable length");
     sketch.update(8, "another entry");

@@ -84,6 +84,18 @@ pub fn assert_deserialize_frames<T, U>(
     (decoded_first, decoded_second)
 }
 
+pub fn decode_hex(input: &str) -> Vec<u8> {
+    assert_eq!(input.len() % 2, 0);
+    input
+        .as_bytes()
+        .chunks_exact(2)
+        .map(|digits| {
+            let digits = std::str::from_utf8(digits).unwrap();
+            u8::from_str_radix(digits, 16).unwrap()
+        })
+        .collect()
+}
+
 pub fn serialization_test_data(sub_dir: &str, name: &str) -> PathBuf {
     const SERDE_TESTS_DIR: &str = "tests/serde_tests";
 
@@ -111,6 +123,9 @@ pub fn serialization_test_data(sub_dir: &str, name: &str) -> PathBuf {
 
 #[path = "serde_tests/aod.rs"]
 mod aod;
+
+#[path = "serde_tests/aos.rs"]
+mod aos;
 
 #[path = "serde_tests/bloom.rs"]
 mod bloom;

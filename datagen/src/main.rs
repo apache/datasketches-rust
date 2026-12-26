@@ -24,6 +24,7 @@ use clap::Parser;
 use clap::ValueEnum;
 
 mod aod;
+mod aos;
 mod bloom;
 mod countmin;
 mod cpc;
@@ -65,6 +66,7 @@ struct Args {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum SketchFamily {
     Aod,
+    Aos,
     Bloom,
     #[value(name = "countmin")]
     CountMin,
@@ -90,6 +92,7 @@ impl SketchFamily {
     fn generate(self, output_dir: &Path) -> io::Result<()> {
         match self {
             Self::Aod => aod::generate(output_dir),
+            Self::Aos => aos::generate(output_dir),
             Self::Bloom => bloom::generate(output_dir),
             Self::CountMin => countmin::generate(output_dir),
             Self::Cpc => cpc::generate(output_dir),

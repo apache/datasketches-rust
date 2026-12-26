@@ -15,72 +15,46 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use std::borrow::Borrow;
 use std::fmt;
 
 use crate::common::ResizeFactor;
 use crate::error::Error;
 use crate::thetafamily::common::constants::MAX_THETA;
-use crate::thetafamily::entry::EntrySketch;
 use crate::thetafamily::entry::SketchEntry;
+use crate::thetafamily::entry::SketchView;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
 use crate::thetafamily::entry::sketch_state::CompactSketchState;
 use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
 
-/// Merges an incoming entry into an existing entry with the same hash.
-pub trait UnionMergePolicy<E> {
-    fn merge(&self, existing: &mut E, incoming: E);
-}
-
-/// Generic state machine shared by Theta and Tuple unions.
-///
-/// `E` is the retained entry type. Ordinary Theta entries only contain a hash, while tuple
-/// entries also carry a summary. `P` defines how equal-hash entries are combined.
-#[derive(Debug)]
-pub struct UnionState<E, P> {
+/// Shared state for Theta and Tuple unions.
+#[derive(Debug, Clone)]
+pub struct UnionState<E> {
     table: SketchHashTable<E>,
-    policy: P,
     // None until the union receives a non-empty input sketch.
     result_theta: Option<u64>,
 }
 
-impl<E, P> Clone for UnionState<E, P>
-where
-    E: Clone,
-    P: Clone,
-{
-    fn clone(&self) -> Self {
-        Self {
-            table: self.table.clone(),
-            policy: self.policy.clone(),
-            result_theta: self.result_theta,
-        }
-    }
-}
-
-impl<E, P> UnionState<E, P>
-where
-    E: SketchEntry,
-{
+impl<E: SketchEntry> UnionState<E> {
     pub fn new(
         lg_k: u8,
         resize_factor: ResizeFactor,
         sampling_probability: f32,
         seed: u64,
-        policy: P,
     ) -> Result<Self, Error> {
         let table = SketchHashTable::new(lg_k, resize_factor, sampling_probability, seed)?;
         Ok(Self {
             result_theta: None,
             table,
-            policy,
         })
     }
 
     /// Incorporate a sketch into the union.
-    pub fn update<S>(&mut self, sketch: S) -> Result<(), Error>
+    pub fn update<S, Merge>(&mut self, sketch: S, merge: Merge) -> Result<(), Error>
     where
-        S: EntrySketch<Entry = E>,
-        P: UnionMergePolicy<E>,
+        S: SketchView<Entry = E>,
+        Merge: Fn(&mut E, &E),
+        E: Clone,
     {
         let ThetaFamilySketchMetadata::NonEmpty { theta, ordered, .. } =
             sketch.checked_metadata(self.table.seed_hash(), "union update")?
@@ -93,14 +67,15 @@ where
         self.result_theta = Some(result_theta);
 
         for entry in sketch.entries() {
+            let entry = entry.borrow();
             let hash = entry.hash();
             if hash < result_theta && hash < self.table.retention_theta() {
                 self.table.upsert_entry(hash, |existing| match existing {
                     Some(existing) => {
-                        self.policy.merge(existing, entry);
+                        merge(existing, entry);
                         None
                     }
-                    None => Some(entry),
+                    None => Some(entry.clone()),
                 });
             } else if ordered {
                 break;
@@ -202,7 +177,13 @@ where
 
     /// Returns an estimate of memory usage in bytes.
     pub fn estimated_size(&self) -> usize {
-        size_of::<P>() + self.table.estimated_size()
+        self.table.estimated_size()
+    }
+
+    /// Iterates over the retained entries by reference.
+    #[cfg(feature = "aos")]
+    pub fn iter_entries(&self) -> impl Iterator<Item = &E> {
+        self.table.iter_entries()
     }
 
     /// Formats a concise diagnostic summary for Theta-family union operators.
