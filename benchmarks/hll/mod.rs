@@ -18,14 +18,16 @@
 use benchmarks::Bencher;
 use datasketches::hll::HllSketch;
 use datasketches::hll::HllType;
+use simple_hll::HyperLogLog;
 
 mod aggregation;
 mod serde;
 mod union;
 mod update;
 
-// Dense HLL8 sketches use 16,384 one-byte registers.
+// Both peers use 16,384 one-byte dense registers and their own hash and estimator.
 const LG_K: u8 = 14;
+type SimpleHll = HyperLogLog<{ LG_K as usize }>;
 
 fn hll8() -> HllSketch {
     HllSketch::new(LG_K, HllType::Hll8).unwrap()
@@ -35,7 +37,7 @@ fn bench_estimate(bencher: Bencher, expected: usize, operation: impl Fn() -> f64
     let expected = expected as f64;
     bencher.bench_local(|| {
         let estimate = operation();
-        // Allow for estimation error while checking for missing inputs or partials.
+        // Catch missing inputs or partials without requiring the two estimators to agree.
         assert!(
             (estimate - expected).abs() < 0.06 * expected,
             "{estimate} vs {expected}"

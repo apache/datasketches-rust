@@ -27,6 +27,7 @@ use datasketches::hll::HllType;
 use datasketches::hll::HllUnion;
 
 use super::LG_K;
+use super::SimpleHll;
 use super::bench_estimate;
 use super::hll8;
 use crate::hash_inputs::ITEMS;
@@ -100,15 +101,48 @@ fn distinct<T: Hash>(
     inputs: impl Fn() -> Vec<T>,
     reads: usize,
 ) {
-    runner.case(name, rounds, |b| {
-        let values = inputs();
-        bench_estimate(b, values.len() * reads, || {
-            let mut sketch = hll8();
-            for value in black_box(&values) {
-                sketch.update(value);
-            }
-            (0..reads).map(|_| black_box(&sketch).estimate()).sum()
-        });
+    runner.compare_peers(
+        name,
+        rounds,
+        &[
+            ("DataSketches", &|b| {
+                distinct_values(
+                    b,
+                    inputs(),
+                    reads,
+                    hll8,
+                    |s, v| s.update(v),
+                    HllSketch::estimate,
+                )
+            }),
+            ("simple_hll", &|b| {
+                distinct_values(
+                    b,
+                    inputs(),
+                    reads,
+                    SimpleHll::new,
+                    SimpleHll::add_object,
+                    SimpleHll::estimate,
+                )
+            }),
+        ],
+    );
+}
+
+fn distinct_values<T, S>(
+    bencher: Bencher,
+    values: Vec<T>,
+    reads: usize,
+    new: impl Fn() -> S,
+    update: impl Fn(&mut S, &T),
+    estimate: impl Fn(&S) -> f64,
+) {
+    bench_estimate(bencher, values.len() * reads, || {
+        let mut sketch = new();
+        for value in black_box(&values) {
+            update(&mut sketch, value);
+        }
+        (0..reads).map(|_| estimate(black_box(&sketch))).sum()
     });
 }
 
