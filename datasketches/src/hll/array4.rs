@@ -258,8 +258,8 @@ impl Array4 {
         }
     }
 
-    /// Requires no registers at `cur_min`. Raising the offset makes some auxiliary values
-    /// fit in the nibbles again; the logical register values must stay unchanged.
+    /// Requires no registers at `cur_min`. Raising the offset makes some auxiliary values fit in
+    /// the nibbles again; the logical register values must stay unchanged.
     fn shift_to_bigger_cur_min(&mut self) {
         let new_cur_min = self.cur_min + 1;
         let k = 1 << self.lg_config_k;

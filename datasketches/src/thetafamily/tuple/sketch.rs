@@ -17,9 +17,8 @@
 
 //! Tuple sketch types.
 //!
-//! This module provides [`TupleSketch`] (mutable) and [`CompactTupleSketch`] (immutable),
-//! the Tuple sketch analogues of the Theta sketch. Each retained key carries a user-defined
-//! summary.
+//! This module provides [`TupleSketch`] (mutable) and [`CompactTupleSketch`] (immutable), the Tuple
+//! sketch analogues of the Theta sketch. Each retained key carries a user-defined summary.
 
 use std::borrow::Borrow;
 use std::fmt;
@@ -206,16 +205,15 @@ impl<'a, S> TupleSketchView<'a, S> {
 
     /// Returns a compact sketch containing entries whose summaries satisfy `predicate`.
     ///
-    /// The source sketch is unchanged. If `ordered` is `true`, the result is sorted by
-    /// ascending hash. An already ordered input remains ordered even when `ordered` is
-    /// `false`.
+    /// The source sketch is unchanged. If `ordered` is `true`, the result is sorted by ascending
+    /// hash. An already ordered input remains ordered even when `ordered` is `false`.
     ///
-    /// For a subset estimate, use a predicate that depends on the summary independently
-    /// of iteration order. Compaction can change the order in which summaries are visited.
+    /// For a subset estimate, use a predicate that depends on the summary independently of
+    /// iteration order. Compaction can change the order in which summaries are visited.
     ///
-    /// The result preserves the source's seed hash and theta. If no retained entries match,
-    /// an exact sketch produces an empty result. A sampled sketch stays in estimation mode
-    /// because unsampled keys may match.
+    /// The result preserves the source's seed hash and theta. If no retained entries match, an
+    /// exact sketch produces an empty result. A sampled sketch stays in estimation mode because
+    /// unsampled keys may match.
     pub fn filter(
         self,
         mut predicate: impl FnMut(&S) -> bool,
@@ -295,8 +293,8 @@ impl<'a, S> From<&'a CompactTupleSketch<S>> for TupleSketchView<'a, S> {
 /// Mutable Tuple sketch for building from input data.
 ///
 /// Each retained key has a summary of type `S`. [`TupleSketchBuilder::build`] creates additive
-/// summaries. [`TupleSketchBuilder::build_with`] fixes the initializer and update function for
-/// the lifetime of the sketch, including after [`reset`](Self::reset).
+/// summaries. [`TupleSketchBuilder::build_with`] fixes the initializer and update function for the
+/// lifetime of the sketch, including after [`reset`](Self::reset).
 ///
 /// See the [module level documentation](super) for more.
 ///
@@ -335,8 +333,8 @@ impl<S, Init, Update> fmt::Debug for TupleSketch<S, Init, Update> {
 }
 
 impl<S: Default> TupleSketch<S> {
-    /// Adds `value` to the summary for `key`, starting at `S::default()` for a new key.
-    /// Keys screened out by theta leave all summaries unchanged.
+    /// Adds `value` to the summary for `key`, starting at `S::default()` for a new key. Keys
+    /// screened out by theta leave all summaries unchanged.
     pub fn update<Input>(&mut self, key: impl Hash, value: Input)
     where
         S: AddAssign<Input>,
@@ -387,8 +385,8 @@ impl<S, Init, Update> TupleSketch<S, Init, Update> {
 
     /// Returns theta as a `u64`.
     ///
-    /// An empty sketch reports `MAX_THETA` even when it was built with a sampling probability
-    /// below `1.0`.
+    /// An empty sketch reports `MAX_THETA` even when it was built with a sampling probability below
+    /// `1.0`.
     pub fn theta64(&self) -> u64 {
         if self.is_empty {
             MAX_THETA
@@ -618,15 +616,15 @@ impl<S> CompactTupleSketch<S> {
 
     /// Serializes this sketch into bytes in the compact Tuple binary format.
     ///
-    /// The serialized data can be read by other DataSketches implementations when both
-    /// sides use the same [`Value`] summary encoding.
+    /// The serialized data can be read by other DataSketches implementations when both sides use
+    /// the same [`Value`] summary encoding.
     ///
     /// Empty sketches serialize with a zero seed hash.
     ///
     /// # Panics
     ///
-    /// Panics if encoding a summary exceeds a length limit of its [`Value`] implementation
-    /// (for example, a `String` longer than `u32::MAX` bytes).
+    /// Panics if encoding a summary exceeds a length limit of its [`Value`] implementation (for
+    /// example, a `String` longer than `u32::MAX` bytes).
     ///
     /// # Examples
     ///
@@ -652,8 +650,8 @@ impl<S> CompactTupleSketch<S> {
     /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
     /// seed.
     ///
-    /// Also accepts data serialized by other DataSketches implementations when both
-    /// sides use the same [`Value`] summary encoding.
+    /// Also accepts data serialized by other DataSketches implementations when both sides use the
+    /// same [`Value`] summary encoding.
     ///
     /// # Errors
     ///
@@ -701,8 +699,8 @@ impl<S> CompactTupleSketch<S> {
     ///
     /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
     /// frame is truncated, malformed, or violates the sketch's invariants. For non-empty images,
-    /// the stored seed hash must match the default seed hash. Errors from
-    /// [`Value::decode`] are propagated.
+    /// the stored seed hash must match the default seed hash. Errors from [`Value::decode`] are
+    /// propagated.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error>
     where
         S: Value,
@@ -884,7 +882,8 @@ impl<S: Value> FrameDeserializer<CompactTupleSketch<S>> for SeededDeserializer {
 
 /// Builder for [`TupleSketch`].
 ///
-/// Configuration is checked when [`build`](Self::build) or [`build_with`](Self::build_with) is called.
+/// Configuration is checked when [`build`](Self::build) or [`build_with`](Self::build_with) is
+/// called.
 #[derive(Debug, Clone)]
 pub struct TupleSketchBuilder {
     lg_k: u8,
@@ -929,13 +928,13 @@ impl TupleSketchBuilder {
         self
     }
 
-    /// Builds an additive sketch. Each new summary starts at `S::default()` and accepts any
-    /// update type `Input` for which `S` implements [`AddAssign<Input>`].
+    /// Builds an additive sketch. Each new summary starts at `S::default()` and accepts any update
+    /// type `Input` for which `S` implements [`AddAssign<Input>`].
     ///
     /// # Errors
     ///
-    /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside
-    /// `[2^-63, 1.0]`, or the computed seed hash is zero.
+    /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside `[2^-63,
+    /// 1.0]`, or the computed seed hash is zero.
     ///
     /// # Examples
     ///
@@ -960,8 +959,8 @@ impl TupleSketchBuilder {
     ///
     /// # Errors
     ///
-    /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside
-    /// `[2^-63, 1.0]`, or the computed seed hash is zero.
+    /// Returns an error if `lg_k` is outside `[4, 26]`, `sampling_probability` is outside `[2^-63,
+    /// 1.0]`, or the computed seed hash is zero.
     ///
     /// # Examples
     ///

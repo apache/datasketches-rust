@@ -97,11 +97,13 @@ where
     }
 
     /// Returns the number of distinct retained items in the view.
+    #[doc(alias = "getNumRetained")]
     pub fn len(&self) -> usize {
         self.items.len()
     }
 
     /// Returns the total weight (stream length captured) of all items.
+    #[doc(alias = "getN")]
     pub fn total_weight(&self) -> u64 {
         self.total_weight
     }
@@ -201,8 +203,8 @@ where
 
     /// Returns the cumulative distribution function (CDF) over the given split points.
     ///
-    /// The result contains one more value than `split_points` and ends at `1.0`. Returns
-    /// `Ok(None)` if the view is empty. Otherwise, an empty `split_points` slice returns
+    /// The result contains one more value than `split_points` and ends at `1.0`. Returns `Ok(None)`
+    /// if the view is empty. Otherwise, an empty `split_points` slice returns
     /// `Ok(Some(vec![1.0]))`.
     ///
     /// # Errors

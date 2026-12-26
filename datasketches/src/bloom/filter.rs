@@ -189,8 +189,8 @@ impl BloomFilterBuilder {
 /// A Bloom filter for probabilistic set membership testing.
 ///
 /// A `false` result from [`contains`](Self::contains) proves that the item was not inserted; a
-/// `true` result may be a false positive. Unlike resizing sketches, a Bloom filter has a fixed
-/// bit capacity chosen at construction.
+/// `true` result may be a false positive. Unlike resizing sketches, a Bloom filter has a fixed bit
+/// capacity chosen at construction.
 ///
 /// See [`BloomFilterBuilder`] and the [module level documentation](super) for more.
 #[derive(Clone)]
@@ -203,6 +203,7 @@ pub struct BloomFilter {
 impl BloomFilter {
     /// Returns `true` if `item` is possibly in the filter, or `false` if it was definitely not
     /// inserted.
+    #[doc(alias = "query")]
     #[inline]
     pub fn contains<T: Hash>(&self, item: T) -> bool {
         if self.is_empty() {
@@ -213,6 +214,7 @@ impl BloomFilter {
     }
 
     /// Inserts `item` and returns `true` if all of its probe bits were already set.
+    #[doc(alias = "queryAndUpdate")]
     #[inline]
     pub fn contains_and_insert<T: Hash>(&mut self, item: T) -> bool {
         let (h0, h1) = self.hash_pair(item);
@@ -220,6 +222,7 @@ impl BloomFilter {
     }
 
     /// Inserts `item` into the filter.
+    #[doc(alias = "update")]
     #[inline]
     pub fn insert<T: Hash>(&mut self, item: T) {
         let (h0, h1) = self.hash_pair(item);
@@ -236,8 +239,8 @@ impl BloomFilter {
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidArgument`](ErrorKind::InvalidArgument) without modifying `self` if
-    /// `self` and `other` have different capacities, hash counts, or seeds.
+    /// Returns [`InvalidArgument`](ErrorKind::InvalidArgument) without modifying `self` if `self`
+    /// and `other` have different capacities, hash counts, or seeds.
     pub fn union(&mut self, other: &Self) -> Result<(), Error> {
         self.ensure_compatible(other)?;
         self.bits
@@ -249,8 +252,8 @@ impl BloomFilter {
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidArgument`](ErrorKind::InvalidArgument) without modifying `self` if
-    /// `self` and `other` have different capacities, hash counts, or seeds.
+    /// Returns [`InvalidArgument`](ErrorKind::InvalidArgument) without modifying `self` if `self`
+    /// and `other` have different capacities, hash counts, or seeds.
     pub fn intersect(&mut self, other: &Self) -> Result<(), Error> {
         self.ensure_compatible(other)?;
         self.bits
@@ -260,13 +263,13 @@ impl BloomFilter {
 
     /// Excludes `other` from `self` via bitwise AND-NOT (`self & !other`).
     ///
-    /// Items inserted into `other` return `false` afterward; items inserted only into `self`
-    /// remain present unless one of their bit positions is set in `other`.
+    /// Items inserted into `other` return `false` afterward; items inserted only into `self` remain
+    /// present unless one of their bit positions is set in `other`.
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidArgument`](ErrorKind::InvalidArgument) without modifying `self` if
-    /// `self` and `other` have different capacities, hash counts, or seeds.
+    /// Returns [`InvalidArgument`](ErrorKind::InvalidArgument) without modifying `self` if `self`
+    /// and `other` have different capacities, hash counts, or seeds.
     pub fn difference(&mut self, other: &Self) -> Result<(), Error> {
         self.ensure_compatible(other)?;
         self.bits

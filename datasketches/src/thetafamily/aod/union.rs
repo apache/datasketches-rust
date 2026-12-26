@@ -192,8 +192,8 @@ impl<T: ArrayOfNumbersValue> ArrayOfNumbersUnion<T> {
     /// Serializes the union result directly into the compact ArrayOfNumbers binary format.
     ///
     /// Produces the same retained entries, theta, and seed hash as
-    /// `self.to_sketch(ordered).serialize()`, and identical bytes when `ordered` is `true`,
-    /// without allocating an intermediate compact sketch's value buffer.
+    /// `self.to_sketch(ordered).serialize()`, and identical bytes when `ordered` is `true`, without
+    /// allocating an intermediate compact sketch's value buffer.
     ///
     /// The serialized data can be read by other DataSketches implementations when both sides use
     /// the same element type `T`. Compact images do not tag `T`. DataSketches Java supports only

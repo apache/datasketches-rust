@@ -263,8 +263,8 @@ impl HllSketch {
         }
     }
 
-    /// Returns the current cardinality estimate that never depends on
-    /// the order in which values were inserted.
+    /// Returns the current cardinality estimate that never depends on the order in which values
+    /// were inserted.
     ///
     /// This can be less accurate than [`estimate`](Self::estimate).
     ///

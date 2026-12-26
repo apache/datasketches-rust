@@ -15,9 +15,9 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! ArrayOfNumbers extends Theta distinct-count estimation with fixed-width numeric vector
-//! summaries stored in contiguous arrays. Each update supplies `num_values` values, and repeated
-//! or unioned keys combine values element by element.
+//! ArrayOfNumbers extends Theta distinct-count estimation with fixed-width numeric vector summaries
+//! stored in contiguous arrays. Each update supplies `num_values` values, and repeated or unioned
+//! keys combine values element by element.
 //!
 //! Supported element types are `f32` and `f64` ([`ArrayOfNumbersValue`]). For compatibility with
 //! `ArrayOfDoubles`, call `build::<f64>()` on [`ArrayOfNumbersSketchBuilder`] or

@@ -76,8 +76,8 @@ pub struct CpcSketch {
     // estimator state
     /// Whether the sketch is a result of merging.
     ///
-    /// If `false`, the HIP (Historical Inverse Probability) estimator is used.
-    /// If `true`, the ICON (Inter-Column Optimal) Estimator is fallback in use.
+    /// If `false`, the HIP (Historical Inverse Probability) estimator is used. If `true`, the ICON
+    /// (Inter-Column Optimal) Estimator is fallback in use.
     pub(super) merge_flag: bool,
     // the following variables are only valid in HIP estimator
     /// A pre-calculated probability factor (`k * p`) used to compute the increment delta.
@@ -387,11 +387,11 @@ impl CpcSketch {
         }
     }
 
-    /// The KXP register is a double with roughly 50 bits of precision, but it might need roughly
-    /// 90 bits to track the value with perfect accuracy.
+    /// The KXP register is a double with roughly 50 bits of precision, but it might need roughly 90
+    /// bits to track the value with perfect accuracy.
     ///
-    /// Therefore, we recalculate KXP occasionally from the sketch's full bit_matrix so that it
-    /// will reflect changes that were previously outside the mantissa.
+    /// Therefore, we recalculate KXP occasionally from the sketch's full bit_matrix so that it will
+    /// reflect changes that were previously outside the mantissa.
     fn refresh_kxp(&mut self, bit_matrix: &[u64]) {
         // for improved numerical accuracy, we separately sum the bytes of the u64's
         let mut byte_sums = [0.0; 8];

@@ -17,15 +17,15 @@
 
 //! Relative Error Quantiles (REQ) sketch.
 //!
-//! [`ReqSketch`] provides bounded-memory rank, quantile, PMF, and CDF estimates with
-//! configurable relative accuracy at either end of the rank domain. It is based on
+//! [`ReqSketch`] provides bounded-memory rank, quantile, PMF, and CDF estimates with configurable
+//! relative accuracy at either end of the rank domain. It is based on
 //! [Relative Error Streaming Quantiles](https://arxiv.org/abs/2004.01668).
 //!
 //! # Item ordering
 //!
-//! The REQ paper defines input items as coming from a totally ordered universe. Accordingly,
-//! sketch items must implement [`Ord`]. Rust's `f32` and `f64` do not implement `Ord` because NaN
-//! is unordered. Wrap floating-point items in [`NonNanFloat`](crate::common::NonNanFloat), which
+//! The REQ paper defines input items as coming from a totally ordered universe. Accordingly, sketch
+//! items must implement [`Ord`]. Rust's `f32` and `f64` do not implement `Ord` because NaN is
+//! unordered. Wrap floating-point items in [`NonNanFloat`](crate::common::NonNanFloat), which
 //! rejects NaN. Signed zeros compare equal and infinities retain their usual numerical order.
 //!
 //! Custom item types need only [`Clone`] and [`Ord`] for in-memory use. Serialization additionally
@@ -77,8 +77,8 @@ pub enum RankAccuracy {
     LowRank,
 }
 
-/// Number of sections in a newly created compactor. The section count and size
-/// determine its capacity and compaction range; the count doubles as its state grows.
+/// Number of sections in a newly created compactor. The section count and size determine its
+/// capacity and compaction range; the count doubles as its state grows.
 const INITIAL_SECTIONS_PER_COMPACTOR: u8 = 3;
 
 fn nearest_even_section_size(value: f32) -> usize {

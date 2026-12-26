@@ -206,8 +206,8 @@ impl Array8 {
         self.invalidate_estimator();
     }
 
-    /// Register values come from a separate hash word, so folding slot indices needs no
-    /// adjustment to the values. Merging independent histories invalidates HIP.
+    /// Register values come from a separate hash word, so folding slot indices needs no adjustment
+    /// to the values. Merging independent histories invalidates HIP.
     pub fn merge_array_with_downsample(&mut self, src: &[u8], src_lg_k: u8) {
         assert!(
             src_lg_k > self.lg_config_k,

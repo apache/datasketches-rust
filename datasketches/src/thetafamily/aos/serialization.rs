@@ -19,9 +19,9 @@
 //!
 //! ArrayOfStrings shares the compact Tuple binary format (`Family::TUPLE`, `sketch_type = 1`,
 //! serial version `3`) used by [`CompactTupleSketch`](crate::tuple::CompactTupleSketch). The
-//! ArrayOfStrings-specific summary serde lives in the [`Value`](crate::codec::Value)
-//! implementation for [`ArrayOfStringsSummary`](crate::aos::ArrayOfStringsSummary): each summary
-//! stores a little-endian `u32` total byte length (including itself), a `u8` node count, and one
+//! ArrayOfStrings-specific summary serde lives in the [`Value`](crate::codec::Value) implementation
+//! for [`ArrayOfStringsSummary`](crate::aos::ArrayOfStringsSummary): each summary stores a
+//! little-endian `u32` total byte length (including itself), a `u8` node count, and one
 //! little-endian `u32` byte length followed by the UTF-8 bytes per string. See datasketches-java,
 //! datasketches-cpp, and datasketches-go for the on-disk format.
 //!

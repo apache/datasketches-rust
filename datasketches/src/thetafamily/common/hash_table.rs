@@ -346,8 +346,8 @@ impl<S: TableSlots> RawHashTable<S> {
     }
 }
 
-/// Computes initial `lg_size` for a hash table from target `lg_size`, minimum `lg_size`, and
-/// resize factor.
+/// Computes initial `lg_size` for a hash table from target `lg_size`, minimum `lg_size`, and resize
+/// factor.
 pub fn starting_sub_multiple(lg_target: u8, lg_min: u8, lg_resize_factor: u8) -> u8 {
     if lg_target <= lg_min {
         lg_min

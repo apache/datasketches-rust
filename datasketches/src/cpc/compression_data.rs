@@ -323,8 +323,8 @@ pub static LENGTH_LIMITED_UNARY_DECODING_TABLE65: [u16; 4096] = [
     256, 1027, 256, 513, 256, 770, 256, 513, 256, 3136,
 ];
 
-/// These column permutations are part of the encoding scheme for sketches where C >= 3.375 * K.
-/// In each row, we identify the (0-based) column indices of all surprising bits outside the
+/// These column permutations are part of the encoding scheme for sketches where C >= 3.375 * K. In
+/// each row, we identify the (0-based) column indices of all surprising bits outside the
 /// high-entropy byte.
 ///
 /// These indices are "rotated right" via the formula:
@@ -11994,14 +11994,14 @@ mod tests {
 
     /// Occupancy model of the midrange tables: binomial cell marginals at sketch size `K = 2^32`.
     ///
-    /// How `K = 2^32` was reverse-engineered: the midrange codewords are reproduced by every
-    /// `K >= 2^16`, so only the 20-digit header entropies (`RECORDED_HEADER_STATS`) can pin `K`.
-    /// The worst deviation over the six midrange headers is `6e-15` at `K = 2^32`, versus
-    /// `4.9e-11` at `K = 2^31`, `2.5e-11` at `K = 2^33`, and `4.9e-11` in the Poisson limit
-    /// `K -> inf`. The residuals on both sides follow the `1 / K` scaling of the finite-`K`
-    /// correction (`ln(1 - x) = -x - x^2 / 2 - ...` multiplies the Poisson exponent by roughly
-    /// `1 + 1 / (2 * K * 2^col)`), and `2^32` is also the upper end of the `2^4 .. 2^32` range
-    /// named in the ICON estimator notes.
+    /// How `K = 2^32` was reverse-engineered: the midrange codewords are reproduced by every `K >=
+    /// 2^16`, so only the 20-digit header entropies (`RECORDED_HEADER_STATS`) can pin `K`. The
+    /// worst deviation over the six midrange headers is `6e-15` at `K = 2^32`, versus `4.9e-11` at
+    /// `K = 2^31`, `2.5e-11` at `K = 2^33`, and `4.9e-11` in the Poisson limit `K -> inf`. The
+    /// residuals on both sides follow the `1 / K` scaling of the finite-`K` correction (`ln(1 - x)
+    /// = -x - x^2 / 2 - ...` multiplies the Poisson exponent by roughly `1 + 1 / (2 * K * 2^col)`),
+    /// and `2^32` is also the upper end of the `2^4 .. 2^32` range named in the ICON estimator
+    /// notes.
     const MIDRANGE_MODEL: Occupancy = Occupancy::Binomial {
         k: (1_u64 << 32) as f64,
     };
@@ -12009,14 +12009,13 @@ mod tests {
     /// Occupancy model of the steady-state tables and the sliding column permutations: the
     /// stationary Poisson limit `K -> inf`.
     ///
-    /// At the true base `C / K = 6.0 + phase` (`STEADY_STATE_C_OVER_K_BASE`), the steady-state
-    /// byte tables identify only this limit: the Poisson model matches all 16 steady-state headers
+    /// At the true base `C / K = 6.0 + phase` (`STEADY_STATE_C_OVER_K_BASE`), the steady-state byte
+    /// tables identify only this limit: the Poisson model matches all 16 steady-state headers
     /// within `1.1e-14`, whereas the binomial model at `K = 2^32` misses them by `6.1e-12`. That
     /// residual halves with every unit added to the base (`3.1e-12` at `7.0 + phase`, `1.5e-12` at
     /// `8.0 + phase`), which is the `2^-col / K` signature of the finite-`K` correction at the
-    /// window columns, not an effect of the matrix edge.
-    /// Although `lambda` is solved over all 128 columns (`f_128(lambda) = E[C] / K`), the
-    /// finite-column shift identity
+    /// window columns, not an effect of the matrix edge. Although `lambda` is solved over all 128
+    /// columns (`f_128(lambda) = E[C] / K`), the finite-column shift identity
     ///
     ///   f_128(2 * lambda) = f_128(lambda) + (1 - exp(-lambda)) - (1 - exp(-lambda / 2^128))
     ///
@@ -12026,13 +12025,13 @@ mod tests {
     /// about `1.53e-37`, both negligible compared to `6.1e-12`; by base `84` (`C / K = 84 + 1/32`),
     /// the right-edge term grows to about `4.61e-14`. Consequently `K = 2^32` with any base from
     /// `14` to `84` also matches both the entropy and average-length headers of all 16 steady-state
-    /// tables within `HEADER_STATS_TOLERANCE`; the Poisson limit at base `6` is preferred because
-    /// a single operating point then explains both the byte tables and the permutations, which are
+    /// tables within `HEADER_STATS_TOLERANCE`; the Poisson limit at base `6` is preferred because a
+    /// single operating point then explains both the byte tables and the permutations, which are
     /// insensitive to `K`.
     const STEADY_STATE_MODEL: Occupancy = Occupancy::Poisson;
 
-    /// Integer part of the steady-state operating point `C / K = 6.0 + phase`, where
-    /// `phase = (2 * m + 1) / 32` is the midpoint of the `m`-th sixteenth.
+    /// Integer part of the steady-state operating point `C / K = 6.0 + phase`, where `phase = (2 *
+    /// m + 1) / 32` is the midpoint of the `m`-th sixteenth.
     ///
     /// The base is pinned by `COLUMN_PERMUTATIONS_FOR_ENCODING` (see
     /// `generate_sliding_column_permutation`). Under `STEADY_STATE_MODEL` the steady-state byte
@@ -12042,8 +12041,8 @@ mod tests {
     /// `3.1e-14`; base `100` misses by `7e-10`).
     const STEADY_STATE_C_OVER_K_BASE: f64 = 6.0;
 
-    /// Maximum Huffman codeword length, chosen so single-step lookup decoding tables occupy
-    /// `2^12 = 4096` `u16` entries.
+    /// Maximum Huffman codeword length, chosen so single-step lookup decoding tables occupy `2^12 =
+    /// 4096` `u16` entries.
     const MAX_CODE_LENGTH: usize = 12;
 
     // -------------------------------------------------------------------------
@@ -12053,8 +12052,8 @@ mod tests {
     /// Probability model for one cell of the coupon matrix after `N = lambda * K` distinct items.
     #[derive(Clone, Copy)]
     enum Occupancy {
-        /// Finite sketch size `K`: a cell in 1-based column `col` stays `0` with probability
-        /// `p_0 = (1 - 1 / (K * 2^col))^N`.
+        /// Finite sketch size `K`: a cell in 1-based column `col` stays `0` with probability `p_0 =
+        /// (1 - 1 / (K * 2^col))^N`.
         Binomial { k: f64 },
         /// Limit `K -> inf` at fixed `lambda = N / K`: `p_0 = exp(-lambda * 2^-col)`.
         Poisson,
@@ -12113,11 +12112,11 @@ mod tests {
     /// Computes the 256-entry probability distribution for the 8-bit window starting at 0-based
     /// column `offset` at density `c_over_k` (`columnProbabilities.ml`).
     ///
-    /// Within a single row, the 8 window columns `offset .. offset + 8` (1-based
-    /// `offset + 1 ..= offset + 8`) are treated as independent Bernoulli variables, giving
-    /// `P(byte) = prod_{bit=0..8} (q_bit if byte has bit set else p0_bit)`. Independence is exact
-    /// in the Poisson model; with `Occupancy::Binomial` the marginals are exact and the product
-    /// form is an approximation.
+    /// Within a single row, the 8 window columns `offset .. offset + 8` (1-based `offset + 1 ..=
+    /// offset + 8`) are treated as independent Bernoulli variables, giving `P(byte) =
+    /// prod_{bit=0..8} (q_bit if byte has bit set else p0_bit)`. Independence is exact in the
+    /// Poisson model; with `Occupancy::Binomial` the marginals are exact and the product form is an
+    /// approximation.
     fn window_byte_probabilities(model: Occupancy, c_over_k: f64, offset: u8) -> [f64; 256] {
         let lambda = model.solve_lambda(c_over_k);
         let mut p_one = [0.0; 8];
@@ -12144,15 +12143,15 @@ mod tests {
     }
 
     /// Computes the 65-symbol truncated dyadic geometric distribution for
-    /// `LENGTH_LIMITED_UNARY_ENCODING_TABLE65` (`columnProbabilities.ml`):
-    /// `P(s) = 2^{-(s+1)}` for `s in 0..64` and `P(64) = 2^{-64}`, which sums to `1.0` and has
-    /// exact Shannon entropy `2 - 2^{-63}` bits (which rounds to `2.0` in `f64`).
+    /// `LENGTH_LIMITED_UNARY_ENCODING_TABLE65` (`columnProbabilities.ml`): `P(s) = 2^{-(s+1)}` for
+    /// `s in 0..64` and `P(64) = 2^{-64}`, which sums to `1.0` and has exact Shannon entropy `2 -
+    /// 2^{-63}` bits (which rounds to `2.0` in `f64`).
     ///
     /// The symbol is the column delta `x_delta` that the pair encoder writes for each surprise
-    /// `(row, col)` pair (the row delta is Golomb-coded with a plain unary high part instead).
-    /// The geometric law is the column distribution of a single coupon, and "unary" describes the
-    /// shape of the resulting code: lengths `1, 2, 3, 4, 5, 7, 8, 8, 10, 10, 11, 12, ...` follow
-    /// the unary pattern until the 12-bit limit forces a redistribution.
+    /// `(row, col)` pair (the row delta is Golomb-coded with a plain unary high part instead). The
+    /// geometric law is the column distribution of a single coupon, and "unary" describes the shape
+    /// of the resulting code: lengths `1, 2, 3, 4, 5, 7, 8, 8, 10, 10, 11, 12, ...` follow the
+    /// unary pattern until the 12-bit limit forces a redistribution.
     fn unary65_probabilities() -> [f64; 65] {
         let mut probs = [0.0; 65];
         for (s, slot) in probs.iter_mut().enumerate().take(64) {

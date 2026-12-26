@@ -24,8 +24,8 @@ use crate::hash::read_u128_le_partial;
 const C1: u64 = 0x87c37b91114253d5;
 const C2: u64 = 0x4cf5ad432745937f;
 
-/// The MurmurHash3 is a fast, non-cryptographic, 128-bit hash function that has
-/// excellent avalanche and 2-way bit independence properties.
+/// The MurmurHash3 is a fast, non-cryptographic, 128-bit hash function that has excellent avalanche
+/// and 2-way bit independence properties.
 #[derive(Debug)]
 pub struct MurmurHash3X64128 {
     h1: u64,

@@ -38,8 +38,8 @@ pub enum EstimateState {
     Composite,
 }
 
-/// KxQ caches the sum of `2^-register`. Splitting the sum at register value 32 preserves
-/// precision when large and small contributions coexist.
+/// KxQ caches the sum of `2^-register`. Splitting the sum at register value 32 preserves precision
+/// when large and small contributions coexist.
 #[derive(Debug, Clone)]
 pub struct Estimator {
     state: EstimateState,
@@ -126,8 +126,8 @@ impl Estimator {
         estimate / (1.0 + rse)
     }
 
-    /// Each nonzero register requires a distinct item, so their count is a hard floor
-    /// for the lower bound. If `cur_min` is nonzero, all `k` registers are nonzero.
+    /// Each nonzero register requires a distinct item, so their count is a hard floor for the lower
+    /// bound. If `cur_min` is nonzero, all `k` registers are nonzero.
     pub fn lower_bound(
         &self,
         lg_config_k: u8,
@@ -271,8 +271,8 @@ impl Estimator {
     }
 }
 
-/// Relative error used as `estimate / (1 + error)`: negative for upper bounds.
-/// Follows datasketches-cpp's `HllUtil::getRelErr`:
+/// Relative error used as `estimate / (1 + error)`: negative for upper bounds. Follows
+/// datasketches-cpp's `HllUtil::getRelErr`:
 /// <https://github.com/apache/datasketches-cpp/blob/5a055521/hll/include/HllUtil.hpp>
 fn relative_error(
     lg_config_k: u8,
@@ -310,8 +310,8 @@ fn relative_error(
 // Measured quantiles, grouped by lg_k 4–12 with three standard deviations per group.
 // Source: https://github.com/apache/datasketches-cpp/blob/5a055521/hll/include/RelativeErrorTables-internal.hpp
 
-/// HIP (in-order) Lower Bound errors for lg_k 4-12, std_dev 1-3
-/// Q(.84134), Q(.97725), Q(.99865) quantiles
+/// HIP (in-order) Lower Bound errors for lg_k 4-12, std_dev 1-3 Q(.84134), Q(.97725), Q(.99865)
+/// quantiles
 static HIP_LB: [f64; 27] = [
     0.207316195,
     0.502865572,
@@ -342,8 +342,8 @@ static HIP_LB: [f64; 27] = [
     0.039387631, //12
 ];
 
-/// HIP (in-order) Upper Bound errors for lg_k 4-12, std_dev 1-3
-/// Q(.15866), Q(.02275), Q(.00135) quantiles
+/// HIP (in-order) Upper Bound errors for lg_k 4-12, std_dev 1-3 Q(.15866), Q(.02275), Q(.00135)
+/// quantiles
 static HIP_UB: [f64; 27] = [
     -0.207805347,
     -0.355574279,
@@ -374,8 +374,8 @@ static HIP_UB: [f64; 27] = [
     -0.037896952, //12
 ];
 
-/// Composite (non-HIP) lower-bound errors for lg_k 4-12, std_dev 1-3.
-/// Q(.84134), Q(.97725), Q(.99865) quantiles
+/// Composite (non-HIP) lower-bound errors for lg_k 4-12, std_dev 1-3. Q(.84134), Q(.97725),
+/// Q(.99865) quantiles
 static NON_HIP_LB: [f64; 27] = [
     0.254409839,
     0.682266712,
@@ -406,8 +406,8 @@ static NON_HIP_LB: [f64; 27] = [
     0.049677541, //12
 ];
 
-/// Composite (non-HIP) upper-bound errors for lg_k 4-12, std_dev 1-3.
-/// Q(.15866), Q(.02275), Q(.00135) quantiles
+/// Composite (non-HIP) upper-bound errors for lg_k 4-12, std_dev 1-3. Q(.15866), Q(.02275),
+/// Q(.00135) quantiles
 static NON_HIP_UB: [f64; 27] = [
     -0.256980172,
     -0.411905944,

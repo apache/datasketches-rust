@@ -17,12 +17,12 @@
 
 //! DDSketch implementation for estimating quantiles with relative-value error guarantees.
 //!
-//! [`DdSketch`] is a mergeable quantile sketch over finite `f64` streams based on
-//! [DDSketch: A Fast and Fully-Mergeable Quantile Sketch with Relative-Error Guarantees][paper]
-//! by Charles Masson, Jee E. Rim, and Homin K. Lee. Unlike rank-accurate sketches such as KLL and
-//! REQ, DDSketch bounds relative error in value space: for a configured `relative_accuracy`
-//! `alpha`, any quantile outside the zero bucket (`|value| > zero_threshold`) whose bucket has not
-//! been collapsed is approximated within `alpha * |value|`.
+//! [`DdSketch`] is a mergeable quantile sketch over finite `f64` streams based on [DDSketch: A Fast
+//! and Fully-Mergeable Quantile Sketch with Relative-Error Guarantees][paper] by Charles Masson,
+//! Jee E. Rim, and Homin K. Lee. Unlike rank-accurate sketches such as KLL and REQ, DDSketch bounds
+//! relative error in value space: for a configured `relative_accuracy` `alpha`, any quantile
+//! outside the zero bucket (`|value| > zero_threshold`) whose bucket has not been collapsed is
+//! approximated within `alpha * |value|`.
 //!
 //! Positive and negative magnitudes are mapped to integer bucket indices by a configurable
 //! [`MappingKind`] (cubic significand interpolation by default, or linear interpolation / exact
@@ -39,15 +39,15 @@
 //! [`DdSketch::serialize`] and [`DdSketch::deserialize`] use the DataSketches DdSketch binary
 //! format (`Family::DDSKETCH`, ID `25`), preserving [`MappingKind`], [`StoreKind`], collapse state,
 //! exact summary statistics, and bucket weights (`u64` by default, or `f64` for fractional weights
-//! via [`DdSketchWeight`]). This format is currently experimental and may change in future
-//! releases while cross-language DataSketches standardization is underway. Use
+//! via [`DdSketchWeight`]). This format is currently experimental and may change in future releases
+//! while cross-language DataSketches standardization is underway. Use
 //! [`DdSketch::deserialize_frame`] to read one image from a concatenated slice.
 //!
 //! # Compatibility with reference implementations
 //!
 //! For interchange with Datadog's [`sketches-java`][java-ref] and [`sketches-go`][go-ref] compact
-//! binary format across [`MappingKind::Cubic`], [`MappingKind::Linear`],
-//! and [`MappingKind::Logarithmic`], use [`DdSketch::serialize_datadog_binary`] and
+//! binary format across [`MappingKind::Cubic`], [`MappingKind::Linear`], and
+//! [`MappingKind::Logarithmic`], use [`DdSketch::serialize_datadog_binary`] and
 //! [`DdSketch::deserialize_with`] with [`DatadogDeserializer::binary`] (distinct from the Protobuf
 //! format used by the Python and JavaScript reference libraries). Positive magnitudes are indexed
 //! with `floor(approx_log(x) * multiplier + index_offset)`, whereas `sketches-java` and

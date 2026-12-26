@@ -17,11 +17,10 @@
 
 //! Per-sketch random streams with thread-local seed generation.
 //!
-//! The generator is SplitMix64, the fixed-increment form of the splittable
-//! generator introduced in <https://doi.org/10.1145/2714064.2660195> and shipped
-//! in the JDK as `java.util.SplittableRandom`. The constants and shift amounts
-//! used here match Sebastiano Vigna's public-domain reference
-//! implementation, <https://prng.di.unimi.it/splitmix64.c>.
+//! The generator is SplitMix64, the fixed-increment form of the splittable generator introduced in
+//! <https://doi.org/10.1145/2714064.2660195> and shipped in the JDK as
+//! `java.util.SplittableRandom`. The constants and shift amounts used here match Sebastiano Vigna's
+//! public-domain reference implementation, <https://prng.di.unimi.it/splitmix64.c>.
 
 #[cfg(any(
     test,
@@ -50,15 +49,13 @@ use std::hash::BuildHasher;
 
 /// Advances a SplitMix64 state by one step, returning `(next_state, output)`.
 ///
-/// The state advances by the fixed odd increment `0x9E37_79B9_7F4A_7C15`, the
-/// 64-bit approximation of 2^64/φ, which makes the state a Weyl sequence of
-/// full period 2^64. The output is that new state run through Stafford's
-/// variant-13 mixer, a bijection, so the outputs inherit both the period and
-/// the equidistribution of the state.
+/// The state advances by the fixed odd increment `0x9E37_79B9_7F4A_7C15`, the 64-bit approximation
+/// of 2^64/φ, which makes the state a Weyl sequence of full period 2^64. The output is that new
+/// state run through Stafford's variant-13 mixer, a bijection, so the outputs inherit both the
+/// period and the equidistribution of the state.
 ///
-/// The step is bit-for-bit identical to `next()` in the reference
-/// `splitmix64.c`, so a given seed yields the same stream as that
-/// implementation.
+/// The step is bit-for-bit identical to `next()` in the reference `splitmix64.c`, so a given seed
+/// yields the same stream as that implementation.
 fn next_u64(state: u64) -> (u64, u64) {
     let state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
     let mut z = state;
@@ -69,9 +66,8 @@ fn next_u64(state: u64) -> (u64, u64) {
 
 /// Returns the seed for the calling thread's stream.
 ///
-/// The seed is derived from `RandomState`'s randomized hash keys and the current
-/// thread's id so that threads in one process start at unrelated points of the
-/// cycle.
+/// The seed is derived from `RandomState`'s randomized hash keys and the current thread's id so
+/// that threads in one process start at unrelated points of the cycle.
 #[cfg(any(
     test,
     feature = "density",
@@ -97,9 +93,8 @@ thread_local! {
 
 /// Returns a uniformly distributed `u64` from the calling thread's stream.
 ///
-/// The call is a handful of arithmetic operations on thread-local state: it
-/// never allocates, locks, or blocks. The first call on a thread seeds that
-/// thread's state.
+/// The call is a handful of arithmetic operations on thread-local state: it never allocates, locks,
+/// or blocks. The first call on a thread seeds that thread's state.
 #[cfg(any(
     test,
     feature = "density",
@@ -211,10 +206,9 @@ mod tests {
         }
     }
 
-    /// The KLL and REQ error bounds hold only for a fair coin, so pin the
-    /// balance. One million draws have a standard deviation of 500 heads; the
-    /// bound below is six of them, which a correct generator exceeds about twice
-    /// in a billion runs.
+    /// The KLL and REQ error bounds hold only for a fair coin, so pin the balance. One million
+    /// draws have a standard deviation of 500 heads; the bound below is six of them, which a
+    /// correct generator exceeds about twice in a billion runs.
     #[test]
     fn assert_random_bit_is_unbiased() {
         const DRAWS: u32 = 1_000_000;
@@ -228,10 +222,9 @@ mod tests {
         assert!(heads.abs_diff(DRAWS / 2) <= TOLERANCE, "heads = {heads}");
     }
 
-    /// Threads must not share a starting point, otherwise sketches filled on
-    /// different threads make identical compaction choices and their errors
-    /// correlate. Two independent streams agree on 64 consecutive bits with
-    /// probability 2^-64.
+    /// Threads must not share a starting point, otherwise sketches filled on different threads make
+    /// identical compaction choices and their errors correlate. Two independent streams agree on 64
+    /// consecutive bits with probability 2^-64.
     #[test]
     fn assert_each_thread_draws_its_own_stream() {
         fn draw_word() -> u64 {

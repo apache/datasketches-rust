@@ -19,16 +19,17 @@
 //!
 //! [`DensitySketch`] maintains a weighted coreset of multidimensional floating-point vectors so
 //! kernel density estimates can be evaluated at arbitrary query points using bounded memory. It is
-//! based on [Discrepancy, Coresets, and Sketches in Machine Learning](https://proceedings.mlr.press/v99/karnin19a/karnin19a.pdf)
-//! by Zohar Karnin and Edo Liberty.
+//! based on [Discrepancy, Coresets, and Sketches in Machine
+//! Learning](https://proceedings.mlr.press/v99/karnin19a/karnin19a.pdf) by Zohar Karnin and
+//! Edo Liberty.
 //!
-//! Point coordinates use `f32` or `f64` ([`DensityValue`]). [`DensitySketch::new`] uses the
-//! default [`GaussianKernel`]; supply a custom [`Kernel`] with [`DensitySketch::with_kernel`].
+//! Point coordinates use `f32` or `f64` ([`DensityValue`]). [`DensitySketch::new`] uses the default
+//! [`GaussianKernel`]; supply a custom [`Kernel`] with [`DensitySketch::with_kernel`].
 //!
 //! # Cross-language compatibility
 //!
-//! The binary serialization format supports cross-language interchange when both sides use the
-//! same coordinate type and an equivalent [`Kernel`]; kernel configuration is not stored in the
+//! The binary serialization format supports cross-language interchange when both sides use the same
+//! coordinate type and an equivalent [`Kernel`]; kernel configuration is not stored in the
 //! serialized image. Supply that kernel to [`DensitySketch::deserialize_with`] using
 //! [`DensityDeserializer::new`].
 //!

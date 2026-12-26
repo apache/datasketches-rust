@@ -55,8 +55,8 @@ impl<E: SketchEntry> IntersectionState<E> {
 
     /// Updates the intersection with a given sketch.
     ///
-    /// The intersection can be viewed as starting from the "universe" set, and every update
-    /// reduces the current set to the keys it shares with `sketch`.
+    /// The intersection can be viewed as starting from the "universe" set, and every update reduces
+    /// the current set to the keys it shares with `sketch`.
     pub fn update<S, Merge>(&mut self, sketch: S, merge: Merge) -> Result<(), Error>
     where
         S: SketchView<Entry = E>,

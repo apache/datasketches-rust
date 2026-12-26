@@ -53,8 +53,8 @@ const MIN_LOG2_Q52: i64 = -1074 * LOG_UNIT;
 /// Exact Q52 coordinate of `f64::MAX` (`(2 - 2^-52) * 2^1023`).
 const MAX_LOG2_Q52: i64 = 1024 * LOG_UNIT - 1;
 
-/// Safety margin subtracted from raw Q52 step width so rounding in `log2_q52` and `exp2_q52`
-/// never causes a bucket's multiplicative span to exceed `gamma_0`.
+/// Safety margin subtracted from raw Q52 step width so rounding in `log2_q52` and `exp2_q52` never
+/// causes a bucket's multiplicative span to exceed `gamma_0`.
 const STEP_MARGIN_Q52: i64 = 8;
 
 const TWO_LOG2_E_Q52: f64 = 2.0 * LOG2_E * LOG_UNIT_F64;
@@ -175,8 +175,8 @@ pub fn collapse_key(key: i64, shift: u8) -> i64 {
 
 /// Deterministic Q52 binary logarithm for finite positive `value`.
 ///
-/// Uses only IEEE-754 basic arithmetic (`+`, `-`, `*`, `/`) and bit operations so bucket
-/// boundaries are bit-for-bit identical across platforms and standard libraries.
+/// Uses only IEEE-754 basic arithmetic (`+`, `-`, `*`, `/`) and bit operations so bucket boundaries
+/// are bit-for-bit identical across platforms and standard libraries.
 #[inline(always)]
 fn log2_q52(value: f64) -> i64 {
     debug_assert!(value > 0.0 && value.is_finite());
@@ -211,8 +211,8 @@ fn log2_q52(value: f64) -> i64 {
     i64::from(exp) * LOG_UNIT + ANCHOR_LOG2_Q52[seg as usize] + delta_q52
 }
 
-/// Evaluates `floor(2 * atanh(alpha) * log2(e) * 2^52)` for `0 < alpha < 0.25` without
-/// `(1 + alpha) / (1 - alpha)` cancellation at tiny `alpha`.
+/// Evaluates `floor(2 * atanh(alpha) * log2(e) * 2^52)` for `0 < alpha < 0.25` without `(1 + alpha)
+/// / (1 - alpha)` cancellation at tiny `alpha`.
 fn atanh_log2_q52_wide(alpha: f64) -> i64 {
     const COEFFS: [f64; 13] = [
         1.0,
@@ -269,8 +269,8 @@ const fn factorial(n: u32) -> f64 {
     acc as f64
 }
 
-/// Multiplies `value` by `2^exp` using exact IEEE-754 power-of-two factors, handling subnormal
-/// and `exp == 1024` (`mantissa < 1.0`) ranges without `libm::ldexp`.
+/// Multiplies `value` by `2^exp` using exact IEEE-754 power-of-two factors, handling subnormal and
+/// `exp == 1024` (`mantissa < 1.0`) ranges without `libm::ldexp`.
 fn scale_exp2(value: f64, exp: i32) -> f64 {
     if exp == 1024 {
         // `exp == 1024` occurs only when `signed_rem < 0`, so `value < 1.0` and `value * 2^1023`

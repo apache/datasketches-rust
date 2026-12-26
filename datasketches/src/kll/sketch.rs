@@ -68,15 +68,14 @@ pub struct KllSketch<T> {
 impl<T> KllSketch<T> {
     /// Sets the seed for this sketch's compaction random number generator.
     ///
-    /// By default, each sketch draws its seed from a thread-local stream.
-    /// With the same crate version, toolchain, and platform, identically
-    /// configured sketches with the same seed replay the same compaction
-    /// choices for the same sequence of operations and inputs. During
-    /// `merge`, the generator belongs to `self`.
+    /// By default, each sketch draws its seed from a thread-local stream. With the same crate
+    /// version, toolchain, and platform, identically configured sketches with the same seed replay
+    /// the same compaction choices for the same sequence of operations and inputs. During `merge`,
+    /// the generator belongs to `self`.
     ///
-    /// `Clone` copies the generator state. Reseed independent clones to avoid
-    /// correlated compaction choices. Derive a distinct seed for each partition
-    /// you plan to merge. Avoid predictable seeds for adversarial inputs.
+    /// `Clone` copies the generator state. Reseed independent clones to avoid correlated compaction
+    /// choices. Derive a distinct seed for each partition you plan to merge. Avoid predictable
+    /// seeds for adversarial inputs.
     ///
     /// The generator state is not serialized.
     ///
@@ -156,6 +155,7 @@ impl<T: Clone + Ord> KllSketch<T> {
     }
 
     /// Returns the total stream weight.
+    #[doc(alias = "getN")]
     pub fn total_weight(&self) -> u64 {
         self.n
     }
@@ -492,13 +492,13 @@ impl<T: Clone + Ord> KllSketch<T> {
 impl<T: Value> KllSketch<T> {
     /// Serializes this sketch into bytes in compact form.
     ///
-    /// The serialized data can be read by other DataSketches implementations when both
-    /// sides use the same [`Value`] item encoding and ordering.
+    /// The serialized data can be read by other DataSketches implementations when both sides use
+    /// the same [`Value`] item encoding and ordering.
     ///
     /// # Panics
     ///
-    /// Panics if encoding an item exceeds a length limit of its [`Value`] implementation
-    /// (for example, a `String` longer than `u32::MAX` bytes).
+    /// Panics if encoding an item exceeds a length limit of its [`Value`] implementation (for
+    /// example, a `String` longer than `u32::MAX` bytes).
     pub fn serialize(&self) -> Vec<u8> {
         let is_empty = self.n == 0;
         let is_single_item = self.n == 1;
@@ -735,8 +735,8 @@ impl<T: Clone + Ord + Value> KllSketch<T> {
     /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
     /// to decode a single frame from a concatenated or padded buffer.
     ///
-    /// Also accepts data serialized by other DataSketches implementations when both
-    /// sides use the same [`Value`] item encoding and ordering.
+    /// Also accepts data serialized by other DataSketches implementations when both sides use the
+    /// same [`Value`] item encoding and ordering.
     ///
     /// # Errors
     ///
