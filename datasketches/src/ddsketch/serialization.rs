@@ -705,9 +705,6 @@ fn decode_native_store<W: DdSketchWeight>(
     encoded_max_bins: Option<usize>,
 ) -> Result<(W, u64), Error> {
     let mode = cursor.read_u8().map_err(insufficient_data("store_mode"))?;
-    let max_delta_dense_span = encoded_max_bins.map_or(MAX_SPARSE_ENCODED_DENSE_SPAN, |m| {
-        m.min(MAX_SPARSE_ENCODED_DENSE_SPAN)
-    }) as u64;
     match mode {
         NATIVE_STORE_EMPTY => Ok((W::ZERO, 0)),
         NATIVE_STORE_CONTIGUOUS_COUNTS => {
@@ -753,73 +750,19 @@ fn decode_native_store<W: DdSketchWeight>(
             };
             Ok((sum, span_u64(lo, hi)))
         }
-        NATIVE_STORE_INDEX_DELTAS => {
+        NATIVE_STORE_INDEX_DELTAS | NATIVE_STORE_DELTAS_AND_COUNTS => {
             let num_bins = decode_uvarint64(cursor, "num_bins")?;
             if num_bins == 0 {
                 return Err(Error::deserial(
                     "DDSketch delta store block must have num_bins >= 1",
                 ));
             }
-            if num_bins > cursor.len() as u64 {
-                return Err(Error::insufficient_data_of(
-                    "store_bins",
-                    format!(
-                        "declared {num_bins} bins exceeds remaining {} bytes",
-                        cursor.len()
-                    ),
-                ));
-            }
-            let max_valid_index = mapping.max_indexable_index();
-            let mut first_index = 0_i64;
-            let mut index = 0_i64;
-            let mut sum = W::ZERO;
-            for step in 0..num_bins {
-                let delta = decode_varint64(cursor, "index_delta")?;
-                if step > 0 && delta <= 0 {
-                    return Err(Error::deserial(
-                        "DDSketch delta store indices must be strictly increasing",
-                    ));
-                }
-                index = index
-                    .checked_add(delta)
-                    .ok_or_else(|| Error::deserial("DDSketch bin index delta overflow"))?;
-                let idx32 = i32::try_from(index).map_err(|_| {
-                    Error::deserial(format!("DDSketch bin index {index} overflows 32-bit range"))
-                })?;
-                if step == 0 {
-                    if !mapping.contains_valid_index(idx32) {
-                        return Err(Error::deserial(format!(
-                            "DDSketch bin index {idx32} is outside valid domain for mapping"
-                        )));
-                    }
-                    first_index = index;
-                } else if idx32 > max_valid_index {
-                    return Err(Error::deserial(format!(
-                        "DDSketch bin index {idx32} exceeds maximum indexable domain ({max_valid_index})"
-                    )));
-                }
-                let wire_span = (index - first_index) as u64 + 1;
-                if is_dense_target && wire_span > max_delta_dense_span {
-                    return Err(Error::deserial(format!(
-                        "DDSketch delta-encoded dense store span ({wire_span}) exceeds dense limit ({max_delta_dense_span})"
-                    )));
-                }
-                sum = sum.checked_add(W::ONE).ok_or_else(|| {
-                    Error::deserial(format!("total_weight overflows {}", W::TYPE_NAME))
-                })?;
-                store.add(idx32, W::ONE);
-            }
-            let wire_span = (index - first_index) as u64 + 1;
-            Ok((sum, wire_span))
-        }
-        NATIVE_STORE_DELTAS_AND_COUNTS => {
-            let num_bins = decode_uvarint64(cursor, "num_bins")?;
-            if num_bins == 0 {
-                return Err(Error::deserial(
-                    "DDSketch delta-and-count store block must have num_bins >= 1",
-                ));
-            }
-            let min_entry_bytes = 1 + W::NATIVE_MIN_BYTES;
+            let has_counts = mode == NATIVE_STORE_DELTAS_AND_COUNTS;
+            let min_entry_bytes = if has_counts {
+                1 + W::NATIVE_MIN_BYTES
+            } else {
+                1
+            };
             if num_bins > (cursor.len() / min_entry_bytes) as u64 {
                 return Err(Error::insufficient_data_of(
                     "store_bins",
@@ -829,6 +772,9 @@ fn decode_native_store<W: DdSketchWeight>(
                     ),
                 ));
             }
+            let max_delta_dense_span = encoded_max_bins.map_or(MAX_SPARSE_ENCODED_DENSE_SPAN, |m| {
+                m.min(MAX_SPARSE_ENCODED_DENSE_SPAN)
+            }) as u64;
             let max_valid_index = mapping.max_indexable_index();
             let mut first_index = 0_i64;
             let mut index = 0_i64;
@@ -840,12 +786,17 @@ fn decode_native_store<W: DdSketchWeight>(
                         "DDSketch delta store indices must be strictly increasing",
                     ));
                 }
-                let weight = W::decode_native(cursor, "bin_weight")?;
-                if weight.is_zero() {
-                    return Err(Error::deserial(
-                        "DDSketch delta-and-count store block cannot contain zero weight",
-                    ));
-                }
+                let weight = if has_counts {
+                    let weight = W::decode_native(cursor, "bin_weight")?;
+                    if weight.is_zero() {
+                        return Err(Error::deserial(
+                            "DDSketch delta-and-count store block cannot contain zero weight",
+                        ));
+                    }
+                    weight
+                } else {
+                    W::ONE
+                };
                 index = index
                     .checked_add(delta)
                     .ok_or_else(|| Error::deserial("DDSketch bin index delta overflow"))?;
@@ -873,7 +824,7 @@ fn decode_native_store<W: DdSketchWeight>(
                 sum = sum.checked_add(weight).ok_or_else(|| {
                     Error::deserial(format!("total_weight overflows {}", W::TYPE_NAME))
                 })?;
-                store.add(idx32, weight);
+                store.add_with_next_count(idx32, weight, sum);
             }
             let wire_span = (index - first_index) as u64 + 1;
             Ok((sum, wire_span))
