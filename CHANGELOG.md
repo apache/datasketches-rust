@@ -32,6 +32,7 @@ All significant changes to this project will be documented in this file.
 
 * Implement `Clone` for `ThetaSketch`, `ThetaUnion`, `ThetaIntersection`, `ArrayOfNumbersSketch`, `ArrayOfNumbersUnion`, `ArrayOfNumbersIntersection`, `TupleSketch`, `TupleUnion`, `TupleIntersection`, and `ReqSketchIterator`.
 * Relax trait bounds on `ReqSketch::serialize` and `FrequentItemsSketch::serialize` to require only `T: codec::Value` instead of `Clone + Ord` or `Eq + Hash`.
+* Preserve exact `min_value`, `max_value`, and `sum` when `DdSketch<f64>` reads, writes, or merges sketches whose bucket weights all round to `0.0` in Datadog's compact binary format. `is_empty()` still returns `true` for zero total bucket weight.
 
 ### Performance improvements
 

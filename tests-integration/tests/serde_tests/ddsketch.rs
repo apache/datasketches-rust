@@ -1362,25 +1362,124 @@ fn fractional_native_and_compat_round_trips_and_validation() {
         assert_eq!(native_rt.sum(), decoded.sum());
     }
 
-    // 2. Non-empty `f64` sketches where every bin and `zero_weight` is `<= 2^-53` (even when their
-    //    sum exceeds `2^-53`) cannot survive `varfloat64` encoding and return `InvalidArgument`,
-    //    while the native format preserves them losslessly.
-    let mut all_tiny_single = DdSketch::<f64>::new(0.01).unwrap();
-    all_tiny_single.update_with_weight(10.0, 1e-20);
-    let mut all_tiny_multi = DdSketch::<f64>::new(0.01).unwrap();
-    let half_eps = 2.0_f64.powi(-54);
+    // 2. Every bucket rounds to zero. Only the multi-bin sketch has a representable total.
+    let mut single = DdSketch::<f64>::new(0.01).unwrap();
+    single.update_with_weight(10.0, f64::EPSILON / 2.0);
+    let mut multi = DdSketch::<f64>::new(0.01).unwrap();
     for v in [1.0, 2.0, 4.0, 8.0] {
-        all_tiny_multi.update_with_weight(v, half_eps);
+        multi.update_with_weight(v, f64::EPSILON / 4.0);
     }
-    assert!(all_tiny_multi.total_weight() + 1.0 > 1.0);
-    for tiny in [&all_tiny_single, &all_tiny_multi] {
+
+    let decoder = DatadogDeserializer::binary(StoreKind::default());
+    for tiny in [&single, &multi] {
+        let native = DdSketch::<f64>::deserialize(&tiny.serialize()).unwrap();
+        assert_eq!(native.total_weight(), tiny.total_weight());
+
+        let bytes = tiny.serialize_datadog_binary().unwrap();
         assert_eq!(
-            tiny.serialize_datadog_binary().unwrap_err().kind(),
-            ErrorKind::InvalidArgument
+            DdSketch::<u64>::deserialize_with(&bytes, decoder.clone())
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
         );
-        let rt = DdSketch::<f64>::deserialize(&tiny.serialize()).unwrap();
-        assert_eq!(rt.total_weight().to_bits(), tiny.total_weight().to_bits());
+        let decoded = DdSketch::<f64>::deserialize_with(&bytes, decoder.clone()).unwrap();
+        let native_rt = DdSketch::<f64>::deserialize(&decoded.serialize()).unwrap();
+        let compat_rt = DdSketch::<f64>::deserialize_with(
+            &decoded.serialize_datadog_binary().unwrap(),
+            decoder.clone(),
+        )
+        .unwrap();
+        let mut merged = DdSketch::<f64>::new(0.01).unwrap();
+        merged.merge(&decoded).unwrap();
+        for sketch in [&decoded, &native_rt, &compat_rt, &merged] {
+            assert!(sketch.is_empty());
+            assert_eq!(sketch.total_weight(), 0.0);
+            assert_eq!(sketch.quantile(0.5).unwrap(), None);
+            assert_eq!(sketch.min_value(), tiny.min_value());
+            assert_eq!(sketch.max_value(), tiny.max_value());
+            assert_eq!(sketch.sum(), tiny.sum());
+        }
     }
+
+    // Go can emit an explicit zero count and a zero-weight bin alongside the bounds.
+    let mut go_bytes = single.serialize_datadog_binary().unwrap();
+    go_bytes.extend_from_slice(&[0xa0, 0x00, 0x05, 0x01, 0x14, 0x00]);
+    let rounded = DdSketch::<f64>::deserialize_with(&go_bytes, decoder.clone()).unwrap();
+    let mut populated = DdSketch::<f64>::new(0.01).unwrap();
+    populated.update(5.0);
+    populated.merge(&rounded).unwrap();
+    assert_eq!(populated.total_weight(), 1.0);
+    assert_eq!(populated.min_value(), Some(5.0));
+    assert_eq!(populated.max_value(), Some(10.0));
+    assert_eq!(populated.sum(), Some(5.0 + single.sum().unwrap()));
+
+    // Strip the native summary flag and its three f64 fields. Losing every bin would now
+    // turn a sketch with unknown statistics into an empty sketch, changing merge semantics.
+    let mut bare_bytes = multi.serialize();
+    bare_bytes[3] &= !(1 << 7);
+    bare_bytes.drain(24..48);
+    let mut bare = DdSketch::<f64>::deserialize(&bare_bytes).unwrap();
+    assert_eq!(
+        bare.serialize_datadog_binary().unwrap_err().kind(),
+        ErrorKind::InvalidArgument
+    );
+    bare.merge(&rounded).unwrap();
+    assert_eq!(bare.min_value(), None);
+
+    // A zero-weight image still needs both bounds when it carries a non-empty summary.
+    let mut count_without_bounds = DdSketch::<f64>::new(0.01)
+        .unwrap()
+        .serialize_datadog_binary()
+        .unwrap();
+    let mut only_min = count_without_bounds.clone();
+    count_without_bounds.extend_from_slice(&[0xa0, 0x02]);
+    only_min.push(0x88);
+    only_min.extend_from_slice(&10.0_f64.to_le_bytes());
+    for corrupt in [&only_min, &count_without_bounds] {
+        assert_eq!(
+            DdSketch::<f64>::deserialize_with(corrupt, decoder.clone())
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+    }
+
+    // Overflow can produce an infinite sum, but positive observations cannot sum to -infinity.
+    let mut with_sum = only_min;
+    with_sum.push(0x8c);
+    with_sum.extend_from_slice(&10.0_f64.to_le_bytes());
+    with_sum.push(0x84);
+    for sum in [-1.0, f64::NEG_INFINITY] {
+        let mut corrupt = with_sum.clone();
+        corrupt.extend_from_slice(&sum.to_le_bytes());
+        assert_eq!(
+            DdSketch::<f64>::deserialize_with(&corrupt, decoder.clone())
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+        let mut native = rounded.serialize();
+        native[40..48].copy_from_slice(&sum.to_le_bytes());
+        assert_eq!(
+            DdSketch::<f64>::deserialize(&native).unwrap_err().kind(),
+            ErrorKind::InvalidData
+        );
+    }
+    with_sum.extend_from_slice(&f64::INFINITY.to_le_bytes());
+    let overflow = DdSketch::<f64>::deserialize_with(&with_sum, decoder).unwrap();
+    let restored = DdSketch::<f64>::deserialize(&overflow.serialize()).unwrap();
+    assert_eq!(restored.sum(), Some(f64::INFINITY));
+
+    let mut native_zero_no_summary = DdSketch::<f64>::new(0.01).unwrap().serialize();
+    native_zero_no_summary[3] &= !(1 << 4);
+    native_zero_no_summary.extend_from_slice(&0.0_f64.to_le_bytes());
+    native_zero_no_summary.extend_from_slice(&[0x00, 0x00]);
+    assert_eq!(
+        DdSketch::<f64>::deserialize(&native_zero_no_summary)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
 
     // 3. Sign-impossible `f64` compat summaries (positive store non-empty with `max <= 0`, or
     //    negative store non-empty with `min >= 0`) are still rejected with `InvalidData`.
