@@ -18,8 +18,6 @@
 //! Data structures and functions that may be used across all the sketch families.
 
 mod jaccard_similarity;
-#[cfg(any(feature = "kll", feature = "quantiles"))]
-pub(crate) mod kolmogorov_smirnov;
 mod non_nan_float;
 mod num_std_dev;
 mod resize;
@@ -29,6 +27,14 @@ pub use self::non_nan_float::NonNanFloat;
 pub use self::num_std_dev::NumStdDev;
 pub use self::resize::ResizeFactor;
 pub use self::search_criteria::SearchCriteria;
+
+#[cfg(any(feature = "kll", feature = "quantiles"))]
+#[derive(Debug, Clone)]
+pub(crate) struct QuantileEntry<T> {
+    pub(crate) item: T,
+    // Starts as the item's weight. The sorted view stores the sum through this entry.
+    pub(crate) cumulative_weight: u64,
+}
 
 #[cfg(any(feature = "cpc", feature = "hll"))]
 pub(crate) mod inv_pow2;

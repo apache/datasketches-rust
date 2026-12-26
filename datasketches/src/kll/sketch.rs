@@ -468,58 +468,6 @@ impl<T: Clone + Ord> KllSketch<T> {
         )
     }
 
-    /// Returns the maximum difference between the two estimated cumulative distributions.
-    ///
-    /// The Kolmogorov–Smirnov statistic is between `0.0` and `1.0`. Returns `None` if either
-    /// sketch is empty. Compares the sorted weighted views in a single merge pass.
-    pub fn ks_delta(&self, other: &Self) -> Option<f64> {
-        if self.is_empty() || other.is_empty() {
-            return None;
-        }
-        let left = self.sorted_view();
-        let right = other.sorted_view();
-        crate::common::kolmogorov_smirnov::delta(
-            left.cumulative_weights(),
-            right.cumulative_weights(),
-            left.total_weight(),
-            right.total_weight(),
-        )
-    }
-
-    /// Returns the approximate Kolmogorov–Smirnov rejection threshold.
-    ///
-    /// The threshold uses the retained sample counts and both normalized rank errors.
-    /// Returns `Ok(None)` if either sketch is empty.
-    ///
-    /// # Errors
-    ///
-    /// Returns `InvalidArgument` unless `p_value` is strictly between `0.0` and `1.0`,
-    /// even when either sketch is empty.
-    pub fn ks_threshold(&self, other: &Self, p_value: f64) -> Result<Option<f64>, Error> {
-        crate::common::kolmogorov_smirnov::threshold(
-            self.num_retained(),
-            other.num_retained(),
-            self.normalized_rank_error(),
-            other.normalized_rank_error(),
-            p_value,
-        )
-    }
-
-    /// Returns whether the approximate Kolmogorov–Smirnov test rejects equal distributions.
-    ///
-    /// Returns `Ok(false)` if either sketch is empty or the statistic does not exceed the
-    /// approximate threshold. Failure to reject does not establish equality.
-    ///
-    /// # Errors
-    ///
-    /// Returns `InvalidArgument` unless `p_value` is strictly between `0.0` and `1.0`.
-    pub fn ks_test(&self, other: &Self, p_value: f64) -> Result<bool, Error> {
-        let Some(threshold) = self.ks_threshold(other, p_value)? else {
-            return Ok(false);
-        };
-        Ok(threshold < 1.0 && self.ks_delta(other).is_some_and(|delta| delta > threshold))
-    }
-
     /// Returns the normalized single-sided rank error for the configured k.
     pub fn normalized_rank_error(&self) -> f64 {
         normalized_rank_error(self.min_k, false)

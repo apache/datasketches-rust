@@ -18,6 +18,7 @@
 use std::cmp::Ordering;
 use std::fmt;
 
+use crate::common::QuantileEntry as Entry;
 use crate::common::SearchCriteria;
 use crate::error::Error;
 
@@ -40,12 +41,6 @@ impl<T: fmt::Debug> fmt::Debug for SortedView<T> {
             .field("max_item", &self.entries.last().map(|entry| &entry.item))
             .finish()
     }
-}
-
-#[derive(Debug, Clone)]
-struct Entry<T> {
-    item: T,
-    cumulative_weight: u64,
 }
 
 impl<T: Clone + Ord> SortedView<T> {
@@ -98,10 +93,8 @@ impl<T: Clone + Ord> SortedView<T> {
         })
     }
 
-    pub(crate) fn cumulative_weights(&self) -> impl Iterator<Item = (&T, u64)> {
+    pub(crate) fn into_entries(self) -> Vec<Entry<T>> {
         self.entries
-            .iter()
-            .map(|entry| (&entry.item, entry.cumulative_weight))
     }
 
     /// Returns the approximate normalized rank of `item`.

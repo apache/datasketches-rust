@@ -18,6 +18,8 @@
 //! Classic Quantiles sketch for estimating ranks and quantiles over ordered items.
 //!
 //! [`QuantilesSketch`] estimates ranks and quantiles in one pass and can merge independent streams.
+//! Use [`crate::kolmogorov_smirnov`] to compare two sketched distributions.
+//!
 //! Items must implement [`Clone`] and [`Ord`].
 //! Wrap `f32` or `f64` values in [`NonNanFloat`](crate::common::NonNanFloat) to use them as items.
 //!
