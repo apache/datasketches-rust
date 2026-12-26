@@ -29,12 +29,17 @@ use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
 /// Computes `a and not b` for Theta-family sketch views.
 ///
 /// Only surviving entries from `a` need to be cloned. The second sketch contributes hashes only.
-pub fn compute<E: SketchEntry + Clone>(
+pub fn compute<A, B>(
     seed_hash: u16,
-    a: impl SketchView<Entry: Borrow<E>>,
-    b: impl SketchView,
+    a: A,
+    b: B,
     ordered: bool,
-) -> Result<CompactSketchState<E>, Error> {
+) -> Result<CompactSketchState<A::Entry>, Error>
+where
+    A: SketchView,
+    B: SketchView,
+    A::Entry: Clone,
+{
     let a_metadata = a.checked_metadata(seed_hash, "A")?;
     let b_metadata = b.checked_metadata(seed_hash, "B")?;
     let ThetaFamilySketchMetadata::NonEmpty {
@@ -103,18 +108,24 @@ pub fn compute<E: SketchEntry + Clone>(
 
 // Each predicate has a single call site. Inlining keeps the ordered B cursor local to the scan.
 #[inline(always)]
-fn retain_not_in_b<E: SketchEntry + Clone>(
-    a: impl SketchView<Entry: Borrow<E>>,
+fn retain_not_in_b<A, Contains>(
+    a: A,
     theta: u64,
     a_ordered: bool,
-    mut b_contains: impl FnMut(u64) -> bool,
-) -> Vec<E> {
+    mut b_contains: Contains,
+) -> Vec<A::Entry>
+where
+    A: SketchView,
+    A::Entry: Clone,
+    Contains: FnMut(u64) -> bool,
+{
     let mut entries = vec![];
     for entry in a.entries() {
+        let entry = entry.borrow();
         let hash = entry.hash();
         if hash < theta {
             if !b_contains(hash) {
-                entries.push(entry.borrow().clone());
+                entries.push(entry.clone());
             }
         } else if a_ordered {
             break;

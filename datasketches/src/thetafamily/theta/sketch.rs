@@ -20,6 +20,7 @@
 //! This module provides ThetaSketch (mutable) and CompactThetaSketch (immutable)
 //! for cardinality estimation.
 
+use std::borrow::Borrow;
 use std::fmt;
 use std::hash::Hash;
 use std::iter::FusedIterator;
@@ -47,7 +48,6 @@ use crate::thetafamily::common::constants::DEFAULT_LG_K;
 use crate::thetafamily::common::constants::FLAGS_IS_EMPTY;
 use crate::thetafamily::common::constants::FLAGS_IS_ORDERED;
 use crate::thetafamily::common::constants::MAX_THETA;
-use crate::thetafamily::entry::SketchEntry;
 use crate::thetafamily::entry::SketchView;
 use crate::thetafamily::entry::check_retained_hash;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
@@ -199,12 +199,12 @@ impl SketchView for ThetaSketchView<'_> {
         }
     }
 
-    fn entries(self) -> impl Iterator<Item = Self::Entry> {
+    fn entries(self) -> impl Iterator<Item: Borrow<Self::Entry>> {
         self.iter()
     }
 
     #[inline]
-    fn hash_table(&self) -> Option<&SketchHashTable<impl SketchEntry>> {
+    fn hash_table(&self) -> Option<&SketchHashTable<Self::Entry>> {
         match self.0 {
             ThetaSketchViewState::Mutable(sketch) => Some(&sketch.table),
             ThetaSketchViewState::Compact(_) => None,

@@ -21,6 +21,7 @@
 //! the Tuple sketch analogues of the Theta sketch. Each retained key carries a user-defined
 //! summary.
 
+use std::borrow::Borrow;
 use std::fmt;
 use std::hash::Hash;
 use std::iter::FusedIterator;
@@ -47,7 +48,6 @@ use crate::thetafamily::common::constants::DEFAULT_LG_K;
 use crate::thetafamily::common::constants::FLAGS_IS_EMPTY;
 use crate::thetafamily::common::constants::FLAGS_IS_ORDERED;
 use crate::thetafamily::common::constants::MAX_THETA;
-use crate::thetafamily::entry::SketchEntry;
 use crate::thetafamily::entry::SketchView;
 use crate::thetafamily::entry::check_retained_hash;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
@@ -212,8 +212,8 @@ impl<'a, S> TupleSketchView<'a, S> {
     }
 }
 
-impl<'a, S> SketchView for TupleSketchView<'a, S> {
-    type Entry = &'a TupleEntry<S>;
+impl<S> SketchView for TupleSketchView<'_, S> {
+    type Entry = TupleEntry<S>;
 
     fn metadata(self) -> ThetaFamilySketchMetadata {
         if self.is_empty() {
@@ -228,12 +228,12 @@ impl<'a, S> SketchView for TupleSketchView<'a, S> {
         }
     }
 
-    fn entries(self) -> impl Iterator<Item = Self::Entry> {
+    fn entries(self) -> impl Iterator<Item: Borrow<Self::Entry>> {
         self.iter()
     }
 
     #[inline]
-    fn hash_table(&self) -> Option<&SketchHashTable<impl SketchEntry>> {
+    fn hash_table(&self) -> Option<&SketchHashTable<Self::Entry>> {
         match self.0 {
             TupleSketchViewState::Mutable { table, .. } => Some(table),
             TupleSketchViewState::Compact(_) => None,

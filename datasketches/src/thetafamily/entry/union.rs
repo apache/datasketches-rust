@@ -50,12 +50,10 @@ impl<E: SketchEntry> UnionState<E> {
     }
 
     /// Incorporate a sketch into the union.
-    pub fn update(
-        &mut self,
-        sketch: impl SketchView<Entry: Borrow<E>>,
-        merge: impl Fn(&mut E, &E),
-    ) -> Result<(), Error>
+    pub fn update<S, Merge>(&mut self, sketch: S, merge: Merge) -> Result<(), Error>
     where
+        S: SketchView<Entry = E>,
+        Merge: Fn(&mut E, &E),
         E: Clone,
     {
         let ThetaFamilySketchMetadata::NonEmpty { theta, ordered, .. } =
