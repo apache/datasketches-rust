@@ -20,7 +20,7 @@
 //! KLL is a compact, streaming quantiles sketch with lazy compaction and
 //! near-optimal accuracy per retained item. It supports one-pass updates,
 //! approximate quantiles, ranks, PMF, and CDF queries.
-//! Use [`crate::kolmogorov_smirnov`] to compare two sketched distributions.
+//! Use [`kolmogorov_smirnov`](crate::kolmogorov_smirnov) to compare two sketched distributions.
 //!
 //! The compact binary serialization format supports cross-language interchange.
 //!
