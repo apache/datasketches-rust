@@ -293,3 +293,58 @@ fn sampling_state_transitions_through_compaction_and_reset() {
     assert_eq!(sketch.theta64(), MAX_THETA);
     assert!(!sketch.is_estimation_mode());
 }
+
+#[test]
+fn filter_preserves_entries_and_sampling_metadata() {
+    for (lg_k, num_updates, estimation_mode) in [(12, 20, false), (5, 5_000, true)] {
+        let mut sketch = TupleSketchBuilder::default()
+            .lg_k(lg_k)
+            .seed(42)
+            .build::<u64>()
+            .unwrap();
+        let empty = sketch.as_view().filter(|_| panic!("no summaries"), false);
+        assert!(empty.is_empty());
+        assert_eq!(empty.seed_hash(), sketch.seed_hash());
+        for key in 0u64..num_updates {
+            sketch.update(key, key);
+        }
+        assert_eq!(sketch.is_estimation_mode(), estimation_mode);
+
+        let source_entries = sorted_entries(sketch.iter());
+        let expected: Vec<_> = source_entries
+            .iter()
+            .copied()
+            .filter(|&(_, summary)| summary % 2 == 0)
+            .collect();
+        assert!(!expected.is_empty());
+        assert!(expected.len() < source_entries.len());
+        let ordered = sketch.compact(true);
+        for (view, request_order) in [(sketch.as_view(), true), (ordered.as_view(), false)] {
+            let selected = view.filter(|summary| summary % 2 == 0, request_order);
+            assert_eq!(
+                selected
+                    .iter()
+                    .map(|entry| (entry.hash(), *entry.summary()))
+                    .collect::<Vec<_>>(),
+                expected
+            );
+            assert!(selected.is_ordered());
+            assert_eq!(selected.theta64(), view.theta64());
+            assert_eq!(selected.seed_hash(), view.seed_hash());
+
+            let rejected = view.filter(|_| false, request_order);
+            assert_eq!(rejected.num_retained(), 0);
+            assert_eq!(rejected.estimate(), 0.0);
+            assert_eq!(rejected.theta64(), view.theta64());
+            assert_eq!(rejected.seed_hash(), view.seed_hash());
+            assert_eq!(rejected.is_empty(), !estimation_mode);
+            assert_eq!(rejected.is_estimation_mode(), estimation_mode);
+            if estimation_mode {
+                assert!(rejected.upper_bound(NumStdDev::One) > 0.0);
+            } else {
+                assert_eq!(rejected.upper_bound(NumStdDev::One), 0.0);
+            }
+        }
+        assert_eq!(sorted_entries(sketch.iter()), source_entries);
+    }
+}
