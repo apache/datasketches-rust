@@ -26,6 +26,7 @@ use crate::ddsketch::mapping::IndexMapping;
 use crate::ddsketch::mapping::MappingKind;
 use crate::ddsketch::serialization::deserialize_compat_sketch;
 use crate::ddsketch::serialization::deserialize_native;
+use crate::ddsketch::serialization::merge_compat_sketch;
 use crate::ddsketch::serialization::serialize_compat_sketch;
 use crate::ddsketch::serialization::serialize_sketch;
 use crate::ddsketch::store::Store;
@@ -344,6 +345,21 @@ impl<W: DdSketchWeight> DdSketch<W> {
         &self.negative
     }
 
+    #[inline]
+    pub(super) fn stores_mut(&mut self) -> (&mut Store<W>, &mut Store<W>) {
+        (&mut self.negative, &mut self.positive)
+    }
+
+    #[inline]
+    pub(super) fn set_zero_weight(&mut self, zero_weight: W) {
+        self.zero_weight = zero_weight;
+    }
+
+    #[inline]
+    pub(super) fn merge_summary(&mut self, summary: SummaryState) {
+        self.summary.merge_non_empty(summary);
+    }
+
     /// Returns the relative value accuracy guaranteed for non-collapsed buckets.
     #[inline]
     pub fn relative_accuracy(&self) -> f64 {
@@ -624,6 +640,52 @@ impl<W: DdSketchWeight> DdSketch<W> {
         self.zero_weight = self.zero_weight.add_bounded(other.zero_weight);
         self.summary.merge_non_empty(other.summary);
         Ok(())
+    }
+
+    /// Merges a sketch in Datadog's compact binary format into `self`, retaining its [`StoreKind`].
+    ///
+    /// Produces the same result as decoding one externally framed image with
+    /// [`DatadogDeserializer::binary`] using this sketch's store and calling [`merge`](Self::merge).
+    /// For `f64` weights, this may require an intermediate sketch to preserve the order of
+    /// floating-point additions.
+    ///
+    /// # Errors
+    ///
+    /// Leaves `self` unchanged on error.
+    ///
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// malformed or exceeds the limits of [`DatadogDeserializer::binary`] for this sketch's store.
+    ///
+    /// Returns [`ErrorKind::InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if the
+    /// index mappings are incompatible (even when either sketch is empty), a bucket index falls
+    /// outside the destination mapping's domain, the combined [`total_weight`](Self::total_weight)
+    /// would overflow `W`, or merging into [`StoreKind::UnboundedDense`] would exceed addressable
+    /// slice capacity.
+    ///
+    /// # Cross-language compatibility
+    ///
+    /// Accepts images produced by [`serialize_datadog_binary`](Self::serialize_datadog_binary),
+    /// `sketches-java`, and `sketches-go`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use datasketches::ddsketch::DdSketch;
+    ///
+    /// let mut left = DdSketch::<f64>::new(0.01)?;
+    /// left.update_with_weight(1.0, 1.5);
+    /// let mut right = DdSketch::<f64>::new(0.01)?;
+    /// right.update_with_weight(100.0, 2.5);
+    ///
+    /// let right_bytes = right.serialize_datadog_binary()?;
+    /// left.merge_datadog_binary(&right_bytes)?;
+    /// assert_eq!(left.total_weight(), 4.0);
+    /// assert_eq!(left.min_value(), Some(1.0));
+    /// assert_eq!(left.max_value(), Some(100.0));
+    /// # Ok::<(), datasketches::error::Error>(())
+    /// ```
+    pub fn merge_datadog_binary(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        merge_compat_sketch(self, bytes)
     }
 
     /// Resets this sketch to its empty state while retaining its configuration and allocated
@@ -1163,8 +1225,22 @@ fn total_weight_overflow() -> ! {
 }
 
 #[inline]
-fn checked_combine_weights<W: DdSketchWeight>(neg: W, zero: W, pos: W) -> Option<W> {
+pub(super) fn checked_combine_weights<W: DdSketchWeight>(neg: W, zero: W, pos: W) -> Option<W> {
     neg.checked_add(zero)?.checked_add(pos)
+}
+
+#[inline]
+pub(super) fn validate_domain_bounds(
+    mapping: &IndexMapping,
+    lo: i32,
+    hi: i32,
+) -> Result<(), Error> {
+    if !mapping.contains_valid_index(lo) || !mapping.contains_valid_index(hi) {
+        return Err(Error::invalid_argument(format!(
+            "cannot merge DDSketch bucket range [{lo}, {hi}] outside destination mapping domain"
+        )));
+    }
+    Ok(())
 }
 
 #[inline]
@@ -1173,11 +1249,7 @@ fn validate_store_domain<W: DdSketchWeight>(
     store: &Store<W>,
 ) -> Result<(), Error> {
     if let (Some(lo), Some(hi)) = (store.min_index(), store.max_index()) {
-        if !mapping.contains_valid_index(lo) || !mapping.contains_valid_index(hi) {
-            return Err(Error::invalid_argument(format!(
-                "cannot merge DDSketch bucket range [{lo}, {hi}] outside destination mapping domain"
-            )));
-        }
+        validate_domain_bounds(mapping, lo, hi)?;
     }
     Ok(())
 }

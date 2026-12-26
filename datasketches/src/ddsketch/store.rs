@@ -203,10 +203,18 @@ impl<W: DdSketchWeight> Store<W> {
         if other.is_empty() {
             return Ok(());
         }
+        let other_min = other.min_index().expect("non-empty store has min_index");
+        let other_max = other.max_index().expect("non-empty store has max_index");
+        self.validate_merge_bounds_capacity((other_min, other_max))
+    }
+
+    pub fn validate_merge_bounds_capacity(
+        &self,
+        (other_min, other_max): (i32, i32),
+    ) -> Result<(), Error> {
+        debug_assert!(other_min <= other_max);
         if let StoreInner::Dense(dst) = &self.inner {
             if matches!(dst.mode, CollapseMode::None) {
-                let other_min = other.min_index().expect("non-empty store has min_index");
-                let other_max = other.max_index().expect("non-empty store has max_index");
                 let (new_min, new_max) = if dst.occupied == 0 {
                     (other_min, other_max)
                 } else {
@@ -221,6 +229,16 @@ impl<W: DdSketchWeight> Store<W> {
             }
         }
         Ok(())
+    }
+
+    /// Pre-windows this store so incoming non-zero wire bins within `[wire_min, wire_max]` can be
+    /// accumulated directly via [`add_in_bounds_bin`](Self::add_in_bounds_bin) without per-bin
+    /// reallocations or repeated collapsing shifts.
+    pub fn prepare_merge_bounds(&mut self, (wire_min, wire_max): (i32, i32)) {
+        debug_assert!(wire_min <= wire_max);
+        if let StoreInner::Dense(dense) = &mut self.inner {
+            dense.prepare_merge_bounds(wire_min, wire_max, self.count);
+        }
     }
 
     #[inline]
@@ -242,18 +260,26 @@ impl<W: DdSketchWeight> Store<W> {
         self.count = next_count;
     }
 
-    /// Adds `weight` at `index` into a store initialized via
-    /// [`with_wire_bounds`](Self::with_wire_bounds) covering `index`.
+    /// Adds a non-zero `weight` at `index` into a store windowed via
+    /// [`with_wire_bounds`](Self::with_wire_bounds) or
+    /// [`prepare_merge_bounds`](Self::prepare_merge_bounds) without updating the cached total.
+    ///
+    /// Callers must follow batch bin insertion with [`set_total_weight`](Self::set_total_weight).
     #[inline]
-    pub fn add_in_bounds(&mut self, index: i32, weight: W) {
-        if weight.is_zero() {
-            return;
-        }
+    pub fn add_in_bounds_bin(&mut self, index: i32, weight: W) {
+        debug_assert!(!weight.is_zero());
         match &mut self.inner {
             StoreInner::Dense(dense) => dense.add_in_bounds(index, weight),
             StoreInner::Sparse(sparse) => sparse.add(index, weight),
         }
-        self.count = self.count.add_bounded(weight);
+    }
+
+    /// Sets the cached total weight after batch bin insertion via
+    /// [`add_in_bounds_bin`](Self::add_in_bounds_bin).
+    #[inline]
+    pub fn set_total_weight(&mut self, count: W) {
+        debug_assert_eq!(count.is_zero(), self.num_occupied() == 0);
+        self.count = count;
     }
 
     pub fn merge_from(&mut self, other: &Self) {
@@ -956,28 +982,29 @@ impl<W: DdSketchWeight> DenseStore<W> {
         }
     }
 
+    fn prepare_merge_bounds(&mut self, wire_min: i32, wire_max: i32, current_count: W) {
+        debug_assert!(wire_min <= wire_max);
+        if self.occupied == 0 {
+            self.init_for_wire_bounds(wire_min, wire_max);
+            return;
+        }
+        if wire_min < self.min_index || wire_max > self.max_index {
+            let skip_extend = match self.mode {
+                CollapseMode::Lowest(_) => self.is_collapsed && wire_max <= self.max_index,
+                CollapseMode::Highest(_) => self.is_collapsed && wire_min >= self.min_index,
+                CollapseMode::None => false,
+            };
+            if !skip_extend {
+                self.extend_range(wire_min, wire_max, current_count);
+            }
+        }
+    }
+
     fn merge_sparse(&mut self, src: &SparseStore<W>, current_count: W) {
         debug_assert!(!src.bins.is_empty());
         let src_min = src.min_index().expect("non-empty sparse store");
         let src_max = src.max_index().expect("non-empty sparse store");
-        if self.occupied == 0 {
-            self.init_for_wire_bounds(src_min, src_max);
-            for (&idx, &w) in &src.bins {
-                self.add_in_bounds(idx, w);
-            }
-            return;
-        }
-
-        if src_min < self.min_index || src_max > self.max_index {
-            let skip_extend = match self.mode {
-                CollapseMode::Lowest(_) => self.is_collapsed && src_max <= self.max_index,
-                CollapseMode::Highest(_) => self.is_collapsed && src_min >= self.min_index,
-                CollapseMode::None => false,
-            };
-            if !skip_extend {
-                self.extend_range(src_min, src_max, current_count);
-            }
-        }
+        self.prepare_merge_bounds(src_min, src_max, current_count);
         for (&idx, &w) in &src.bins {
             self.add_in_bounds(idx, w);
         }
