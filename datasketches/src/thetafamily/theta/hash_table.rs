@@ -32,7 +32,7 @@ use crate::thetafamily::entry::sketch_state::sort_copy_by_hash;
 pub type ThetaHashTable = SketchHashTable<ThetaEntry>;
 
 /// A retained entry in a Theta sketch.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(transparent)]
 pub struct ThetaEntry {
     hash: NonZeroU64,

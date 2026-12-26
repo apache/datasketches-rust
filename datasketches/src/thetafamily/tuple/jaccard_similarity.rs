@@ -52,11 +52,16 @@ pub struct TupleJaccardSimilarity {
 
 impl Default for TupleJaccardSimilarity {
     fn default() -> Self {
-        Self::with_seed(DEFAULT_UPDATE_SEED).unwrap()
+        Self::new()
     }
 }
 
 impl TupleJaccardSimilarity {
+    /// Creates a Jaccard similarity operator with the default seed.
+    pub fn new() -> Self {
+        Self::with_seed(DEFAULT_UPDATE_SEED).unwrap()
+    }
+
     /// Creates a Jaccard similarity operator for the given `seed`.
     ///
     /// # Errors

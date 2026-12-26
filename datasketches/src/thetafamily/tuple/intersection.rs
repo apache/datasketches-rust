@@ -116,6 +116,11 @@ where
 }
 
 impl<S, Combine> TupleIntersection<S, Combine> {
+    #[cfg(feature = "aos")]
+    pub(crate) fn fmt_debug(&self, f: &mut fmt::Formatter<'_>, name: &'static str) -> fmt::Result {
+        self.state.fmt_debug(f, name)
+    }
+
     /// Returns `true` after the first successful [`update`](Self::update).
     pub fn has_result(&self) -> bool {
         self.state.has_result()

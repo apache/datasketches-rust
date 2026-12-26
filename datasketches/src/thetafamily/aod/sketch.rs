@@ -166,12 +166,56 @@ impl<'a, T: ArrayOfNumbersValue> ArrayOfNumbersSketchView<'a, T> {
         AodIter::new(self.keys, self.values, self.num_values, self.num_retained)
     }
 
-    fn lower_bound(&self, num_std_dev: NumStdDev) -> f64 {
+    /// Returns the approximate lower error bound for `num_std_dev`.
+    pub fn lower_bound(&self, num_std_dev: NumStdDev) -> f64 {
         common::lower_bound(self.num_retained(), self.theta64(), num_std_dev)
     }
 
-    fn upper_bound(&self, num_std_dev: NumStdDev) -> f64 {
+    /// Returns the approximate upper error bound for `num_std_dev`.
+    pub fn upper_bound(&self, num_std_dev: NumStdDev) -> f64 {
         common::upper_bound(self.num_retained(), self.theta64(), num_std_dev)
+    }
+
+    /// Returns a compact sketch containing entries whose values satisfy `predicate`.
+    ///
+    /// The source sketch is unchanged. If `ordered` is `true`, the result is sorted by ascending
+    /// hash. An already ordered input remains ordered even when `ordered` is `false`.
+    ///
+    /// For a subset estimate, use a predicate that depends on the values independently of
+    /// iteration order. Compaction can change the order in which values are visited.
+    ///
+    /// The result preserves the source's seed hash, theta, and number of values per key.
+    /// If no retained entries match, an exact sketch produces an empty result. A sampled
+    /// sketch stays in estimation mode because unsampled keys may match.
+    pub fn filter(
+        self,
+        mut predicate: impl FnMut(&[T]) -> bool,
+        ordered: bool,
+    ) -> CompactArrayOfNumbersSketch<T> {
+        let mut hashes = Vec::new();
+        let mut values = Vec::new();
+        for entry in self.iter() {
+            if predicate(entry.values()) {
+                hashes.push(entry.hash());
+                values.extend_from_slice(entry.values());
+            }
+        }
+
+        let theta = self.theta64();
+        let seed_hash = self.seed_hash();
+        let num_values = self.num_values();
+        if hashes.is_empty() && theta == MAX_THETA {
+            return CompactArrayOfNumbersSketch::empty(seed_hash, num_values);
+        }
+        CompactArrayOfNumbersSketch::compact_non_empty(
+            hashes,
+            values,
+            theta,
+            seed_hash,
+            num_values,
+            self.is_ordered,
+            ordered,
+        )
     }
 }
 

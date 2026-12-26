@@ -22,6 +22,9 @@
 //! union and intersection this operation needs no combiner. It shares its set-difference
 //! implementation with Theta a-not-B.
 
+#[cfg(feature = "aos")]
+use std::fmt;
+
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::hash::DEFAULT_UPDATE_SEED;
@@ -63,11 +66,23 @@ pub struct TupleANotB {
 
 impl Default for TupleANotB {
     fn default() -> Self {
-        Self::with_seed(DEFAULT_UPDATE_SEED).unwrap()
+        Self::new()
     }
 }
 
 impl TupleANotB {
+    /// Creates a set difference operator with the default seed.
+    pub fn new() -> Self {
+        Self::with_seed(DEFAULT_UPDATE_SEED).unwrap()
+    }
+
+    #[cfg(feature = "aos")]
+    pub(crate) fn fmt_debug(&self, f: &mut fmt::Formatter<'_>, name: &'static str) -> fmt::Result {
+        f.debug_struct(name)
+            .field("seed_hash", &self.seed_hash)
+            .finish()
+    }
+
     /// Creates a new set difference operator for the given `seed`.
     ///
     /// # Errors

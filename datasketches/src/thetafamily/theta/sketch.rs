@@ -146,12 +146,37 @@ impl<'a> ThetaSketchView<'a> {
         }
     }
 
+    /// Returns theta as a fraction in `[0.0, 1.0]`.
+    pub fn theta(&self) -> f64 {
+        common::theta_fraction(self.theta64())
+    }
+
     /// Returns `true` if the viewed sketch is empty.
     pub fn is_empty(&self) -> bool {
         match self.0 {
             ThetaSketchViewState::Mutable(sketch) => sketch.is_empty(),
             ThetaSketchViewState::Compact(sketch) => sketch.is_empty(),
         }
+    }
+
+    /// Returns `true` if the viewed sketch is in estimation mode.
+    pub fn is_estimation_mode(&self) -> bool {
+        !self.is_empty() && self.theta64() < MAX_THETA
+    }
+
+    /// Returns the cardinality estimate.
+    pub fn estimate(&self) -> f64 {
+        common::estimate(self.num_retained(), self.theta64())
+    }
+
+    /// Returns the approximate lower error bound for `num_std_dev`.
+    pub fn lower_bound(&self, num_std_dev: NumStdDev) -> f64 {
+        common::lower_bound(self.num_retained(), self.theta64(), num_std_dev)
+    }
+
+    /// Returns the approximate upper error bound for `num_std_dev`.
+    pub fn upper_bound(&self, num_std_dev: NumStdDev) -> f64 {
+        common::upper_bound(self.num_retained(), self.theta64(), num_std_dev)
     }
 
     /// Returns whether retained entries are ordered by ascending hash.

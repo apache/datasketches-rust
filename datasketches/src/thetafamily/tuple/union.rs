@@ -111,6 +111,11 @@ where
 }
 
 impl<S, Combine> TupleUnion<S, Combine> {
+    #[cfg(feature = "aos")]
+    pub(crate) fn fmt_debug(&self, f: &mut fmt::Formatter<'_>, name: &'static str) -> fmt::Result {
+        self.state.fmt_debug(f, name)
+    }
+
     /// Returns the union as a [`CompactTupleSketch`].
     ///
     /// If `ordered` is `true`, retained entries are sorted ascending by hash.
