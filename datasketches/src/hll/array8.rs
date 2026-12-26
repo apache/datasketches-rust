@@ -108,8 +108,16 @@ impl Array8 {
     // Keep the dense loop separate from the caller's list and set promotion code.
     #[inline(never)]
     pub fn update_coupons(&mut self, coupons: impl Iterator<Item = Coupon>) {
-        for coupon in coupons {
-            self.update(coupon);
+        if self.estimation.get_mut().is_none() {
+            let mask = self.bytes.len() - 1;
+            for coupon in coupons {
+                let register = &mut self.bytes[coupon.slot() as usize & mask];
+                *register = (*register).max(coupon.value());
+            }
+        } else {
+            for coupon in coupons {
+                self.update(coupon);
+            }
         }
     }
 
