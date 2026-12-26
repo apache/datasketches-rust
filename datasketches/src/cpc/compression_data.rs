@@ -323,8 +323,8 @@ pub static LENGTH_LIMITED_UNARY_DECODING_TABLE65: [u16; 4096] = [
     256, 1027, 256, 513, 256, 770, 256, 513, 256, 3136,
 ];
 
-/// These column permutations are part of the encoding scheme for sketches where C >= 3.375 * K.
-/// In each row, we identify the (0-based) column indices of all surprising bits outside the
+/// These column permutations are part of the encoding scheme for sketches where C >= 3.375 * K. In
+/// each row, we identify the (0-based) column indices of all surprising bits outside the
 /// high-entropy byte.
 ///
 /// These indices are "rotated right" via the formula:
@@ -11995,8 +11995,8 @@ mod tests {
     /// Occupancy model of the midrange tables: binomial cell marginals at sketch size `K = 2^32`.
     ///
     /// How `K = 2^32` was reverse-engineered: the midrange codewords are reproduced by every
-    /// `K >= 2^16`, so only the 20-digit header entropies (`RECORDED_HEADER_STATS`) can pin `K`.
-    /// The worst deviation over the six midrange headers is `6e-15` at `K = 2^32`, versus
+    /// `K >= 2^16`, so only the 20-digit header entropies (`RECORDED_HEADER_STATS`) can pin
+    /// `K`. The worst deviation over the six midrange headers is `6e-15` at `K = 2^32`, versus
     /// `4.9e-11` at `K = 2^31`, `2.5e-11` at `K = 2^33`, and `4.9e-11` in the Poisson limit
     /// `K -> inf`. The residuals on both sides follow the `1 / K` scaling of the finite-`K`
     /// correction (`ln(1 - x) = -x - x^2 / 2 - ...` multiplies the Poisson exponent by roughly
@@ -12009,14 +12009,13 @@ mod tests {
     /// Occupancy model of the steady-state tables and the sliding column permutations: the
     /// stationary Poisson limit `K -> inf`.
     ///
-    /// At the true base `C / K = 6.0 + phase` (`STEADY_STATE_C_OVER_K_BASE`), the steady-state
-    /// byte tables identify only this limit: the Poisson model matches all 16 steady-state headers
+    /// At the true base `C / K = 6.0 + phase` (`STEADY_STATE_C_OVER_K_BASE`), the steady-state byte
+    /// tables identify only this limit: the Poisson model matches all 16 steady-state headers
     /// within `1.1e-14`, whereas the binomial model at `K = 2^32` misses them by `6.1e-12`. That
     /// residual halves with every unit added to the base (`3.1e-12` at `7.0 + phase`, `1.5e-12` at
     /// `8.0 + phase`), which is the `2^-col / K` signature of the finite-`K` correction at the
-    /// window columns, not an effect of the matrix edge.
-    /// Although `lambda` is solved over all 128 columns (`f_128(lambda) = E[C] / K`), the
-    /// finite-column shift identity
+    /// window columns, not an effect of the matrix edge. Although `lambda` is solved over all 128
+    /// columns (`f_128(lambda) = E[C] / K`), the finite-column shift identity
     ///
     ///   f_128(2 * lambda) = f_128(lambda) + (1 - exp(-lambda)) - (1 - exp(-lambda / 2^128))
     ///
@@ -12026,8 +12025,8 @@ mod tests {
     /// about `1.53e-37`, both negligible compared to `6.1e-12`; by base `84` (`C / K = 84 + 1/32`),
     /// the right-edge term grows to about `4.61e-14`. Consequently `K = 2^32` with any base from
     /// `14` to `84` also matches both the entropy and average-length headers of all 16 steady-state
-    /// tables within `HEADER_STATS_TOLERANCE`; the Poisson limit at base `6` is preferred because
-    /// a single operating point then explains both the byte tables and the permutations, which are
+    /// tables within `HEADER_STATS_TOLERANCE`; the Poisson limit at base `6` is preferred because a
+    /// single operating point then explains both the byte tables and the permutations, which are
     /// insensitive to `K`.
     const STEADY_STATE_MODEL: Occupancy = Occupancy::Poisson;
 
@@ -12076,11 +12075,11 @@ mod tests {
 
         /// Probability `p_0` that a cell in 1-based column `col` is still `0`.
         ///
-        /// Evaluated as `exp(...)` rather than `1.0 - one_prob(...)`: `one_prob` cannot hold a
-        /// difference from `1.0` below the `2^-53` spacing there, so it rounds to exactly `1.0`
-        /// once `p_0 <= 2^-54` (`f64::EPSILON / 4`) and the subtraction then yields `0.0`. That
-        /// cancellation would misrank tiny surprise probabilities in
-        /// `generate_sliding_column_permutation`.
+        /// Evaluated as `exp(...)` rather than `1.0 - one_prob(...)`: `one_prob` cannot
+        /// hold a difference from `1.0` below the `2^-53` spacing there, so it rounds
+        /// to exactly `1.0` once `p_0 <= 2^-54` (`f64::EPSILON / 4`) and the subtraction
+        /// then yields `0.0`. That cancellation would misrank tiny surprise probabilities
+        /// in `generate_sliding_column_permutation`.
         fn zero_prob(self, lambda: f64, col: u8) -> f64 {
             self.ln_zero_prob(lambda, col).exp()
         }
@@ -12144,15 +12143,15 @@ mod tests {
     }
 
     /// Computes the 65-symbol truncated dyadic geometric distribution for
-    /// `LENGTH_LIMITED_UNARY_ENCODING_TABLE65` (`columnProbabilities.ml`):
-    /// `P(s) = 2^{-(s+1)}` for `s in 0..64` and `P(64) = 2^{-64}`, which sums to `1.0` and has
-    /// exact Shannon entropy `2 - 2^{-63}` bits (which rounds to `2.0` in `f64`).
+    /// `LENGTH_LIMITED_UNARY_ENCODING_TABLE65` (`columnProbabilities.ml`): `P(s) = 2^{-(s+1)}`
+    /// for `s in 0..64` and `P(64) = 2^{-64}`, which sums to `1.0` and has exact Shannon entropy
+    /// `2 - 2^{-63}` bits (which rounds to `2.0` in `f64`).
     ///
     /// The symbol is the column delta `x_delta` that the pair encoder writes for each surprise
-    /// `(row, col)` pair (the row delta is Golomb-coded with a plain unary high part instead).
-    /// The geometric law is the column distribution of a single coupon, and "unary" describes the
-    /// shape of the resulting code: lengths `1, 2, 3, 4, 5, 7, 8, 8, 10, 10, 11, 12, ...` follow
-    /// the unary pattern until the 12-bit limit forces a redistribution.
+    /// `(row, col)` pair (the row delta is Golomb-coded with a plain unary high part instead). The
+    /// geometric law is the column distribution of a single coupon, and "unary" describes the shape
+    /// of the resulting code: lengths `1, 2, 3, 4, 5, 7, 8, 8, 10, 10, 11, 12, ...` follow the
+    /// unary pattern until the 12-bit limit forces a redistribution.
     fn unary65_probabilities() -> [f64; 65] {
         let mut probs = [0.0; 65];
         for (s, slot) in probs.iter_mut().enumerate().take(64) {
@@ -12187,12 +12186,12 @@ mod tests {
     ///
     /// How the algorithm was reverse-engineered from the static tables:
     /// 1. Length-limited optimality (Larmore-Hirschberg Package-Merge, 1990): symbols with tiny
-    ///    probabilities such as `2^-64` are capped at length 12 while strictly minimizing `sum_s
-    ///    P(s) * len[s]` subject to Kraft's equality `sum_s 2^-len[s] = 1`. In Package-Merge over
-    ///    `max_length` levels, each level pairs adjacent items `(2k, 2k+1)` from the previous level
-    ///    and stably merges `[leaves, packages]` by non-decreasing weight, breaking leaf ties by
-    ///    ascending symbol index. Selecting the `2 * n - 2` lightest items at the final level and
-    ///    counting each symbol's leaf occurrences yields the optimal code lengths. Exact weight
+    ///    probabilities such as `2^-64` are limited to 12 bits each while strictly minimizing
+    ///    `sum_s P(s) * len[s]` subject to Kraft's equality `sum_s 2^-len[s] = 1`. In Package-Merge
+    ///    over `max_length` levels, each level pairs adjacent items `(2k, 2k+1)` from the previous
+    ///    level and stably merges `[leaves, packages]` by non-decreasing weight, breaking leaf ties
+    ///    by ascending symbol index. Selecting the `2 * n - 2` lightest items at the final level
+    ///    and counting each symbol's leaf occurrences yields the optimal code lengths. Exact weight
     ///    ties between a leaf and a package do occur (e.g. `P(62) = 2^-63 == P(63) + P(64)`), but
     ///    the tables do not identify a tie rule: ordering packages ahead of leaves yields the same
     ///    code lengths for all 23 tables. Leaves go first here.

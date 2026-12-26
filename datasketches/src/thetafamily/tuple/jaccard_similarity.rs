@@ -76,6 +76,7 @@ impl TupleJaccardSimilarity {
     /// Returns an error if both sketches are logically non-empty and either was built with a seed
     /// different from this operator's configured seed. Empty-input fast paths return an exact
     /// result without checking seed compatibility.
+    #[doc(alias = "jaccard")]
     pub fn compute<'a, 'b, S, T>(
         &self,
         sketch_a: impl Into<TupleSketchView<'a, S>>,

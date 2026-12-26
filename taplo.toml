@@ -18,3 +18,5 @@
 include = ["Cargo.toml", "**/*.toml"]
 
 # More about configurations on https://taplo.tamasfe.dev/configuration/file.html
+[formatting]
+reorder_keys = true

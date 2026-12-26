@@ -39,21 +39,22 @@
 //! [`DdSketch::serialize`] and [`DdSketch::deserialize`] use the DataSketches DdSketch binary
 //! format (`Family::DDSKETCH`, ID `25`), preserving [`MappingKind`], [`StoreKind`], collapse state,
 //! exact summary statistics, and bucket weights (`u64` by default, or `f64` for fractional weights
-//! via [`DdSketchWeight`]). This format is currently experimental and may change in future
-//! releases while cross-language DataSketches standardization is underway. Use
+//! via [`DdSketchWeight`]). This format is currently experimental and may change in future releases
+//! while cross-language DataSketches standardization is underway. Use
 //! [`DdSketch::deserialize_frame`] to read one image from a concatenated slice.
 //!
 //! # Compatibility with reference implementations
 //!
 //! For interchange with Datadog's [`sketches-java`][java-ref] and [`sketches-go`][go-ref] compact
-//! binary format across [`MappingKind::Cubic`], [`MappingKind::Linear`],
-//! and [`MappingKind::Logarithmic`], use [`DdSketch::serialize_datadog_binary`] and
-//! [`DdSketch::deserialize_with`] with [`DatadogDeserializer::binary`] (distinct from the Protobuf
-//! format used by the Python and JavaScript reference libraries). Positive magnitudes are indexed
-//! with `floor(approx_log(x) * multiplier + index_offset)`, whereas `sketches-java` and
-//! `sketches-go` evaluate `(int) raw - 1` when `raw < 0`; exact negative-integer boundary inputs
-//! therefore land one bucket lower in the reference implementations while remaining within
-//! `relative_accuracy` in both.
+//! binary format across [`MappingKind::Cubic`], [`MappingKind::Linear`], and
+//! [`MappingKind::Logarithmic`], use [`DdSketch::serialize_datadog_binary`],
+//! [`DdSketch::deserialize_with`] with [`DatadogDeserializer::binary`], or
+//! [`DdSketch::merge_datadog_binary`]. Python and JavaScript use a separate Protobuf format.
+//!
+//! Positive magnitudes are indexed with `floor(approx_log(x) * multiplier + index_offset)`,
+//! whereas `sketches-java` and `sketches-go` evaluate `(int) raw - 1` when `raw < 0`. Exact
+//! negative-integer boundary inputs therefore land one bucket lower in the reference
+//! implementations while remaining within `relative_accuracy` in both.
 //!
 //! [paper]: https://www.vldb.org/pvldb/vol12/p2195-masson.pdf
 //! [java-ref]: https://github.com/DataDog/sketches-java

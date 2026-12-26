@@ -149,9 +149,9 @@ where
 
     /// Counts the items at-or-below (`inclusive`) or strictly below `item`.
     ///
-    /// Uses binary search when this compactor is sorted, and a linear scan
-    /// otherwise. This lets [`ReqSketch::rank`](crate::req::ReqSketch::rank) sum
-    /// per-level weights directly without first building a sorted view.
+    /// Uses binary search when this compactor is sorted, and a linear scan otherwise. This lets
+    /// [`ReqSketch::rank`](crate::req::ReqSketch::rank) sum per-level weights directly without
+    /// first building a sorted view.
     pub fn count_below(&self, item: &T, inclusive: bool) -> usize {
         if self.is_sorted {
             if inclusive {
@@ -374,10 +374,10 @@ where
 
     /// Build a level-0 compactor from raw items (used by the `RAW_ITEMS` deserialize path).
     ///
-    /// The wire format omits the compactor preamble for tiny sketches (n ≤ 4); this
-    /// helper synthesises a fresh compactor and seeds it with the deserialized items.
-    /// A false wire flag stays false for byte-stable datasketches-cpp and datasketches-java round
-    /// trips; a true flag is cleared if the items are not actually sorted.
+    /// The wire format omits the compactor preamble for tiny sketches (n ≤ 4); this helper
+    /// synthesises a fresh compactor and seeds it with the deserialized items. A false wire flag
+    /// stays false for byte-stable datasketches-cpp and datasketches-java round trips; a true flag
+    /// is cleared if the items are not actually sorted.
     pub fn raw_items_compactor(
         k: u16,
         rank_accuracy: RankAccuracy,
@@ -393,10 +393,9 @@ where
 
     /// Reconstruct a Compactor from deserialized state.
     ///
-    /// Used by [`Compactor::deserialize`]. Transient state (random coin, scratch
-    /// buffer) is reset; the deterministic `state` counter and the persistent
-    /// configuration (`lg_weight`, `section_size_raw`, `num_sections`) are preserved
-    /// from the wire data.
+    /// Used by [`Compactor::deserialize`]. Transient state (random coin, scratch buffer) is reset;
+    /// the deterministic `state` counter and the persistent configuration (`lg_weight`,
+    /// `section_size_raw`, `num_sections`) are preserved from the wire data.
     fn from_serialized_state(
         lg_weight: u8,
         section_size_raw: f32,

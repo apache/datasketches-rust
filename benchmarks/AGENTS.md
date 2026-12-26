@@ -25,6 +25,21 @@ cargo x bench -- 'kll::query::quantile/0.5' --exact --rounds 100000
 
 Filters are substrings; a scenario must match all supplied filters. Use `--exact` with one complete name to select only that scenario. A filter that matches nothing fails. Runner options can also be passed directly with `cargo bench --package benchmarks --bench benchmarks -- ...`.
 
+## Ecosystem Comparisons
+
+Use `--peers-only` to select workloads with an external implementation. This excludes internal comparisons such as two DataSketches update strategies. The default runs all workloads. Use `--baseline-only` separately to run the first implementation of each matching workload.
+
+```shell
+cargo x bench -- --peers-only --list
+cargo x bench -- xor:: --peers-only --repeat 5 --raw
+```
+
+Register single workloads with `Runner::case`, DataSketches alternatives with `Runner::compare`, and comparisons across libraries with `Runner::compare_peers`. Put the DataSketches reference first.
+
+The HLL `lg_k = 14` workloads (`HllType::Hll8`) cover single-stream updates, repeated estimates, grouped small-cardinality aggregation, and 64-way partial merges in memory and over serialized bytes. Each repetition prepares inputs once, and each round builds a fresh result.
+
+The XOR comparisons use `xorf` with the same fingerprint width and precomputed hashes. Construction with duplicates includes the caller's deduplication cost.
+
 ## Fixed Workloads and Timing
 
 [Benchmark In Milliseconds](https://matklad.github.io/2026/10/05/benchmark-milliseconds.html) recommends sizing useful work to take roughly 300 ms. Choose a fixed round count on a reference revision and preserve it across comparisons; the runner never calibrates rounds automatically. Hardware and toolchains affect duration, so 300 ms is a sizing guideline, not a performance assertion.

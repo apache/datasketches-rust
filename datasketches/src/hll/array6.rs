@@ -52,7 +52,8 @@ impl Array6 {
         }
     }
 
-    pub fn from_array8(src: &Array8, lg_config_k: u8) -> Self {
+    pub fn from_array8(src: &Array8) -> Self {
+        let lg_config_k = src.lg_config_k();
         let mut bytes = vec![0u8; num_bytes_for_k(1 << lg_config_k)].into_boxed_slice();
         pack_registers(src.values(), &mut bytes);
         let (num_zeros, estimator) = src.estimation_parts();
@@ -198,15 +199,15 @@ impl Array6 {
         })
     }
 
-    pub fn serialize(&self, lg_config_k: u8) -> Vec<u8> {
-        let k = 1 << lg_config_k;
+    pub fn serialize(&self) -> Vec<u8> {
+        let k = 1 << self.lg_config_k;
         let num_bytes = num_bytes_for_k(k);
         let total_size = HLL_PREAMBLE_SIZE + num_bytes;
         let mut bytes = BytesWriter::with_capacity(total_size);
 
         write_hll_preamble(
             &mut bytes,
-            lg_config_k,
+            self.lg_config_k,
             HllType::Hll6,
             0,
             self.num_zeros,

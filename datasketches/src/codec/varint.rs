@@ -128,8 +128,8 @@ pub fn decode_varint64(cursor: &mut BytesReader<'_>, tag: &'static str) -> Resul
     Ok(((u >> 1) as i64) ^ -((u & 1) as i64))
 }
 
-/// Returns the encoded byte length (`1..=MAX_VAR_LEN_64`) of `v` as a ZigZag-mapped DataDog
-/// signed varint.
+/// Returns the encoded byte length (`1..=MAX_VAR_LEN_64`) of `v` as a ZigZag-mapped DataDog signed
+/// varint.
 #[inline]
 pub const fn varint64_size(v: i64) -> usize {
     let zigzag = ((v << 1) ^ (v >> 63)) as u64;

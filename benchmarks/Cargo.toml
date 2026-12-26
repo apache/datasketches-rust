@@ -26,7 +26,6 @@ rust-version.workspace = true
 clap = { workspace = true }
 
 [dev-dependencies]
-xorf = { version = "=0.13.0", default-features = false }
 datasketches = { workspace = true, features = [
   "aod",
   "aos",
@@ -48,9 +47,11 @@ datasketches = { workspace = true, features = [
 ] }
 rand = { workspace = true }
 
+xorf = { version = "0.13.0", default-features = false }
+
 [lib]
-path = "harness.rs"
 bench = false
+path = "harness.rs"
 
 [[bench]]
 harness = false

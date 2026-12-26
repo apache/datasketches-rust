@@ -15,6 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use datasketches::common::NumStdDev;
 use datasketches::cpc::CpcSketch;
 use datasketches::cpc::CpcUnion;
 use datasketches::error::ErrorKind;
@@ -29,6 +30,31 @@ fn test_empty() {
     let sketch = union.to_sketch();
     assert!(sketch.is_empty());
     assert_eq!(sketch.estimate(), 0.0);
+}
+
+#[test]
+fn union_queries_match_exported_sketch() {
+    let mut smaller = CpcSketch::new(8).unwrap();
+    smaller.update(-1);
+
+    // Exercise empty, sparse, hybrid, pinned, and sliding inputs before and after downsampling.
+    for items in [0, 8, 256, 2_048, 32_768] {
+        let mut sketch = CpcSketch::new(10).unwrap();
+        for value in 0..items {
+            sketch.update(value);
+        }
+        let mut union = CpcUnion::new(10).unwrap();
+        for source in [&sketch, &smaller] {
+            union.update(source).unwrap();
+            let result = union.to_sketch();
+            assert_eq!(union.is_empty(), result.is_empty());
+            assert_eq!(union.estimate(), result.estimate());
+            for dev in [NumStdDev::One, NumStdDev::Two, NumStdDev::Three] {
+                assert_eq!(union.lower_bound(dev), result.lower_bound(dev));
+                assert_eq!(union.upper_bound(dev), result.upper_bound(dev));
+            }
+        }
+    }
 }
 
 #[test]

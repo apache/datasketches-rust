@@ -173,7 +173,7 @@ impl HllUnion {
     fn update_from_array(&mut self, src_mode: ArrayMode<'_>, src_lg_k: u8, dst_lg_k: u8) {
         if self.gadget.is_empty() {
             let new_array = copy_or_downsample(src_mode, src_lg_k, self.lg_max_k);
-            let final_lg_k = new_array.num_registers().trailing_zeros() as u8;
+            let final_lg_k = new_array.lg_config_k();
             self.gadget = HllSketch::from_mode(final_lg_k, Mode::Array8(new_array));
             return;
         }
@@ -255,10 +255,10 @@ impl HllUnion {
     ///
     /// Produces an equivalent sketch to [`Self::to_sketch`] followed by [`HllSketch::serialize`]
     /// without allocating or cloning an intermediate sketch. For [`HllType::Hll6`],
-    /// [`HllType::Hll8`], coupon modes, and [`HllType::Hll4`] with at most one auxiliary entry,
-    /// the output matches `to_sketch(hll_type).serialize()` byte-for-byte; for [`HllType::Hll4`]
-    /// with multiple auxiliary entries, auxiliary entries are written in ascending slot order
-    /// rather than hash-table order.
+    /// [`HllType::Hll8`], coupon modes, and [`HllType::Hll4`] with at most one auxiliary entry, the
+    /// output matches `to_sketch(hll_type).serialize()` byte-for-byte; for [`HllType::Hll4`] with
+    /// multiple auxiliary entries, auxiliary entries are written in ascending slot order rather
+    /// than hash-table order.
     ///
     /// The image retains the effective `lg_k` and estimate, but not the union's configured maximum
     /// `lg_k`. It can be read with [`HllSketch::deserialize`].
@@ -284,7 +284,7 @@ impl HllUnion {
         match self.gadget.mode() {
             Mode::List { list, .. } => list.serialize(lg_config_k, hll_type),
             Mode::Set { set, .. } => set.serialize(lg_config_k, hll_type),
-            Mode::Array8(arr) => arr.serialize_as(lg_config_k, hll_type),
+            Mode::Array8(arr) => arr.serialize_as(hll_type),
             Mode::Array4(_) => unreachable!("HllUnion gadget should never be in Array4 mode"),
             Mode::Array6(_) => unreachable!("HllUnion gadget should never be in Array6 mode"),
         }
@@ -438,10 +438,8 @@ fn promote_coupons_and_merge_array<S: AsRef<[Coupon]>>(
     coupons: &Container<S>,
 ) -> HllSketch {
     let mut new_array = copy_or_downsample(src_mode, src_lg_k, lg_max_k);
-    for coupon in coupons.iter() {
-        new_array.update(coupon);
-    }
-    let final_lg_k = new_array.num_registers().trailing_zeros() as u8;
+    new_array.update_coupons(coupons.iter());
+    let final_lg_k = new_array.lg_config_k();
     HllSketch::from_mode(final_lg_k, Mode::Array8(new_array))
 }
 
@@ -512,8 +510,8 @@ fn merge_array46_with_downsample(
     dst.invalidate_estimator();
 }
 
-/// Multiple source registers map to each destination register via masking.
-/// Merging independent register histories invalidates the HIP accumulator.
+/// Multiple source registers map to each destination register via masking. Merging independent
+/// register histories invalidates the HIP accumulator.
 fn merge_array_with_downsample(
     dst: &mut Array8,
     dst_lg_k: u8,
@@ -545,8 +543,8 @@ fn merge_array_with_downsample(
 fn convert_array8_to_type(src: &Array8, lg_config_k: u8, ty: HllType) -> HllSketch {
     let mode = match ty {
         HllType::Hll8 => Mode::Array8(src.clone()),
-        HllType::Hll6 => Mode::Array6(Array6::from_array8(src, lg_config_k)),
-        HllType::Hll4 => Mode::Array4(Array4::from_array8(src, lg_config_k)),
+        HllType::Hll6 => Mode::Array6(Array6::from_array8(src)),
+        HllType::Hll4 => Mode::Array4(Array4::from_array8(src)),
     };
     HllSketch::from_mode(lg_config_k, mode)
 }

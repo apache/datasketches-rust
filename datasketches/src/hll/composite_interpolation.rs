@@ -32,10 +32,6 @@ pub fn get_y_stride(lg_k: u8) -> u32 {
     Y_STRIDES[(lg_k - 4) as usize]
 }
 
-pub const fn get_x_arr_length() -> usize {
-    NUM_X_VALUES
-}
-
 pub fn get_x_arr(lg_k: u8) -> &'static [f64; NUM_X_VALUES] {
     if !(4..=21).contains(&lg_k) {
         panic!("lg_k must be in range [4, 21], got: {}", lg_k);

@@ -647,10 +647,9 @@ mod tests {
 
     /// Generates the sample grid of coupon counts `C in [1, 6 * K]` for fitting row `lg_k`.
     ///
-    /// For `lg_k <= 7` this is the exhaustive integer grid that reproduces the stored
-    /// coefficients. For `lg_k >= 8` the original grid is unknown; the dense-then-geometric grid
-    /// below is an assumption that reproduces the accuracy of the stored rows, not their
-    /// coefficients.
+    /// For `lg_k <= 7` this is the exhaustive integer grid that reproduces the stored coefficients.
+    /// For `lg_k >= 8` the original grid is unknown; the dense-then-geometric grid below is an
+    /// assumption that reproduces the accuracy of the stored rows, not their coefficients.
     fn icon_fitting_grid(lg_k: usize) -> Vec<u64> {
         let k = 1_u64 << lg_k;
         let max_c = 6 * k;

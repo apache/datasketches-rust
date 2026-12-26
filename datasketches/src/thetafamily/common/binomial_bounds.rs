@@ -471,12 +471,12 @@ fn cont_classic_ub(num_samples: u64, theta: f64, num_std_devs: f64) -> f64 {
     center + d
 }
 
-/// This is a special purpose calculator for NStar, using a computational strategy inspired
-/// by its Bayesian definition.
+/// This is a special purpose calculator for NStar, using a computational strategy inspired by its
+/// Bayesian definition.
 ///
 /// This function is only appropriate for a very limited set of inputs. The procedure
-/// `compute_approx_binomial_lower_bound()` below does in fact only call it for suitably
-/// limited inputs.
+/// `compute_approx_binomial_lower_bound()` below does in fact only call it for suitably limited
+/// inputs.
 ///
 /// # Limitations
 ///
@@ -530,8 +530,8 @@ fn special_n_star(num_samples: u64, p: f64, delta: f64) -> Result<u64, Error> {
     Ok(m - 1)
 }
 
-/// The following procedure has very limited applicability.
-/// The above remarks about `special_n_star()` also apply here.
+/// The following procedure has very limited applicability. The above remarks about
+/// `special_n_star()` also apply here.
 ///
 /// # Arguments
 ///
@@ -591,8 +591,8 @@ fn special_n_prime_f(num_samples: u64, p: f64, delta: f64) -> Result<u64, Error>
     special_n_prime_b(num_samples + 1, p, delta)
 }
 
-/// Computes an approximation to the lower bound of a Frequentist confidence interval
-/// based on the tails of the Binomial distribution.
+/// Computes an approximation to the lower bound of a Frequentist confidence interval based on the
+/// tails of the Binomial distribution.
 fn compute_approx_binomial_lower_bound(
     num_samples: u64,
     theta: f64,
@@ -632,8 +632,8 @@ fn compute_approx_binomial_lower_bound(
     special_n_star(num_samples, theta, delta).unwrap_or(num_samples) as f64 // no need to round
 }
 
-/// Computes an approximation to the upper bound of a Frequentist confidence interval based
-/// on the tails of the Binomial distribution.
+/// Computes an approximation to the upper bound of a Frequentist confidence interval based on the
+/// tails of the Binomial distribution.
 fn compute_approx_binomial_upper_bound(
     num_samples: u64,
     theta: f64,

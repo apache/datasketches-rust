@@ -17,16 +17,15 @@
 
 //! KLL sketch implementation for estimating quantiles and ranks.
 //!
-//! KLL is a compact, streaming quantiles sketch with lazy compaction and
-//! near-optimal accuracy per retained item. It supports one-pass updates,
-//! approximate quantiles, ranks, PMF, and CDF queries.
+//! KLL is a compact, streaming quantiles sketch with lazy compaction and near-optimal accuracy per
+//! retained item. It supports one-pass updates, approximate quantiles, ranks, PMF, and CDF queries.
 //! Use [`kolmogorov_smirnov`](crate::kolmogorov_smirnov) to compare two sketched distributions.
 //!
 //! The compact binary serialization format supports cross-language interchange.
 //!
-//! Items must implement [`Ord`]. For `f32` and `f64`, use [`NonNanFloat`](crate::common::NonNanFloat).
-//! It rejects NaN and provides ordinary numerical ordering. Use a newtype that implements [`Ord`]
-//! for custom ordering.
+//! Items must implement [`Ord`]. For `f32` and `f64`, use
+//! [`NonNanFloat`](crate::common::NonNanFloat). It rejects NaN and provides ordinary numerical
+//! ordering. Use a newtype that implements [`Ord`] for custom ordering.
 //!
 //! # Examples
 //!

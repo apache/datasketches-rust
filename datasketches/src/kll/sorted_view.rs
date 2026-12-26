@@ -67,22 +67,24 @@ impl<T: Clone + Ord> SortedView<T> {
 
     /// Returns the number of weighted entries in the view.
     ///
-    /// When compaction has discarded the stream minimum or maximum, the view inserts the missing
-    /// extrema with unit weight, so `len` may exceed
+    /// When compaction has discarded the stream minimum or maximum, the view
+    /// inserts the missing extrema with unit weight, so `len` may exceed
     /// [`KllSketch::num_retained`](super::KllSketch::num_retained) by up to `2`.
+    #[doc(alias = "getNumRetained")]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
     /// Returns the total stream weight represented by the view.
+    #[doc(alias = "getN")]
     pub fn total_weight(&self) -> u64 {
         self.total_weight
     }
 
     /// Returns the items and their individual weights in nondecreasing order.
     ///
-    /// Equal items may appear more than once. The weights include any adjustments
-    /// for missing stream extrema and sum to [`Self::total_weight`].
+    /// Equal items may appear more than once. The weights include any adjustments for missing
+    /// stream extrema and sum to [`Self::total_weight`].
     #[must_use = "iterators are lazy and do nothing unless consumed"]
     pub fn iter(&self) -> impl Iterator<Item = (&T, u64)> {
         let mut previous = 0;
@@ -123,8 +125,8 @@ impl<T: Clone + Ord> SortedView<T> {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`, even if the view is
-    /// empty.
+    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`,
+    /// even if the view is empty.
     pub fn quantile(&self, rank: f64, criteria: SearchCriteria) -> Result<Option<T>, Error> {
         validate_rank(rank)?;
         Ok(self.quantile_at_valid_rank(rank, criteria))
@@ -179,8 +181,8 @@ impl<T: Clone + Ord> SortedView<T> {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`, even if the view is
-    /// empty.
+    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`,
+    /// even if the view is empty.
     pub fn quantiles(
         &self,
         ranks: &[f64],
@@ -203,8 +205,8 @@ impl<T: Clone + Ord> SortedView<T> {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if the split points are not strictly increasing, even if the view
-    /// is empty.
+    /// Returns `InvalidArgument` if the split points are not strictly increasing,
+    /// even if the view is empty.
     pub fn cdf(
         &self,
         split_points: &[T],
@@ -240,8 +242,8 @@ impl<T: Clone + Ord> SortedView<T> {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if the split points are not strictly increasing, even if the view
-    /// is empty.
+    /// Returns `InvalidArgument` if the split points are not strictly increasing,
+    /// even if the view is empty.
     pub fn pmf(
         &self,
         split_points: &[T],
@@ -291,10 +293,9 @@ pub fn build_sorted_view<T: Clone + Ord>(
     SortedView::from_weighted_sorted(runs.pop().unwrap_or_default(), extrema)
 }
 
-/// Transfers one unit of weight from the nearest retained neighbor to each missing stream
-/// extremum, matching `datasketches-java` (`IncludeMinMax`) and `datasketches-cpp`
-/// (`quantiles_sorted_view`) while replacing unit-weight neighbors in place so every entry keeps
-/// positive weight.
+/// Transfers one unit of weight from the nearest retained neighbor to each missing stream extremum,
+/// matching `datasketches-java` (`IncludeMinMax`) and `datasketches-cpp` (`quantiles_sorted_view`)
+/// while replacing unit-weight neighbors in place so every entry keeps positive weight.
 fn include_extrema<T: Clone + Ord>(
     mut entries: Vec<Entry<T>>,
     min_item: &T,

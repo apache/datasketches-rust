@@ -44,19 +44,19 @@ impl<T: Clone + Ord> QuantilesSketch<T> {
         )
     }
 
-    /// Returns an observed item as the estimated quantile at `rank`.
-    /// Returns `Ok(None)` if the sketch is empty.
+    /// Returns an observed item as the estimated quantile at `rank`. Returns `Ok(None)` if the
+    /// sketch is empty.
     ///
-    /// For interior ranks, the target weight is `rank * total_weight`, computed in `f64`.
-    /// Above `2^53`, rounding the total weight can change which item is selected.
-    /// `Inclusive` selects the first item whose cumulative weight is at least the target.
-    /// `Exclusive` selects the first item whose cumulative weight exceeds it.
-    /// Both criteria return the recorded minimum at rank `0.0` and maximum at rank `1.0`.
+    /// For interior ranks, the target weight is `rank * total_weight`, computed in `f64`. Above
+    /// `2^53`, rounding the total weight can change which item is selected. `Inclusive` selects the
+    /// first item whose cumulative weight is at least the target. `Exclusive` selects the first
+    /// item whose cumulative weight exceeds it. Both criteria return the recorded minimum at rank
+    /// `0.0` and maximum at rank `1.0`.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`, even for an empty
-    /// sketch.
+    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`,
+    /// even for an empty sketch.
     pub fn quantile(&self, rank: f64, criteria: SearchCriteria) -> Result<Option<T>, Error> {
         validate_rank(rank)?;
         if self.is_empty() {
@@ -77,8 +77,8 @@ impl<T: Clone + Ord> QuantilesSketch<T> {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`, even for an empty
-    /// sketch.
+    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`,
+    /// even for an empty sketch.
     pub fn quantiles(
         &self,
         ranks: &[f64],

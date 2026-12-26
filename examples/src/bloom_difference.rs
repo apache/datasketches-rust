@@ -16,17 +16,17 @@
 // under the License.
 
 //! An edge node folds the origin's purge list into its cache picture with
-//! `BloomFilter::difference`, producing one "everything it still serves" filter to ship to
-//! sibling nodes. Purged objects are excluded exactly — a takedown is never served again —
-//! while a few still-valid objects drop out of the filter and become origin refetches.
+//! `BloomFilter::difference`, producing one "everything it still serves" filter to ship to sibling
+//! nodes. Purged objects are excluded exactly — a takedown is never served again — while a few
+//! still-valid objects drop out of the filter and become origin refetches.
 
 use datasketches::bloom::BloomFilter;
 use datasketches::bloom::BloomFilterBuilder;
 
 /// Returns an empty filter using the shared configuration published by the origin.
 ///
-/// Both sides of a difference must use identical capacity, hash count, and seed, so the
-/// parameters are distributed rather than chosen independently by each node.
+/// Both sides of a difference must use identical capacity, hash count, and seed, so the parameters
+/// are distributed rather than chosen independently by each node.
 fn published_filter() -> BloomFilter {
     BloomFilterBuilder::with_accuracy(CACHED_OBJECTS, 0.01)
         .build()

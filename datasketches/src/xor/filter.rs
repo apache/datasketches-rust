@@ -180,9 +180,8 @@ impl Fingerprints {
 
 /// An [`XorFilter`] builder for values or precomputed hashes.
 ///
-/// Accumulated hashes are sorted and deduplicated when [`build`](Self::build) is called.
-/// Query values with [`XorFilter::contains`] and precomputed hashes with
-/// [`XorFilter::contains_hash`].
+/// Accumulated hashes are sorted and deduplicated when [`build`](Self::build) is called. Query
+/// values with [`XorFilter::contains`] and precomputed hashes with [`XorFilter::contains_hash`].
 ///
 /// See the [module level documentation](super) for more.
 #[derive(Clone)]
@@ -267,9 +266,8 @@ impl XorFilterBuilder {
     ///
     /// # Errors
     ///
-    /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if the distinct
-    /// input is too large or construction cannot find a valid layout within `100` internal
-    /// seed attempts.
+    /// Returns [`InvalidArgument`](crate::error::ErrorKind::InvalidArgument) if the distinct input
+    /// is too large or construction cannot find a valid layout within `100` internal seed attempts.
     pub fn build(mut self) -> Result<XorFilter, Error> {
         self.hashes.sort_unstable();
         self.hashes.dedup();
@@ -294,14 +292,14 @@ pub struct XorFilter {
 }
 
 impl XorFilter {
-    /// Creates a filter from distinct precomputed 64-bit hashes using the default construction
-    /// seed (`0`).
+    /// Creates a filter from distinct precomputed 64-bit hashes using the default construction seed
+    /// (`0`).
     ///
     /// Use [`XorFilterBuilder`] instead when inputs may contain duplicates or unhashed values.
     ///
-    /// Starting from seed `0`, construction tries up to `100` internal mixing seeds derived from
-    /// it until it finds a valid peeling layout. The same set of distinct hashes and filter type
-    /// produce the same filter regardless of input order. Query with
+    /// Starting from seed `0`, construction tries up to `100` internal mixing seeds derived
+    /// from it until it finds a valid peeling layout. The same set of distinct hashes
+    /// and filter type produce the same filter regardless of input order. Query with
     /// [`contains_hash`](Self::contains_hash) using the same hash function.
     ///
     /// # Errors
@@ -422,6 +420,7 @@ impl XorFilter {
     ///
     /// A `false` result means the item was definitely absent; a `true` result may be a false
     /// positive.
+    #[doc(alias = "query")]
     #[inline]
     pub fn contains<T: Hash>(&self, item: T) -> bool {
         self.contains_hash(hash_item(item))

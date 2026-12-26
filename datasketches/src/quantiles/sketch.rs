@@ -47,9 +47,8 @@ fn merge_and_compact<T: Ord>(left: Vec<T>, right: Vec<T>, rng: &mut SplitMix64) 
 
 /// Classic Quantiles sketch for estimating quantiles and ranks.
 ///
-/// A sketch built with [`update`](Self::update) starts sampling when the stream reaches `2 * k` items.
-/// The stream minimum and maximum remain exact at any stream size.
-/// The default is `k = 128`.
+/// A sketch built with [`update`](Self::update) starts sampling when the stream reaches `2 * k`
+/// items. The stream minimum and maximum remain exact at any stream size. The default is `k = 128`.
 #[derive(Clone)]
 pub struct QuantilesSketch<T> {
     k: u16,
@@ -76,19 +75,18 @@ impl<T> QuantilesSketch<T> {
 
     /// Sets the seed for this sketch's compaction random number generator.
     ///
-    /// By default, each sketch draws its seed from a thread-local stream.
-    /// With the same crate version, toolchain, and platform, identically
-    /// configured sketches with the same seed replay the same compaction
-    /// choices for the same sequence of operations and inputs. During
-    /// `merge`, the generator belongs to `self`.
+    /// By default, each sketch draws its seed from a thread-local stream. With the same crate
+    /// version, toolchain, and platform, identically configured sketches with the same seed replay
+    /// the same compaction choices for the same sequence of operations and inputs. During `merge`,
+    /// the generator belongs to `self`.
     ///
-    /// `Clone` copies the generator state. Reseed independent clones to avoid
-    /// correlated compaction choices. Derive a distinct seed for each partition
-    /// you plan to merge. Avoid predictable seeds for adversarial inputs.
+    /// `Clone` copies the generator state. Reseed independent clones to avoid correlated compaction
+    /// choices. Derive a distinct seed for each partition you plan to merge. Avoid predictable
+    /// seeds for adversarial inputs.
     ///
-    /// The generator state is not serialized. In addition, `serialize` writes
-    /// the base buffer in sorted order, while in-memory merges read it in
-    /// insertion order. A round trip can therefore change later merges.
+    /// The generator state is not serialized. In addition, `serialize` writes the base buffer in
+    /// sorted order, while in-memory merges read it in insertion order. A round trip can therefore
+    /// change later merges.
     ///
     /// # Examples
     ///
@@ -130,6 +128,7 @@ impl<T> QuantilesSketch<T> {
     }
 
     /// Returns the number of input items represented by the sketch, including merged streams.
+    #[doc(alias = "getN")]
     pub fn total_weight(&self) -> u64 {
         self.total_weight
     }
@@ -188,9 +187,9 @@ impl<T> QuantilesSketch<T> {
 
     /// Returns the empirical normalized rank error for rank, quantile, and CDF queries.
     ///
-    /// The formula estimates the 99th percentile of the maximum rank error for the current `k`.
-    /// At the default `k = 128`, the error estimate is about `0.014`.
-    /// A reported rank of `0.95` gives an estimated true rank between `0.936` and `0.964`.
+    /// The formula estimates the 99th percentile of the maximum rank error for the current `k`. At
+    /// the default `k = 128`, the error estimate is about `0.014`. A reported rank of `0.95` gives
+    /// an estimated true rank between `0.936` and `0.964`.
     pub fn normalized_rank_error(&self) -> f64 {
         1.576 / f64::from(self.k).powf(0.9726)
     }
@@ -311,10 +310,9 @@ impl<T: Clone + Ord> QuantilesSketch<T> {
 
     /// Merges another sketch into this one.
     ///
-    /// Merging an empty `other` has no effect.
-    /// If `other` is exact, its items are added using this sketch's `k`.
-    /// If `other` is in estimation mode, the merged sketch uses the smaller of the two `k` values.
-    /// This also applies to empty or exact destinations.
+    /// Merging an empty `other` has no effect. If `other` is exact, its items are added using this
+    /// sketch's `k`. If `other` is in estimation mode, the merged sketch uses the smaller of the
+    /// two `k` values. This also applies to empty or exact destinations.
     ///
     /// # Panics
     ///

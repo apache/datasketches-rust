@@ -17,8 +17,8 @@
 
 //! Theta sketch implementation
 //!
-//! This module provides ThetaSketch (mutable) and CompactThetaSketch (immutable)
-//! for cardinality estimation.
+//! This module provides ThetaSketch (mutable) and CompactThetaSketch (immutable) for cardinality
+//! estimation.
 
 use std::borrow::Borrow;
 use std::fmt;
@@ -602,8 +602,8 @@ impl CompactThetaSketch {
     ///
     /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
     /// to decode a single frame from a concatenated or padded buffer, or [`Self::deserialize_with`]
-    /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
-    /// seed.
+    /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply
+    /// a custom hash seed.
     ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
@@ -623,8 +623,8 @@ impl CompactThetaSketch {
     /// * [`SeededDeserializer`] decodes the complete slice with the supplied hash seed and rejects
     ///   trailing bytes.
     ///
-    /// Empty sketches use the supplied seed hash, except legacy 3-long v3 empty images,
-    /// which validate the stored hash. A v3 single-item sketch also validates its stored hash.
+    /// Empty sketches use the supplied seed hash, except legacy 3-long v3 empty images, which
+    /// validate the stored hash. A v3 single-item sketch also validates its stored hash.
     ///
     /// # Errors
     ///
@@ -642,8 +642,8 @@ impl CompactThetaSketch {
     /// Deserializes one self-delimiting sketch frame from the front of `bytes` using the default
     /// hash seed, returning the decoded sketch and the remaining unread bytes.
     ///
-    /// Use [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
-    /// seed.
+    /// Use [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply
+    /// a custom hash seed.
     ///
     /// # Errors
     ///
@@ -662,8 +662,8 @@ impl CompactThetaSketch {
     /// * [`SeededDeserializer`] decodes one leading frame with the supplied hash seed and returns
     ///   `(sketch, remaining)`.
     ///
-    /// Empty sketches use the supplied seed hash, except legacy 3-long v3 empty images,
-    /// which validate the stored hash. A v3 single-item sketch also validates its stored hash.
+    /// Empty sketches use the supplied seed hash, except legacy 3-long v3 empty images, which
+    /// validate the stored hash. A v3 single-item sketch also validates its stored hash.
     ///
     /// # Errors
     ///

@@ -17,8 +17,8 @@
 
 //! Two-sample Kolmogorov–Smirnov comparisons of sketched distributions.
 //!
-//! Pass references to any two KLL or Classic Quantiles sketches with the same item type.
-//! The sketches may have different values of `k`. Enable `kll`, `quantiles`, or both.
+//! Pass references to any two KLL or Classic Quantiles sketches with the same item type. The
+//! sketches may have different values of `k`. Enable `kll`, `quantiles`, or both.
 //!
 //! # Examples
 //!
@@ -41,7 +41,6 @@
 //! # }
 //! # Ok::<(), datasketches::error::Error>(())
 //! ```
-#![doc(alias = "KS")]
 
 use std::fmt;
 
@@ -133,10 +132,9 @@ impl<T: Clone + Ord> QuantileSketchView<'_, T> {
 
 /// Returns the largest absolute difference between the two estimated cumulative distributions.
 ///
-/// The distance is in `[0, 1]`. Returns `None` if either sketch is empty.
-/// Ties are counted in full on both sides before comparing ranks.
-#[doc(alias("delta", "KS delta", "ks_delta", "computeKSDelta"))]
-#[doc(alias("KS distance", "ks_distance"))]
+/// The distance is in `[0, 1]`. Returns `None` if either sketch is empty. Ties are counted in full
+/// on both sides before comparing ranks.
+#[doc(alias("computeKSDelta", "delta"))]
 pub fn distance<'a, 'b, T: Clone + Ord + 'a + 'b>(
     left: impl Into<QuantileSketchView<'a, T>>,
     right: impl Into<QuantileSketchView<'b, T>>,
@@ -175,19 +173,19 @@ pub fn distance<'a, 'b, T: Clone + Ord + 'a + 'b>(
 
 /// Returns the approximate rejection threshold for a two-sided test.
 ///
-/// The calculation uses the retained item counts as sample sizes and adds both sketches'
-/// empirical normalized rank errors. Compaction, merging, and weighted updates can change
-/// the retained counts even for the same distribution and total weight. The rank error
-/// estimates are independent of the chosen `significance_level`. This heuristic provides
-/// no guarantee on the false positive rate and does not compute a p-value.
-/// The threshold can reach or exceed `1.0`, in which case [`test()`] cannot reject.
+/// The calculation uses the retained item counts as sample sizes and adds both sketches' empirical
+/// normalized rank errors. Compaction, merging, and weighted updates can change the retained counts
+/// even for the same distribution and total weight. The rank error estimates are independent of the
+/// chosen `significance_level`. This heuristic provides no guarantee on the false positive rate and
+/// does not compute a p-value. The threshold can reach or exceed `1.0`, in which case [`test()`]
+/// cannot reject.
 ///
 /// Returns `Ok(None)` if either sketch is empty.
 ///
 /// # Errors
 ///
 /// Returns `InvalidArgument` unless `0 < significance_level < 1`, even for empty sketches.
-#[doc(alias("KS threshold", "ks_threshold", "computeKSThreshold"))]
+#[doc(alias = "computeKSThreshold")]
 pub fn threshold<'a, 'b, T: Clone + Ord + 'a + 'b>(
     left: impl Into<QuantileSketchView<'a, T>>,
     right: impl Into<QuantileSketchView<'b, T>>,
@@ -211,13 +209,13 @@ pub fn threshold<'a, 'b, T: Clone + Ord + 'a + 'b>(
 
 /// Returns whether the [`distance()`] strictly exceeds the approximate [`threshold()`].
 ///
-/// Returns `Ok(false)` if either sketch is empty. Failure to reject does not establish
-/// that the underlying distributions are identical.
+/// Returns `Ok(false)` if either sketch is empty. Failure to reject does not establish that the
+/// underlying distributions are identical.
 ///
 /// # Errors
 ///
 /// Returns `InvalidArgument` unless `0 < significance_level < 1`, even for empty sketches.
-#[doc(alias("KS test", "ks_test", "kolmogorovSmirnovTest"))]
+#[doc(alias = "kolmogorovSmirnovTest")]
 pub fn test<'a, 'b, T: Clone + Ord + 'a + 'b>(
     left: impl Into<QuantileSketchView<'a, T>>,
     right: impl Into<QuantileSketchView<'b, T>>,

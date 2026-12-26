@@ -17,9 +17,9 @@
 
 //! Hashable value wrappers for sketches.
 //!
-//! Sketch update APIs accept any value that implements [`Hash`]. For most Rust values,
-//! passing the value directly is sufficient. This module provides value wrappers for
-//! cases where the default implementation does not match the required input encoding.
+//! Sketch update APIs accept any value that implements [`Hash`]. For most Rust values, passing the
+//! value directly is sufficient. This module provides value wrappers for cases where the default
+//! implementation does not match the required input encoding.
 //!
 //! ## Input encodings
 //!

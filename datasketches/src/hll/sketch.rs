@@ -211,6 +211,10 @@ impl HllSketch {
     /// This has the same effect on the sketch and its estimates as calling
     /// [`update_with_coupon`](Self::update_with_coupon) for each coupon.
     ///
+    /// For values that cost more to hash, such as strings, computing coupons into a small reusable
+    /// buffer before calling `update_with_coupons` keeps hashing separate from register updates.
+    /// See [`raw_bytes`](crate::hash::value::raw_bytes) for string and byte-slice inputs.
+    ///
     /// # Examples
     ///
     /// ```
@@ -263,8 +267,8 @@ impl HllSketch {
         }
     }
 
-    /// Returns the current cardinality estimate that never depends on
-    /// the order in which values were inserted.
+    /// Returns the current cardinality estimate that never depends on the order in which values
+    /// were inserted.
     ///
     /// This can be less accurate than [`estimate`](Self::estimate).
     ///
@@ -409,7 +413,7 @@ impl HllSketch {
 
         if !(4..=21).contains(&lg_config_k) {
             return Err(Error::deserial(format!(
-                "lg_k must be in [4; 21], got {lg_config_k}",
+                "lg_k must be in [4, 21], got {lg_config_k}",
             )));
         }
 
@@ -509,9 +513,9 @@ impl HllSketch {
         match &self.mode {
             Mode::List { list, hll_type } => list.serialize(self.lg_config_k, *hll_type),
             Mode::Set { set, hll_type } => set.serialize(self.lg_config_k, *hll_type),
-            Mode::Array4(arr) => arr.serialize(self.lg_config_k),
-            Mode::Array6(arr) => arr.serialize(self.lg_config_k),
-            Mode::Array8(arr) => arr.serialize(self.lg_config_k),
+            Mode::Array4(arr) => arr.serialize(),
+            Mode::Array6(arr) => arr.serialize(),
+            Mode::Array8(arr) => arr.serialize(),
         }
     }
 
@@ -595,9 +599,11 @@ fn promote_container_to_array<S: AsRef<[Coupon]>>(
     hll_type: HllType,
     lg_config_k: u8,
 ) -> Mode {
+    // Replay coupons without computing a HIP accumulator that is overwritten below.
     match hll_type {
         HllType::Hll4 => {
             let mut array = Array4::new(lg_config_k);
+            array.restore_estimate_state(EstimateState::Composite);
             for coupon in container.iter() {
                 array.update(coupon);
             }
@@ -606,6 +612,7 @@ fn promote_container_to_array<S: AsRef<[Coupon]>>(
         }
         HllType::Hll6 => {
             let mut array = Array6::new(lg_config_k);
+            array.restore_estimate_state(EstimateState::Composite);
             for coupon in container.iter() {
                 array.update(coupon);
             }
@@ -614,6 +621,7 @@ fn promote_container_to_array<S: AsRef<[Coupon]>>(
         }
         HllType::Hll8 => {
             let mut array = Array8::new(lg_config_k);
+            array.restore_estimate_state(EstimateState::Composite);
             for coupon in container.iter() {
                 array.update(coupon);
             }

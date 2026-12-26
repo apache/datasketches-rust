@@ -33,6 +33,8 @@ use crate::ddsketch::mapping::IndexMapping;
 use crate::ddsketch::mapping::MappingKind;
 use crate::ddsketch::sketch::DdSketch;
 use crate::ddsketch::sketch::SummaryState;
+use crate::ddsketch::sketch::checked_combine_weights;
+use crate::ddsketch::sketch::validate_domain_bounds;
 use crate::ddsketch::store::MAX_DENSE_LEN;
 use crate::ddsketch::store::Store;
 use crate::ddsketch::store::StoreKind;
@@ -111,8 +113,9 @@ fn canonical_zero(v: f64) -> f64 {
 
 pub fn serialize_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Vec<u8> {
     let mapping = sketch.mapping();
-    let is_empty = sketch.is_empty();
     let summary = sketch.summary_state();
+    let is_empty = matches!(summary, SummaryState::Empty);
+    let has_exact_summary = matches!(summary, SummaryState::Active { .. });
     let (store_tag, max_bins_u32) = encode_store_kind(sketch.store_kind());
     let config_word = max_bins_u32 | W::NATIVE_CONFIG_FLAG;
     let mapping_tag = match mapping.kind() {
@@ -131,7 +134,7 @@ pub fn serialize_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Vec<u8> {
         if sketch.positive_store().is_collapsed() {
             flags |= FLAG_POS_COLLAPSED;
         }
-        if matches!(summary, SummaryState::Active { .. }) {
+        if has_exact_summary {
             flags |= FLAG_HAS_EXACT_SUMMARY;
         }
     }
@@ -146,7 +149,7 @@ pub fn serialize_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Vec<u8> {
     } else {
         choose_native_bin_encoding(sketch.positive_store())
     };
-    let summary_bytes = if matches!(summary, SummaryState::Active { .. }) {
+    let summary_bytes = if has_exact_summary {
         3 * size_of::<f64>()
     } else {
         0
@@ -182,7 +185,7 @@ pub fn serialize_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Vec<u8> {
     out.into_bytes()
 }
 
-pub fn serialize_compat_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Result<Vec<u8>, Error> {
+pub fn serialize_datadog_binary<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Result<Vec<u8>, Error> {
     let mapping = sketch.mapping();
     let mapping_subflag = match mapping.kind() {
         MappingKind::Logarithmic => DD_SUBFLAG_MAPPING_LOGARITHMIC,
@@ -191,11 +194,16 @@ pub fn serialize_compat_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Resul
     };
 
     let total_weight = sketch.total_weight();
+    let encode_summary_count = total_weight.compat_encodes_nonzero();
     let summary = sketch.summary_state();
     let summary_bytes = match summary {
         SummaryState::Active { sum, .. } => {
             total_weight.check_compat_encode("total_weight")?;
-            let count_bytes = 1 + total_weight.compat_size();
+            let count_bytes = if encode_summary_count {
+                1 + total_weight.compat_size()
+            } else {
+                0
+            };
             let min_max_bytes = 2 * (1 + size_of::<f64>());
             let sum_bytes = if sum != 0.0 { 1 + size_of::<f64>() } else { 0 };
             count_bytes + min_max_bytes + sum_bytes
@@ -205,29 +213,32 @@ pub fn serialize_compat_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Resul
 
     let zero_weight = sketch.zero_weight();
     zero_weight.check_compat_encode("zero_weight")?;
-    let zero_bytes = if zero_weight.is_zero() {
-        0
-    } else {
+    let encode_zero = zero_weight.compat_encodes_nonzero();
+    let zero_bytes = if encode_zero {
         1 + zero_weight.compat_size()
+    } else {
+        0
     };
     let neg_plan = choose_compat_bin_encoding(sketch.negative_store())?;
     let pos_plan = choose_compat_bin_encoding(sketch.positive_store())?;
-    let has_nonzero_compat_weight = zero_weight.compat_encodes_nonzero()
-        || neg_plan.has_nonzero_weight
-        || pos_plan.has_nonzero_weight;
-    if !sketch.is_empty() && !has_nonzero_compat_weight {
-        return Err(Error::invalid_argument(format!(
-            "reference DDSketch compatibility format rounds all non-empty {} weights to zero",
-            W::TYPE_NAME
-        )));
+    if matches!(summary, SummaryState::Missing)
+        && !encode_zero
+        && neg_plan.choice.is_none()
+        && pos_plan.choice.is_none()
+    {
+        return Err(Error::invalid_argument(
+            "Datadog encoding would discard all bucket weights from a DDSketch without exact summary statistics",
+        ));
     }
 
     let mut out = BytesWriter::with_capacity(
         summary_bytes + 17 + zero_bytes + neg_plan.bytes + pos_plan.bytes,
     );
     if let SummaryState::Active { min, max, sum } = summary {
-        out.write_u8(DD_SUBFLAG_EXACT_COUNT | DD_FLAG_TYPE_SKETCH_FEATURES);
-        total_weight.encode_compat(&mut out);
+        if encode_summary_count {
+            out.write_u8(DD_SUBFLAG_EXACT_COUNT | DD_FLAG_TYPE_SKETCH_FEATURES);
+            total_weight.encode_compat(&mut out);
+        }
         out.write_u8(DD_SUBFLAG_EXACT_MIN | DD_FLAG_TYPE_SKETCH_FEATURES);
         out.write_f64_le(min);
         out.write_u8(DD_SUBFLAG_EXACT_MAX | DD_FLAG_TYPE_SKETCH_FEATURES);
@@ -241,7 +252,7 @@ pub fn serialize_compat_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Resul
     out.write_f64_le(mapping.gamma());
     out.write_f64_le(mapping.index_offset());
 
-    if !zero_weight.is_zero() {
+    if encode_zero {
         out.write_u8(DD_SUBFLAG_ZERO_COUNT | DD_FLAG_TYPE_SKETCH_FEATURES);
         zero_weight.encode_compat(&mut out);
     }
@@ -265,11 +276,97 @@ pub fn serialize_compat_sketch<W: DdSketchWeight>(sketch: &DdSketch<W>) -> Resul
     Ok(out.into_bytes())
 }
 
-pub fn deserialize_compat_sketch<W: DdSketchWeight>(
+pub fn deserialize_datadog_binary<W: DdSketchWeight>(
     bytes: &[u8],
     store_kind: StoreKind,
 ) -> Result<DdSketch<W>, Error> {
-    deserialize_datadog(bytes, store_kind)
+    let scan = scan_datadog_stream(bytes, store_kind)?;
+    build_datadog_sketch(bytes, store_kind, scan)
+}
+
+pub fn merge_datadog_binary<W: DdSketchWeight>(
+    sketch: &mut DdSketch<W>,
+    bytes: &[u8],
+) -> Result<(), Error> {
+    let store_kind = sketch.store_kind();
+    let scan = scan_datadog_stream::<W>(bytes, store_kind)?;
+
+    if !sketch.mapping().is_compatible(&scan.mapping) {
+        return Err(Error::invalid_argument(format!(
+            "cannot merge DDSketches with incompatible index mappings: expected ({:?}, gamma={}, offset={}), got ({:?}, gamma={}, offset={})",
+            sketch.mapping().kind(),
+            sketch.mapping().gamma(),
+            sketch.mapping().index_offset(),
+            scan.mapping.kind(),
+            scan.mapping.gamma(),
+            scan.mapping.index_offset(),
+        )));
+    }
+
+    if matches!(scan.summary, SummaryState::Empty) {
+        return Ok(());
+    }
+
+    // With strictly increasing indices and no source collapse, replay visits each bin once
+    // in merge order. Otherwise group the input first so f64 addition rounds identically.
+    if W::ALLOWS_UNDERFLOW && scan.needs_grouping(store_kind) {
+        return sketch.merge(&build_datadog_sketch(bytes, store_kind, scan)?);
+    }
+
+    let next_neg = sketch
+        .negative_store()
+        .total_weight()
+        .checked_add(scan.neg.weight);
+    let next_zero = sketch.zero_weight().checked_add(scan.zero_weight);
+    let next_pos = sketch
+        .positive_store()
+        .total_weight()
+        .checked_add(scan.pos.weight);
+    let Some(((next_neg, next_zero), next_pos)) = next_neg
+        .zip(next_zero)
+        .zip(next_pos)
+        .filter(|&((n, z), p)| checked_combine_weights(n, z, p).is_some())
+    else {
+        return Err(Error::invalid_argument(format!(
+            "combined stream weight overflows {}: left {}, right {}",
+            W::TYPE_NAME,
+            sketch.total_weight(),
+            scan.total_weight(),
+        )));
+    };
+
+    if let Some((lo, hi)) = scan.neg.bounds {
+        validate_domain_bounds(&sketch.mapping(), lo, hi)?;
+        sketch
+            .negative_store()
+            .validate_merge_bounds_capacity((lo, hi))?;
+    }
+    if let Some((lo, hi)) = scan.pos.bounds {
+        validate_domain_bounds(&sketch.mapping(), lo, hi)?;
+        sketch
+            .positive_store()
+            .validate_merge_bounds_capacity((lo, hi))?;
+    }
+
+    if scan.neg.bounds.is_some() || scan.pos.bounds.is_some() {
+        let (negative, positive) = sketch.stores_mut();
+        if let Some(bounds) = scan.neg.bounds {
+            negative.prepare_merge_bounds(bounds);
+        }
+        if let Some(bounds) = scan.pos.bounds {
+            positive.prepare_merge_bounds(bounds);
+        }
+        apply_datadog_bins::<W>(bytes, negative, positive);
+        if scan.neg.bounds.is_some() {
+            negative.set_total_weight(next_neg);
+        }
+        if scan.pos.bounds.is_some() {
+            positive.set_total_weight(next_pos);
+        }
+    }
+    sketch.set_zero_weight(next_zero);
+    sketch.merge_summary(scan.summary);
+    Ok(())
 }
 
 fn encode_store_kind(kind: StoreKind) -> (u8, u32) {
@@ -459,7 +556,7 @@ pub fn deserialize_native<W: DdSketchWeight>(
         .checked_add(zero_weight)
         .and_then(|acc| acc.checked_add(pos_weight))
         .ok_or_else(|| Error::deserial(format!("total_weight overflows {}", W::TYPE_NAME)))?;
-    if total_weight.is_zero() {
+    if total_weight.is_zero() && !(W::ALLOWS_UNDERFLOW && has_exact_summary) {
         return Err(Error::deserial(
             "non-empty DDSketch image must have positive total_weight",
         ));
@@ -522,7 +619,10 @@ fn validate_summary_against_stores<W: DdSketchWeight>(
             )));
         }
     }
-    if sum.is_finite() {
+    // Preserve non-finite sums in existing populated images. With only a summary, overflow
+    // must agree with the bounds, but NaN from compensated summation has no meaningful sign.
+    let summary_only = !neg_non_empty && !zero_non_empty && !pos_non_empty;
+    if sum.is_finite() || (summary_only && sum.is_infinite()) {
         let sum_consistent = if min == 0.0 && max == 0.0 {
             sum == 0.0
         } else if min >= 0.0 {
@@ -845,7 +945,6 @@ enum CompatBinChoice {
 struct CompatBinPlan {
     choice: Option<CompatBinChoice>,
     bytes: usize,
-    has_nonzero_weight: bool,
 }
 
 fn choose_compat_bin_encoding<W: DdSketchWeight>(store: &Store<W>) -> Result<CompatBinPlan, Error> {
@@ -853,7 +952,6 @@ fn choose_compat_bin_encoding<W: DdSketchWeight>(store: &Store<W>) -> Result<Com
         return Ok(CompatBinPlan {
             choice: None,
             bytes: 0,
-            has_nonzero_weight: false,
         });
     }
 
@@ -876,6 +974,13 @@ fn choose_compat_bin_encoding<W: DdSketchWeight>(store: &Store<W>) -> Result<Com
             all_unit_weights = false;
         }
         prev_index = idx64;
+    }
+
+    if !has_nonzero_weight {
+        return Ok(CompatBinPlan {
+            choice: None,
+            bytes: 0,
+        });
     }
 
     let (best_sparse, best_sparse_bytes) = if all_unit_weights {
@@ -911,7 +1016,6 @@ fn choose_compat_bin_encoding<W: DdSketchWeight>(store: &Store<W>) -> Result<Com
                     min_index,
                 }),
                 bytes: dense_bytes,
-                has_nonzero_weight,
             });
         }
     }
@@ -919,7 +1023,6 @@ fn choose_compat_bin_encoding<W: DdSketchWeight>(store: &Store<W>) -> Result<Com
     Ok(CompatBinPlan {
         choice: Some(best_sparse),
         bytes: best_sparse_bytes,
-        has_nonzero_weight,
     })
 }
 
@@ -969,43 +1072,49 @@ fn encode_compat_store<W: DdSketchWeight>(
     }
 }
 
-#[derive(Clone, Copy)]
-enum Sign {
-    Negative,
-    Positive,
-}
-
 struct DatadogScan<W> {
     mapping: IndexMapping,
+    neg: DatadogStoreScan<W>,
     zero_weight: W,
+    pos: DatadogStoreScan<W>,
     summary: SummaryState,
-    neg_bounds: Option<(i32, i32)>,
-    pos_bounds: Option<(i32, i32)>,
 }
 
-fn deserialize_datadog<W: DdSketchWeight>(
-    bytes: &[u8],
-    store_kind: StoreKind,
-) -> Result<DdSketch<W>, Error> {
-    let enforce_span_limit = matches!(store_kind, StoreKind::UnboundedDense);
-    let scan = scan_datadog_stream::<W>(bytes, enforce_span_limit, |_, _, _| {})?;
-
-    let mut negative = Store::<W>::with_wire_bounds(store_kind, scan.neg_bounds)?;
-    let mut positive = Store::<W>::with_wire_bounds(store_kind, scan.pos_bounds)?;
-    if scan.neg_bounds.is_some() || scan.pos_bounds.is_some() {
-        scan_datadog_stream::<W>(bytes, false, |sign, idx, count| match sign {
-            Sign::Negative => negative.add_in_bounds(idx, count),
-            Sign::Positive => positive.add_in_bounds(idx, count),
-        })?;
+impl<W: DdSketchWeight> DatadogScan<W> {
+    fn needs_grouping(&self, kind: StoreKind) -> bool {
+        if !self.neg.increasing || !self.pos.increasing {
+            return true;
+        }
+        match kind {
+            StoreKind::CollapsingLowestDense { max_num_bins }
+            | StoreKind::CollapsingHighestDense { max_num_bins } => {
+                self.neg.span().max(self.pos.span()) > max_num_bins as u64
+            }
+            StoreKind::UnboundedDense | StoreKind::Sparse => false,
+        }
     }
 
-    // Re-check combined weight after bin accumulation so `f64` store-order rounding near
-    // `f64::MAX` can never leave `total_weight()` non-finite.
-    negative
-        .total_weight()
-        .checked_add(scan.zero_weight)
-        .and_then(|acc| acc.checked_add(positive.total_weight()))
-        .ok_or_else(|| Error::deserial(format!("total_weight overflows {}", W::TYPE_NAME)))?;
+    #[inline]
+    fn total_weight(&self) -> W {
+        self.neg
+            .weight
+            .add_bounded(self.zero_weight)
+            .add_bounded(self.pos.weight)
+    }
+}
+
+fn build_datadog_sketch<W: DdSketchWeight>(
+    bytes: &[u8],
+    store_kind: StoreKind,
+    scan: DatadogScan<W>,
+) -> Result<DdSketch<W>, Error> {
+    let mut negative = Store::<W>::with_wire_bounds(store_kind, scan.neg.bounds)?;
+    let mut positive = Store::<W>::with_wire_bounds(store_kind, scan.pos.bounds)?;
+    if scan.neg.bounds.is_some() || scan.pos.bounds.is_some() {
+        apply_datadog_bins::<W>(bytes, &mut negative, &mut positive);
+        negative.set_total_weight(scan.neg.weight);
+        positive.set_total_weight(scan.pos.weight);
+    }
 
     Ok(DdSketch::from_parts(
         scan.mapping,
@@ -1018,14 +1127,13 @@ fn deserialize_datadog<W: DdSketchWeight>(
 
 fn scan_datadog_stream<W: DdSketchWeight>(
     bytes: &[u8],
-    enforce_span_limit: bool,
-    mut on_bin: impl FnMut(Sign, i32, W),
+    store_kind: StoreKind,
 ) -> Result<DatadogScan<W>, Error> {
-    let mut pos_range = IndexRangeTracker::new(enforce_span_limit);
-    let mut neg_range = IndexRangeTracker::new(enforce_span_limit);
+    let enforce_span_limit = matches!(store_kind, StoreKind::UnboundedDense);
+    let mut pos = DatadogStoreScan::<W>::new(enforce_span_limit);
+    let mut neg = DatadogStoreScan::<W>::new(enforce_span_limit);
     let mut mapping: Option<IndexMapping> = None;
     let mut zero_weight = W::ZERO;
-    let mut total_weight = W::ZERO;
     let mut saw_count = false;
     let mut saw_sum = false;
     let mut saw_min = false;
@@ -1069,33 +1177,16 @@ fn scan_datadog_stream<W: DdSketchWeight>(
                 }
             }
             DD_FLAG_TYPE_POSITIVE_STORE => {
-                scan_datadog_store_block(
-                    &mut cursor,
-                    subflag,
-                    Sign::Positive,
-                    &mut pos_range,
-                    &mut total_weight,
-                    &mut on_bin,
-                )?;
+                scan_datadog_store_block(&mut cursor, subflag, &mut pos)?;
             }
             DD_FLAG_TYPE_NEGATIVE_STORE => {
-                scan_datadog_store_block(
-                    &mut cursor,
-                    subflag,
-                    Sign::Negative,
-                    &mut neg_range,
-                    &mut total_weight,
-                    &mut on_bin,
-                )?;
+                scan_datadog_store_block(&mut cursor, subflag, &mut neg)?;
             }
             DD_FLAG_TYPE_SKETCH_FEATURES => match subflag {
                 DD_SUBFLAG_ZERO_COUNT => {
                     let count = W::decode_compat(&mut cursor, "zero_count")?;
                     zero_weight = zero_weight.checked_add(count).ok_or_else(|| {
                         Error::deserial(format!("zero_count overflows {}", W::TYPE_NAME))
-                    })?;
-                    total_weight = total_weight.checked_add(count).ok_or_else(|| {
-                        Error::deserial(format!("total_weight overflows {}", W::TYPE_NAME))
                     })?;
                 }
                 DD_SUBFLAG_EXACT_COUNT => {
@@ -1152,16 +1243,17 @@ fn scan_datadog_stream<W: DdSketchWeight>(
         ));
     };
 
-    if let Some((lo, hi)) = neg_range.bounds {
+    let total_weight = checked_combine_weights(neg.weight, zero_weight, pos.weight)
+        .ok_or_else(|| Error::deserial(format!("total_weight overflows {}", W::TYPE_NAME)))?;
+
+    if let Some((lo, hi)) = neg.bounds {
         validate_mapping_bounds(&mapping, lo, hi)?;
     }
-    if let Some((lo, hi)) = pos_range.bounds {
+    if let Some((lo, hi)) = pos.bounds {
         validate_mapping_bounds(&mapping, lo, hi)?;
     }
     if enforce_span_limit {
-        let neg_span = neg_range.bounds.map_or(0, |(lo, hi)| span_u64(lo, hi));
-        let pos_span = pos_range.bounds.map_or(0, |(lo, hi)| span_u64(lo, hi));
-        let combined_span = neg_span + pos_span;
+        let combined_span = neg.span() + pos.span();
         if combined_span > MAX_DENSE_BINS as u64 {
             return Err(Error::deserial(format!(
                 "decoded DDSketch combined index span ({combined_span}) exceeds maximum dense limit ({MAX_DENSE_BINS})"
@@ -1169,18 +1261,23 @@ fn scan_datadog_stream<W: DdSketchWeight>(
         }
     }
 
-    let saw_any_summary = saw_count || saw_sum || saw_min || saw_max;
-    let summary = if total_weight.is_zero() {
-        if !summary_count.is_zero() || saw_min || saw_max || (saw_sum && summary_sum != 0.0) {
+    let has_bounds = saw_min || saw_max;
+    let summary = if total_weight.is_zero()
+        && !has_bounds
+        && summary_count.is_zero()
+        && summary_sum == 0.0
+    {
+        SummaryState::Empty
+    } else if !saw_count && !saw_sum && !has_bounds {
+        SummaryState::Missing
+    } else {
+        if !total_weight.is_zero() {
+            W::validate_compat_summary_count(saw_count, summary_count, total_weight)?;
+        } else if !W::ALLOWS_UNDERFLOW {
             return Err(Error::deserial(
                 "non-empty exact summary statistics on an empty reference DDSketch",
             ));
         }
-        SummaryState::Empty
-    } else if !saw_any_summary {
-        SummaryState::Missing
-    } else {
-        W::validate_compat_summary_count(saw_count, summary_count, total_weight)?;
         if !saw_min || !saw_max || summary_min > summary_max {
             return Err(Error::deserial(format!(
                 "invalid reference DDSketch exact min/max summary statistics: min={summary_min}, max={summary_max}"
@@ -1193,42 +1290,152 @@ fn scan_datadog_stream<W: DdSketchWeight>(
         };
         validate_summary_against_stores::<W>(
             active,
-            neg_range.bounds.is_some(),
+            neg.bounds.is_some(),
             !zero_weight.is_zero(),
-            pos_range.bounds.is_some(),
+            pos.bounds.is_some(),
         )?;
         active
     };
 
     Ok(DatadogScan {
         mapping,
+        neg,
         zero_weight,
+        pos,
         summary,
-        neg_bounds: neg_range.bounds,
-        pos_bounds: pos_range.bounds,
     })
 }
 
-struct IndexRangeTracker {
+fn apply_datadog_bins<W: DdSketchWeight>(
+    bytes: &[u8],
+    negative: &mut Store<W>,
+    positive: &mut Store<W>,
+) {
+    let mut cursor = BytesReader::new(bytes);
+    while !cursor.is_empty() {
+        let flag = cursor.read_u8().expect("validated Datadog flag");
+        let flag_type = flag & DD_FLAG_TYPE_MASK;
+        let subflag = flag & !DD_FLAG_TYPE_MASK;
+
+        match flag_type {
+            DD_FLAG_TYPE_INDEX_MAPPING => {
+                cursor.advance(2 * size_of::<f64>());
+            }
+            DD_FLAG_TYPE_SKETCH_FEATURES => match subflag {
+                DD_SUBFLAG_ZERO_COUNT | DD_SUBFLAG_EXACT_COUNT => {
+                    skip_varfloat64(&mut cursor);
+                }
+                DD_SUBFLAG_EXACT_SUM | DD_SUBFLAG_EXACT_MIN | DD_SUBFLAG_EXACT_MAX => {
+                    cursor.advance(size_of::<f64>());
+                }
+                _ => unreachable!("validated feature subflag"),
+            },
+            DD_FLAG_TYPE_POSITIVE_STORE => {
+                apply_datadog_store_block::<W>(&mut cursor, subflag, positive);
+            }
+            DD_FLAG_TYPE_NEGATIVE_STORE => {
+                apply_datadog_store_block::<W>(&mut cursor, subflag, negative);
+            }
+            _ => unreachable!("2-bit mask only produces 0..=3"),
+        }
+    }
+}
+
+fn apply_datadog_store_block<W: DdSketchWeight>(
+    cursor: &mut BytesReader<'_>,
+    subflag: u8,
+    store: &mut Store<W>,
+) {
+    match subflag {
+        DD_SUBFLAG_BINS_DELTAS_AND_COUNTS => {
+            let num_bins = decode_uvarint64(cursor, "num_bins").expect("validated num_bins");
+            let mut index = 0_i64;
+            for _ in 0..num_bins {
+                let delta = decode_varint64(cursor, "index_delta").expect("validated index_delta");
+                let count = W::decode_compat(cursor, "bin_count").expect("validated bin_count");
+                index += delta;
+                if !count.is_zero() {
+                    store.add_in_bounds_bin(index as i32, count);
+                }
+            }
+        }
+        DD_SUBFLAG_BINS_INDEX_DELTAS => {
+            let num_bins = decode_uvarint64(cursor, "num_bins").expect("validated num_bins");
+            let mut index = 0_i64;
+            for _ in 0..num_bins {
+                let delta = decode_varint64(cursor, "index_delta").expect("validated index_delta");
+                index += delta;
+                store.add_in_bounds_bin(index as i32, W::ONE);
+            }
+        }
+        DD_SUBFLAG_BINS_CONTIGUOUS_COUNTS => {
+            let num_bins = decode_uvarint64(cursor, "num_bins").expect("validated num_bins");
+            let first_index =
+                decode_varint64(cursor, "first_index").expect("validated first_index");
+            let index_delta =
+                decode_varint64(cursor, "index_delta").expect("validated index_delta");
+            let mut index = first_index;
+            for step in 0..num_bins {
+                let count = W::decode_compat(cursor, "bin_count").expect("validated bin_count");
+                if !count.is_zero() {
+                    store.add_in_bounds_bin(index as i32, count);
+                }
+                if step + 1 < num_bins {
+                    index += index_delta;
+                }
+            }
+        }
+        _ => unreachable!("validated store encoding subflag"),
+    }
+}
+
+#[inline]
+fn skip_varfloat64(cursor: &mut BytesReader<'_>) {
+    for i in 0..MAX_VAR_LEN_64 {
+        let n = cursor.read_u8().expect("validated varfloat64 byte");
+        if i == MAX_VAR_LEN_64 - 1 || n < 0x80 {
+            return;
+        }
+    }
+}
+
+struct DatadogStoreScan<W> {
+    weight: W,
     enforce_span_limit: bool,
+    increasing: bool,
     bounds: Option<(i32, i32)>,
 }
 
-impl IndexRangeTracker {
+impl<W: DdSketchWeight> DatadogStoreScan<W> {
     const fn new(enforce_span_limit: bool) -> Self {
         Self {
+            weight: W::ZERO,
             enforce_span_limit,
+            increasing: true,
             bounds: None,
         }
     }
 
-    fn accept(&mut self, index: i64) -> Result<i32, Error> {
+    fn span(&self) -> u64 {
+        self.bounds.map_or(0, |(lo, hi)| span_u64(lo, hi))
+    }
+
+    #[inline]
+    fn accept(&mut self, index: i64, count: W) -> Result<(), Error> {
         let idx32 = i32::try_from(index).map_err(|_| {
             Error::deserial(format!("DDSketch bin index {index} overflows 32-bit range"))
         })?;
+        if count.is_zero() {
+            return Ok(());
+        }
         let (lo, hi) = match self.bounds {
             None => (idx32, idx32),
-            Some((lo, hi)) => (lo.min(idx32), hi.max(idx32)),
+            Some((lo, hi)) => {
+                if W::ALLOWS_UNDERFLOW {
+                    self.increasing &= idx32 > hi;
+                }
+                (lo.min(idx32), hi.max(idx32))
+            }
         };
         if self.enforce_span_limit {
             let span = span_u64(lo, hi);
@@ -1239,17 +1446,18 @@ impl IndexRangeTracker {
             }
         }
         self.bounds = Some((lo, hi));
-        Ok(idx32)
+        self.weight = self
+            .weight
+            .checked_add(count)
+            .ok_or_else(|| Error::deserial(format!("total_weight overflows {}", W::TYPE_NAME)))?;
+        Ok(())
     }
 }
 
 fn scan_datadog_store_block<W: DdSketchWeight>(
     cursor: &mut BytesReader<'_>,
     subflag: u8,
-    sign: Sign,
-    tracker: &mut IndexRangeTracker,
-    total_weight: &mut W,
-    on_bin: &mut impl FnMut(Sign, i32, W),
+    store: &mut DatadogStoreScan<W>,
 ) -> Result<(), Error> {
     match subflag {
         DD_SUBFLAG_BINS_DELTAS_AND_COUNTS => {
@@ -1270,16 +1478,7 @@ fn scan_datadog_store_block<W: DdSketchWeight>(
                 index = index
                     .checked_add(delta)
                     .ok_or_else(|| Error::deserial("DDSketch bin index delta overflow"))?;
-                let idx32 = i32::try_from(index).map_err(|_| {
-                    Error::deserial(format!("DDSketch bin index {index} overflows 32-bit range"))
-                })?;
-                if !count.is_zero() {
-                    tracker.accept(index)?;
-                    *total_weight = total_weight.checked_add(count).ok_or_else(|| {
-                        Error::deserial(format!("total_weight overflows {}", W::TYPE_NAME))
-                    })?;
-                    on_bin(sign, idx32, count);
-                }
+                store.accept(index, count)?;
             }
         }
         DD_SUBFLAG_BINS_INDEX_DELTAS => {
@@ -1299,11 +1498,7 @@ fn scan_datadog_store_block<W: DdSketchWeight>(
                 index = index
                     .checked_add(delta)
                     .ok_or_else(|| Error::deserial("DDSketch bin index delta overflow"))?;
-                let idx32 = tracker.accept(index)?;
-                *total_weight = total_weight.checked_add(W::ONE).ok_or_else(|| {
-                    Error::deserial(format!("total_weight overflows {}", W::TYPE_NAME))
-                })?;
-                on_bin(sign, idx32, W::ONE);
+                store.accept(index, W::ONE)?;
             }
         }
         DD_SUBFLAG_BINS_CONTIGUOUS_COUNTS => {
@@ -1325,13 +1520,7 @@ fn scan_datadog_store_block<W: DdSketchWeight>(
             let mut index = first_index;
             for step in 0..num_bins {
                 let count = W::decode_compat(cursor, "bin_count")?;
-                if !count.is_zero() {
-                    let idx32 = tracker.accept(index)?;
-                    *total_weight = total_weight.checked_add(count).ok_or_else(|| {
-                        Error::deserial(format!("total_weight overflows {}", W::TYPE_NAME))
-                    })?;
-                    on_bin(sign, idx32, count);
-                }
+                store.accept(index, count)?;
                 if step + 1 < num_bins {
                     index += index_delta;
                 }

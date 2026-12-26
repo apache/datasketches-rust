@@ -215,7 +215,7 @@ impl<'a, T: ArrayOfNumbersValue> ArrayOfNumbersSketchView<'a, T> {
 /// assert_eq!(sketch.iter().next().unwrap().values(), &[2.0, 40.0]);
 /// # Ok::<(), datasketches::error::Error>(())
 /// ```
-#[doc(alias = "ArrayOfDoublesSketch")]
+#[doc(alias("ArrayOfDoublesSketch", "ArrayOfDoublesUpdatableSketch"))]
 #[derive(Clone)]
 pub struct ArrayOfNumbersSketch<T> {
     table: AodHashTable<T>,
@@ -389,7 +389,7 @@ impl<'a, T: ArrayOfNumbersValue> From<&'a ArrayOfNumbersSketch<T>>
 /// Compact, immutable ArrayOfNumbers sketch backed by contiguous hash and value arrays.
 ///
 /// Use `CompactArrayOfNumbersSketch<f64>` for compact `ArrayOfDoubles` sketches.
-#[doc(alias = "CompactArrayOfDoublesSketch")]
+#[doc(alias("CompactArrayOfDoublesSketch", "ArrayOfDoublesCompactSketch"))]
 #[derive(Clone)]
 pub struct CompactArrayOfNumbersSketch<T> {
     is_empty: bool,
@@ -584,8 +584,8 @@ impl<T: ArrayOfNumbersValue> CompactArrayOfNumbersSketch<T> {
     ///
     /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
     /// to decode a single frame from a concatenated or padded buffer, or [`Self::deserialize_with`]
-    /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
-    /// seed.
+    /// and [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply
+    /// a custom hash seed.
     ///
     /// # Errors
     ///
@@ -595,13 +595,13 @@ impl<T: ArrayOfNumbersValue> CompactArrayOfNumbersSketch<T> {
     ///
     /// # Cross-language compatibility
     ///
-    /// Also accepts data serialized by other DataSketches implementations when encoded in the
-    /// compact ArrayOfNumbers format (`sketch_type = 3`) and both sides use the same element type
-    /// `T`. Compact images do not tag `T`, so `T` must match the serialized values. DataSketches
-    /// Java supports only `f64` with `num_values` in `1..=127`; DataSketches C++ and Go also
-    /// support `f32` and `num_values` in `128..=255`. DataSketches Java's updatable
-    /// (`sketch_type = 2`) and union (`sketch_type = 4`) images must be compacted via
-    /// `.compact()` or `.getResult()` before exchange.
+    /// Also accepts data serialized by other DataSketches implementations when encoded
+    /// in the compact ArrayOfNumbers format (`sketch_type = 3`) and both sides use the same
+    /// element type `T`. Compact images do not tag `T`, so `T` must match the serialized values.
+    /// DataSketches Java supports only `f64` with `num_values` in `1..=127`; DataSketches C++
+    /// and Go also support `f32` and `num_values` in `128..=255`. DataSketches Java's updatable
+    /// (`sketch_type = 2`) and union (`sketch_type = 4`) images must be compacted via `.compact()`
+    /// or `.getResult()` before exchange.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
         Self::deserialize_with(bytes, SeededDeserializer::new(DEFAULT_UPDATE_SEED))
     }
@@ -628,9 +628,8 @@ impl<T: ArrayOfNumbersValue> CompactArrayOfNumbersSketch<T> {
     /// supports the compact ArrayOfNumbers format (`sketch_type = 3`) and both sides use the same
     /// element type `T`. Compact images do not tag `T`, so `T` must match the serialized values.
     /// DataSketches Java supports only `f64` with `num_values` in `1..=127`; DataSketches C++ and
-    /// Go also support `f32` and `num_values` in `128..=255`.
-    /// Call `.compact()` on DataSketches Java updatable sketches or `.getResult()` on unions
-    /// before exchange.
+    /// Go also support `f32` and `num_values` in `128..=255`. Call `.compact()` on DataSketches
+    /// Java updatable sketches or `.getResult()` on unions before exchange.
     pub fn deserialize_with<D: Deserializer<Self>>(
         bytes: &[u8],
         deserializer: D,
@@ -641,8 +640,8 @@ impl<T: ArrayOfNumbersValue> CompactArrayOfNumbersSketch<T> {
     /// Deserializes one self-delimiting sketch frame from the front of `bytes` using the default
     /// hash seed, returning the decoded sketch and the remaining unread bytes.
     ///
-    /// Use [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply a custom hash
-    /// seed.
+    /// Use [`Self::deserialize_frame_with`] with [`SeededDeserializer`] to supply
+    /// a custom hash seed.
     ///
     /// # Errors
     ///
@@ -652,8 +651,8 @@ impl<T: ArrayOfNumbersValue> CompactArrayOfNumbersSketch<T> {
     ///
     /// # Cross-language compatibility
     ///
-    /// Compact frames do not tag the element type `T`, so `T` must match the serialized values.
-    /// The decoder reads `num_retained * num_values * size_of::<T>()` value bytes. For a non-empty
+    /// Compact frames do not tag the element type `T`, so `T` must match the serialized values. The
+    /// decoder reads `num_retained * num_values * size_of::<T>()` value bytes. For a non-empty
     /// frame, using the wrong element width shifts the start of the returned remainder slice if
     /// decoding succeeds. See [`Self::deserialize`] for cross-language format requirements.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
@@ -679,8 +678,8 @@ impl<T: ArrayOfNumbersValue> CompactArrayOfNumbersSketch<T> {
     ///
     /// # Cross-language compatibility
     ///
-    /// Compact frames do not tag the element type `T`, so `T` must match the serialized values.
-    /// The decoder reads `num_retained * num_values * size_of::<T>()` value bytes. For a non-empty
+    /// Compact frames do not tag the element type `T`, so `T` must match the serialized values. The
+    /// decoder reads `num_retained * num_values * size_of::<T>()` value bytes. For a non-empty
     /// frame, using the wrong element width shifts the start of the returned remainder slice if
     /// decoding succeeds. See [`Self::deserialize_with`] for cross-language format requirements.
     pub fn deserialize_frame_with<D: FrameDeserializer<Self>>(
@@ -744,7 +743,7 @@ impl<'a, T: ArrayOfNumbersValue> From<&'a CompactArrayOfNumbersSketch<T>>
 /// Configuration is stored without validation and checked when [`build`](Self::build) is called.
 ///
 /// Use `build::<f64>()` to build an `ArrayOfDoubles` sketch.
-#[doc(alias = "ArrayOfDoublesSketchBuilder")]
+#[doc(alias("ArrayOfDoublesSketchBuilder", "ArrayOfDoublesUpdatableSketchBuilder"))]
 #[derive(Debug, Clone)]
 pub struct ArrayOfNumbersSketchBuilder {
     lg_k: u8,

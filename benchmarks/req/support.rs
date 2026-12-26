@@ -36,8 +36,7 @@ pub(super) fn build_sketch(values: &[NonNanFloat<f64>]) -> ReqSketch<NonNanFloat
     sketch
 }
 
-/// Uniform values in `[0, 1_000_000)`, generated with a fixed seed for
-/// reproducible benchmarks.
+/// Uniform values in `[0, 1_000_000)`, generated with a fixed seed for reproducible benchmarks.
 pub(super) fn values(len: usize) -> Vec<NonNanFloat<f64>> {
     let mut rng = StdRng::seed_from_u64(42);
     (0..len)

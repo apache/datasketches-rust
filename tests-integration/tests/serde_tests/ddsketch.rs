@@ -500,7 +500,7 @@ fn native_malformed_headers_and_body_invariants_are_rejected() {
 }
 
 #[test]
-fn compat_round_trips_across_mappings_stores_and_weight_boundaries() {
+fn datadog_binary_round_trips_across_mappings_stores_and_weight_boundaries() {
     let mappings = [
         MappingKind::Cubic,
         MappingKind::Linear,
@@ -592,7 +592,7 @@ fn compat_round_trips_across_mappings_stores_and_weight_boundaries() {
 }
 
 #[test]
-fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
+fn datadog_binary_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
     let gamma = (1.0 + 0.01_f64) / (1.0 - 0.01_f64);
 
     // Reordered reference blocks with summary-statistics features and all three bin encodings:
@@ -1184,7 +1184,7 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
 }
 
 #[test]
-fn fractional_native_and_compat_round_trips_and_validation() {
+fn fractional_native_and_datadog_binary_round_trips_and_validation() {
     let mappings = [
         MappingKind::Cubic,
         MappingKind::Linear,
@@ -1362,25 +1362,126 @@ fn fractional_native_and_compat_round_trips_and_validation() {
         assert_eq!(native_rt.sum(), decoded.sum());
     }
 
-    // 2. Non-empty `f64` sketches where every bin and `zero_weight` is `<= 2^-53` (even when their
-    //    sum exceeds `2^-53`) cannot survive `varfloat64` encoding and return `InvalidArgument`,
-    //    while the native format preserves them losslessly.
-    let mut all_tiny_single = DdSketch::<f64>::new(0.01).unwrap();
-    all_tiny_single.update_with_weight(10.0, 1e-20);
-    let mut all_tiny_multi = DdSketch::<f64>::new(0.01).unwrap();
-    let half_eps = 2.0_f64.powi(-54);
+    // 2. Every bucket rounds to zero. Only the multi-bin sketch has a representable total.
+    let mut single = DdSketch::<f64>::new(0.01).unwrap();
+    single.update_with_weight(10.0, f64::EPSILON / 2.0);
+    let mut multi = DdSketch::<f64>::new(0.01).unwrap();
     for v in [1.0, 2.0, 4.0, 8.0] {
-        all_tiny_multi.update_with_weight(v, half_eps);
+        multi.update_with_weight(v, f64::EPSILON / 4.0);
     }
-    assert!(all_tiny_multi.total_weight() + 1.0 > 1.0);
-    for tiny in [&all_tiny_single, &all_tiny_multi] {
+
+    let decoder = DatadogDeserializer::binary(StoreKind::default());
+    for tiny in [&single, &multi] {
+        let native = DdSketch::<f64>::deserialize(&tiny.serialize()).unwrap();
+        assert_eq!(native.total_weight(), tiny.total_weight());
+
+        let bytes = tiny.serialize_datadog_binary().unwrap();
         assert_eq!(
-            tiny.serialize_datadog_binary().unwrap_err().kind(),
-            ErrorKind::InvalidArgument
+            DdSketch::<u64>::deserialize_with(&bytes, decoder.clone())
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
         );
-        let rt = DdSketch::<f64>::deserialize(&tiny.serialize()).unwrap();
-        assert_eq!(rt.total_weight().to_bits(), tiny.total_weight().to_bits());
+        let decoded = DdSketch::<f64>::deserialize_with(&bytes, decoder.clone()).unwrap();
+        let native_rt = DdSketch::<f64>::deserialize(&decoded.serialize()).unwrap();
+        let compat_rt = DdSketch::<f64>::deserialize_with(
+            &decoded.serialize_datadog_binary().unwrap(),
+            decoder.clone(),
+        )
+        .unwrap();
+        let mut merged = DdSketch::<f64>::new(0.01).unwrap();
+        let mut direct = merged.clone();
+        merged.merge(&decoded).unwrap();
+        direct.merge_datadog_binary(&bytes).unwrap();
+        for sketch in [&decoded, &native_rt, &compat_rt, &merged, &direct] {
+            assert!(sketch.is_empty());
+            assert_eq!(sketch.total_weight(), 0.0);
+            assert_eq!(sketch.quantile(0.5).unwrap(), None);
+            assert_eq!(sketch.min_value(), tiny.min_value());
+            assert_eq!(sketch.max_value(), tiny.max_value());
+            assert_eq!(sketch.sum(), tiny.sum());
+        }
     }
+
+    // Go can emit an explicit zero count and a zero-weight bin alongside the bounds.
+    let mut go_bytes = single.serialize_datadog_binary().unwrap();
+    go_bytes.extend_from_slice(&[0xa0, 0x00, 0x05, 0x01, 0x14, 0x00]);
+    let rounded = DdSketch::<f64>::deserialize_with(&go_bytes, decoder.clone()).unwrap();
+    let mut populated = DdSketch::<f64>::new(0.01).unwrap();
+    populated.update(5.0);
+    populated.merge(&rounded).unwrap();
+    assert_eq!(populated.total_weight(), 1.0);
+    assert_eq!(populated.min_value(), Some(5.0));
+    assert_eq!(populated.max_value(), Some(10.0));
+    assert_eq!(populated.sum(), Some(5.0 + single.sum().unwrap()));
+
+    // Strip the native summary flag and its three f64 fields. Losing every bin would now
+    // turn a sketch with unknown statistics into an empty sketch, changing merge semantics.
+    let mut bare_bytes = multi.serialize();
+    bare_bytes[3] &= !(1 << 7);
+    bare_bytes.drain(24..48);
+    let mut bare = DdSketch::<f64>::deserialize(&bare_bytes).unwrap();
+    assert_eq!(
+        bare.serialize_datadog_binary().unwrap_err().kind(),
+        ErrorKind::InvalidArgument
+    );
+    bare.merge(&rounded).unwrap();
+    assert_eq!(bare.min_value(), None);
+
+    // A zero-weight image still needs both bounds when it carries a non-empty summary.
+    let mut count_without_bounds = DdSketch::<f64>::new(0.01)
+        .unwrap()
+        .serialize_datadog_binary()
+        .unwrap();
+    let mut only_min = count_without_bounds.clone();
+    count_without_bounds.extend_from_slice(&[0xa0, 0x02]);
+    only_min.push(0x88);
+    only_min.extend_from_slice(&10.0_f64.to_le_bytes());
+    for corrupt in [&only_min, &count_without_bounds] {
+        assert_eq!(
+            DdSketch::<f64>::deserialize_with(corrupt, decoder.clone())
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+    }
+
+    // Overflow can produce an infinite sum, but positive observations cannot sum to -infinity.
+    let mut with_sum = only_min;
+    with_sum.push(0x8c);
+    with_sum.extend_from_slice(&10.0_f64.to_le_bytes());
+    with_sum.push(0x84);
+    for sum in [-1.0, f64::NEG_INFINITY] {
+        let mut corrupt = with_sum.clone();
+        corrupt.extend_from_slice(&sum.to_le_bytes());
+        assert_eq!(
+            DdSketch::<f64>::deserialize_with(&corrupt, decoder.clone())
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+        let mut native = rounded.serialize();
+        native[40..48].copy_from_slice(&sum.to_le_bytes());
+        assert_eq!(
+            DdSketch::<f64>::deserialize(&native).unwrap_err().kind(),
+            ErrorKind::InvalidData
+        );
+    }
+    with_sum.extend_from_slice(&f64::INFINITY.to_le_bytes());
+    let overflow = DdSketch::<f64>::deserialize_with(&with_sum, decoder).unwrap();
+    let restored = DdSketch::<f64>::deserialize(&overflow.serialize()).unwrap();
+    assert_eq!(restored.sum(), Some(f64::INFINITY));
+
+    let mut native_zero_no_summary = DdSketch::<f64>::new(0.01).unwrap().serialize();
+    native_zero_no_summary[3] &= !(1 << 4);
+    native_zero_no_summary.extend_from_slice(&0.0_f64.to_le_bytes());
+    native_zero_no_summary.extend_from_slice(&[0x00, 0x00]);
+    assert_eq!(
+        DdSketch::<f64>::deserialize(&native_zero_no_summary)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
 
     // 3. Sign-impossible `f64` compat summaries (positive store non-empty with `max <= 0`, or
     //    negative store non-empty with `min >= 0`) are still rejected with `InvalidData`.
@@ -1604,25 +1705,45 @@ fn reference_fixtures_from_go_and_java_decode_query_merge_and_reencode() {
                     "{filename}"
                 );
 
-                // Merging the reference sketch into a fresh Rust sketch with the same mapping kind
-                // must succeed across Go and Java parameter formulas.
+                // Merging the reference sketch via both `merge` and `merge_datadog_binary` into a
+                // fresh Rust sketch with the same mapping kind must succeed and produce identical
+                // state.
                 let mut rust_peer = DdSketchBuilder::new(0.01)
                     .mapping(case.mapping)
                     .store(store)
                     .build::<f64>()
                     .unwrap();
                 rust_peer.update(42.0);
+                let mut direct_f64 = rust_peer.clone();
                 rust_peer.merge(&decoded_f64).unwrap();
+                direct_f64.merge_datadog_binary(&bytes).unwrap();
                 assert!(
                     (rust_peer.total_weight() - (case.expected_total + 1.0)).abs() <= 1e-12,
+                    "{filename}"
+                );
+                assert_eq!(
+                    direct_f64.total_weight().to_bits(),
+                    rust_peer.total_weight().to_bits(),
+                    "{filename}"
+                );
+                assert_eq!(direct_f64.min_value(), rust_peer.min_value(), "{filename}");
+                assert_eq!(direct_f64.max_value(), rust_peer.max_value(), "{filename}");
+                assert_eq!(
+                    direct_f64.sum().map(f64::to_bits),
+                    rust_peer.sum().map(f64::to_bits),
+                    "{filename}"
+                );
+                assert_eq!(
+                    direct_f64.iter().collect::<Vec<_>>(),
+                    rust_peer.iter().collect::<Vec<_>>(),
                     "{filename}"
                 );
                 if case.expected_total > 0.0 && !case.exact_summary {
                     assert_eq!(rust_peer.min_value(), None, "{filename}");
                 }
 
-                // Integer-weight fixtures also decode with `DdSketch<u64>`, while fractional-weight
-                // fixtures are rejected by `DdSketch<u64>`.
+                // Integer-weight fixtures also decode and merge with `DdSketch<u64>`, while
+                // fractional-weight fixtures are rejected by `DdSketch<u64>`.
                 if case.integer_weights {
                     let decoded_u64 = DdSketch::<u64>::deserialize_with(
                         &bytes,
@@ -1639,6 +1760,20 @@ fn reference_fixtures_from_go_and_java_decode_query_merge_and_reencode() {
                         decoded_f64.quantiles(&ranks).unwrap(),
                         "{filename}"
                     );
+                    let mut u64_peer = DdSketchBuilder::new(0.01)
+                        .mapping(case.mapping)
+                        .store(store)
+                        .build::<u64>()
+                        .unwrap();
+                    u64_peer.update(42.0);
+                    let mut direct_u64 = u64_peer.clone();
+                    u64_peer.merge(&decoded_u64).unwrap();
+                    direct_u64.merge_datadog_binary(&bytes).unwrap();
+                    assert_eq!(
+                        direct_u64.iter().collect::<Vec<_>>(),
+                        u64_peer.iter().collect::<Vec<_>>(),
+                        "{filename}"
+                    );
                 } else {
                     assert_eq!(
                         DdSketch::<u64>::deserialize_with(
@@ -1650,10 +1785,271 @@ fn reference_fixtures_from_go_and_java_decode_query_merge_and_reencode() {
                         ErrorKind::InvalidData,
                         "{filename} should be rejected by u64 decoder"
                     );
+                    let mut u64_peer = DdSketchBuilder::new(0.01)
+                        .mapping(case.mapping)
+                        .store(store)
+                        .build::<u64>()
+                        .unwrap();
+                    assert_eq!(
+                        u64_peer.merge_datadog_binary(&bytes).unwrap_err().kind(),
+                        ErrorKind::InvalidData,
+                        "{filename} should be rejected by u64 merge_datadog_binary"
+                    );
                 }
             }
         }
     }
+}
+
+#[test]
+fn merge_datadog_binary_preserves_f64_weight_grouping() {
+    let mut source = DdSketch::<f64>::default();
+    // Two positive store blocks each contribute one unit to the bin for 1.0.
+    let mut repeated = source.serialize_datadog_binary().unwrap();
+    repeated.extend_from_slice(&[0x09, 1, 0, 0x09, 1, 0]);
+
+    // Collapsing the two lower bins before adding the destination weight changes the median.
+    for (value, weight) in [(2.0, 0.2), (4.0, 1.2), (100.0, 2.5)] {
+        source.update_with_weight(value, weight);
+    }
+    for (store, initial, bytes) in [
+        (StoreKind::default(), 2.0_f64.powi(53), repeated),
+        (
+            StoreKind::CollapsingLowestDense { max_num_bins: 128 },
+            0.1,
+            source.serialize_datadog_binary().unwrap(),
+        ),
+    ] {
+        let mut direct = DdSketchBuilder::new(0.01)
+            .store(store)
+            .build::<f64>()
+            .unwrap();
+        direct.update_with_weight(1.0, initial);
+        let mut expected = direct.clone();
+        let decoded =
+            DdSketch::deserialize_with(&bytes, DatadogDeserializer::binary(store)).unwrap();
+        expected.merge(&decoded).unwrap();
+        direct.merge_datadog_binary(&bytes).unwrap();
+
+        assert_eq!(direct.total_weight(), expected.total_weight());
+        assert_eq!(
+            direct.quantile(0.5).unwrap(),
+            expected.quantile(0.5).unwrap()
+        );
+        assert_eq!(
+            direct.iter().collect::<Vec<_>>(),
+            expected.iter().collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+fn merge_datadog_binary_matches_deserialize_then_merge_and_is_atomic_on_error() {
+    let mappings = [
+        MappingKind::Cubic,
+        MappingKind::Linear,
+        MappingKind::Logarithmic,
+    ];
+    let dst_stores = [
+        StoreKind::CollapsingLowestDense { max_num_bins: 2048 },
+        StoreKind::CollapsingLowestDense { max_num_bins: 16 },
+        StoreKind::CollapsingHighestDense { max_num_bins: 16 },
+        StoreKind::UnboundedDense,
+        StoreKind::Sparse,
+    ];
+
+    for mapping in mappings {
+        // Build diverse partials covering empty, zero-only, unit-sparse, dense-contiguous,
+        // and wide collapsing spans across negative, zero, and positive values.
+        let p_empty = DdSketchBuilder::new(0.01)
+            .mapping(mapping)
+            .store(StoreKind::UnboundedDense)
+            .build::<u64>()
+            .unwrap();
+        let mut p_zero = p_empty.clone();
+        p_zero.update_with_weight(0.0, 5);
+
+        let mut p_sparse = p_empty.clone();
+        for v in [-1e9, -10.0, 0.0, 10.0, 1e9] {
+            p_sparse.update(v);
+        }
+
+        let mut p_dense = p_empty.clone();
+        for i in 0..80 {
+            let v = 1.02_f64.powi(i - 40);
+            p_dense.update_with_weight(-v, (i as u64 % 3) + 1);
+            p_dense.update_with_weight(v, (i as u64 % 5) + 1);
+        }
+
+        let mut p_wide = p_empty.clone();
+        for i in 0..120 {
+            let v = 1.05_f64.powi(i - 60);
+            p_wide.update_with_weight(-v, 2);
+            p_wide.update_with_weight(v, 3);
+        }
+
+        let payloads: Vec<Vec<u8>> = [&p_empty, &p_zero, &p_sparse, &p_dense, &p_wide]
+            .into_iter()
+            .map(|s| s.serialize_datadog_binary().unwrap())
+            .collect();
+
+        for store in dst_stores {
+            for reversed in [false, true] {
+                let mut expected = DdSketchBuilder::new(0.01)
+                    .mapping(mapping)
+                    .store(store)
+                    .build::<u64>()
+                    .unwrap();
+                let mut direct = expected.clone();
+
+                // Exercise post-`reset()` buffer reuse on the destination sketch.
+                expected.update(42.0);
+                expected.reset();
+                direct.update(42.0);
+                direct.reset();
+
+                let iter: Box<dyn Iterator<Item = &Vec<u8>>> = if reversed {
+                    Box::new(payloads.iter().rev())
+                } else {
+                    Box::new(payloads.iter())
+                };
+                for bytes in iter {
+                    let decoded = DdSketch::<u64>::deserialize_with(
+                        bytes,
+                        DatadogDeserializer::binary(store),
+                    )
+                    .unwrap();
+                    expected.merge(&decoded).unwrap();
+                    direct.merge_datadog_binary(bytes).unwrap();
+                }
+
+                assert_eq!(direct.store_kind(), store);
+                assert_eq!(direct.total_weight(), expected.total_weight());
+                assert_eq!(direct.zero_weight(), expected.zero_weight());
+                assert_eq!(direct.min_value(), expected.min_value());
+                assert_eq!(direct.max_value(), expected.max_value());
+                assert_eq!(direct.sum(), expected.sum());
+                assert_eq!(
+                    direct.iter().collect::<Vec<_>>(),
+                    expected.iter().collect::<Vec<_>>()
+                );
+                assert_eq!(
+                    direct.quantiles(&[0.0, 0.25, 0.5, 0.75, 1.0]).unwrap(),
+                    expected.quantiles(&[0.0, 0.25, 0.5, 0.75, 1.0]).unwrap()
+                );
+
+                // Follow-up updates must preserve identical collapse state.
+                for follow_up in [-1e-12, -1e12, 1e-12, 1e12] {
+                    expected.update(follow_up);
+                    direct.update(follow_up);
+                }
+                assert_eq!(
+                    direct.iter().collect::<Vec<_>>(),
+                    expected.iter().collect::<Vec<_>>()
+                );
+            }
+        }
+    }
+
+    // Error contracts and atomicity: malformed bytes return `InvalidData`, incompatible mappings
+    // (even when empty) and combined weight overflow return `InvalidArgument`, and every error
+    // leaves `self` untouched.
+    let mut dst_u64 = DdSketchBuilder::new(0.01)
+        .mapping(MappingKind::Cubic)
+        .build::<u64>()
+        .unwrap();
+    let other_mapping_empty = DdSketchBuilder::new(0.02)
+        .mapping(MappingKind::Cubic)
+        .build::<u64>()
+        .unwrap()
+        .serialize_datadog_binary()
+        .unwrap();
+    assert_eq!(
+        dst_u64
+            .merge_datadog_binary(&other_mapping_empty)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidArgument
+    );
+    assert!(dst_u64.is_empty());
+
+    dst_u64.update_with_weight(10.0, u64::MAX - 5);
+    let snapshot: Vec<_> = dst_u64.iter().collect();
+
+    let mut overflow_src = DdSketchBuilder::new(0.01)
+        .mapping(MappingKind::Cubic)
+        .build::<u64>()
+        .unwrap();
+    overflow_src.update_with_weight(20.0, 6);
+    let overflow_bytes = overflow_src.serialize_datadog_binary().unwrap();
+
+    for (bad_bytes, expected_kind) in [
+        (&[][..], ErrorKind::InvalidData),
+        (
+            &overflow_bytes[..overflow_bytes.len() - 1],
+            ErrorKind::InvalidData,
+        ),
+        (&other_mapping_empty[..], ErrorKind::InvalidArgument),
+        (&overflow_bytes[..], ErrorKind::InvalidArgument),
+    ] {
+        assert_eq!(
+            dst_u64.merge_datadog_binary(bad_bytes).unwrap_err().kind(),
+            expected_kind
+        );
+        assert_eq!(dst_u64.total_weight(), u64::MAX - 5);
+        assert_eq!(dst_u64.min_value(), Some(10.0));
+        assert_eq!(dst_u64.max_value(), Some(10.0));
+        assert_eq!(dst_u64.iter().collect::<Vec<_>>(), snapshot);
+    }
+
+    // `f64` combined weight overflow returns `InvalidArgument` without mutating `self`.
+    let mut dst_f64 = DdSketch::<f64>::new(0.01).unwrap();
+    dst_f64.update_with_weight(10.0, f64::MAX * 0.75);
+    let mut src_f64 = DdSketch::<f64>::new(0.01).unwrap();
+    src_f64.update_with_weight(20.0, f64::MAX * 0.75);
+    let src_f64_bytes = src_f64.serialize_datadog_binary().unwrap();
+    assert_eq!(
+        dst_f64
+            .merge_datadog_binary(&src_f64_bytes)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidArgument
+    );
+    assert_eq!(dst_f64.total_weight(), f64::MAX * 0.75);
+    assert_eq!(dst_f64.max_value(), Some(10.0));
+
+    // Wide single-image compat span (> MAX_DENSE_BINS) is rejected on `UnboundedDense` with
+    // `InvalidData` while succeeding on `Sparse`.
+    let tight_gamma = (1.0 + 1e-6_f64) / (1.0 - 1e-6_f64);
+    let mut wide_ref = compat_mapping_header(0x02, tight_gamma, 0.0);
+    wide_ref.extend_from_slice(&[0x09, 0x02]);
+    encode_test_varint(&mut wide_ref, -40_000_000);
+    encode_test_varint(&mut wide_ref, 80_000_000);
+
+    let mut dst_unbounded = DdSketchBuilder::new(1e-6)
+        .mapping(MappingKind::Logarithmic)
+        .store(StoreKind::UnboundedDense)
+        .build::<u64>()
+        .unwrap();
+    dst_unbounded.update(1.0);
+    assert_eq!(
+        dst_unbounded
+            .merge_datadog_binary(&wide_ref)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+    assert_eq!(dst_unbounded.total_weight(), 1);
+
+    let mut dst_sparse = DdSketchBuilder::new(1e-6)
+        .mapping(MappingKind::Logarithmic)
+        .store(StoreKind::Sparse)
+        .build::<u64>()
+        .unwrap();
+    dst_sparse.update(1.0);
+    dst_sparse.merge_datadog_binary(&wide_ref).unwrap();
+    assert_eq!(dst_sparse.total_weight(), 3);
+    assert_eq!(dst_sparse.min_value(), None);
 }
 
 fn compat_mapping_header(flag: u8, gamma: f64, offset: f64) -> Vec<u8> {

@@ -15,10 +15,34 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use benchmarks::Bencher;
+use datasketches::hll::HllSketch;
+use datasketches::hll::HllType;
+
 mod aggregation;
 mod serde;
 mod union;
 mod update;
+
+// Dense HLL8 sketches use 16,384 one-byte registers.
+const LG_K: u8 = 14;
+
+fn hll8() -> HllSketch {
+    HllSketch::new(LG_K, HllType::Hll8).unwrap()
+}
+
+fn bench_estimate(bencher: Bencher, expected: usize, operation: impl Fn() -> f64) {
+    let expected = expected as f64;
+    bencher.bench_local(|| {
+        let estimate = operation();
+        // Allow for estimation error while checking for missing inputs or partials.
+        assert!(
+            (estimate - expected).abs() < 0.06 * expected,
+            "{estimate} vs {expected}"
+        );
+        estimate
+    });
+}
 
 pub fn register(runner: &mut benchmarks::Runner) {
     aggregation::register(runner);

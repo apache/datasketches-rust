@@ -97,8 +97,8 @@ where
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if a non-empty input has a different seed hash or a duplicate
-    /// hash is encountered while building the result. An error leaves the intersection unchanged.
+    /// Returns `InvalidArgument` if a non-empty input has a different seed hash or a duplicate hash
+    /// is encountered while building the result. An error leaves the intersection unchanged.
     pub fn update<'a>(
         &mut self,
         sketch: impl Into<TupleSketchView<'a, Summary>>,

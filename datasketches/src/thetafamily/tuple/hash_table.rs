@@ -78,8 +78,8 @@ impl<S> SketchEntry for TupleEntry<S> {
 }
 
 impl<S> TupleHashTable<S> {
-    /// Applies the update only if the key passes theta screening. A new summary is initialized
-    /// and updated before insertion, since insertion can immediately rebuild the table.
+    /// Applies the update only if the key passes theta screening. A new summary is initialized and
+    /// updated before insertion, since insertion can immediately rebuild the table.
     pub fn update(
         &mut self,
         key: impl Hash,

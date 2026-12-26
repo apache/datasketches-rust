@@ -39,19 +39,19 @@ rust-version = "1.86.0"
 datasketches = { path = "datasketches" }
 
 # Crates.io dependencies
+cargo_metadata = { version = "0.23.1" }
 clap = { version = "4.6.5", features = ["derive"] }
+flate2 = { version = "1.1.9", default-features = false, features = ["zlib-rs"] }
 googletest = { version = "0.14.3" }
 insta = { version = "1.48.0" }
-cargo_metadata = { version = "0.23.1" }
 quickcheck = { version = "1.1.0", default-features = false }
 rand = { version = "0.10.0" }
-which = { version = "8.0.5" }
-flate2 = { version = "1.1.9", default-features = false, features = ["zlib-rs"] }
 tar = { version = "0.4.46", default-features = false }
 ureq = { version = "3.3.0", default-features = false, features = [
   "rustls",
   "socks-proxy",
 ] }
+which = { version = "8.0.5" }
 
 [workspace.lints.rust]
 unknown_lints = "deny"
@@ -61,5 +61,5 @@ unused_must_use = "deny"
 [workspace.lints.clippy]
 dbg_macro = "deny"
 
-too_many_arguments = "allow"
 needless_range_loop = "allow"
+too_many_arguments = "allow"

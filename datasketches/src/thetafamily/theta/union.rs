@@ -44,8 +44,7 @@ impl ThetaUnion {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if a non-empty `sketch` has a different seed hash from this
-    /// union.
+    /// Returns `InvalidArgument` if a non-empty `sketch` has a different seed hash from this union.
     pub fn update<'a>(&mut self, sketch: impl Into<ThetaSketchView<'a>>) -> Result<(), Error> {
         self.state.update(sketch.into(), |_, _| {})
     }
@@ -76,8 +75,8 @@ impl ThetaUnion {
     /// to uncompressed canonical encoding for empty sketches, zero-entry estimation sketches, and
     /// exact singletons.
     ///
-    /// The serialized data can be read by other DataSketches implementations.
-    /// Use [`CompactThetaSketch::deserialize_frame`] to read concatenated sketches.
+    /// The serialized data can be read by other DataSketches implementations. Use
+    /// [`CompactThetaSketch::deserialize_frame`] to read concatenated sketches.
     ///
     /// # Examples
     ///

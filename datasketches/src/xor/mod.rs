@@ -17,8 +17,8 @@
 
 //! XOR filters for immutable probabilistic set membership.
 //!
-//! Use [`XorFilterBuilder`] to build a filter from values or precomputed hashes. A negative
-//! query result rules out membership. A positive result may be a false positive.
+//! Use [`XorFilterBuilder`] to build a filter from values or precomputed hashes. A negative query
+//! result rules out membership. A positive result may be a false positive.
 //!
 //! # Cross-language hashing
 //!
@@ -29,8 +29,8 @@
 //! * Use [`canonical_float`](crate::hash::value::canonical_float) for floating-point values.
 //! * Use [`raw_bytes`](crate::hash::value::raw_bytes) for UTF-8 strings and byte slices.
 //!
-//! Skip empty strings and byte slices when building the filter. For these inputs, return
-//! `false` without querying the filter.
+//! Skip empty strings and byte slices when building the filter. For these inputs, return `false`
+//! without querying the filter.
 //!
 //! Value-based APIs use xxHash64 with seed `0`. For precomputed hashes, use the same hash function
 //! when building and querying the filter, and use the precomputed-hash APIs throughout.
