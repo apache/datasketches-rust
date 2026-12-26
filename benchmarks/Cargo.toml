@@ -47,6 +47,7 @@ datasketches = { workspace = true, features = [
 ] }
 rand = { workspace = true }
 
+simple_hll = { version = "0.0.7", default-features = false }
 xorf = { version = "0.13.0", default-features = false }
 
 [lib]
