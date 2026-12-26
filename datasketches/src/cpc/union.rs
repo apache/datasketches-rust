@@ -89,7 +89,6 @@ use crate::hash::compute_seed_hash;
 /// Union operator for CPC sketches.
 #[derive(Clone)]
 pub struct CpcUnion {
-    lg_max_k: u8,
     // Effective precision can decrease when merging a smaller sketch.
     lg_k: u8,
     seed: u64,
@@ -137,17 +136,7 @@ impl CpcUnion {
     pub fn with_seed(lg_k: u8, seed: u64) -> Result<Self, Error> {
         let sketch = CpcSketch::with_seed(lg_k, seed)?;
         let state = UnionState::Accumulator(sketch);
-        Ok(Self {
-            lg_max_k: lg_k,
-            lg_k,
-            seed,
-            state,
-        })
-    }
-
-    /// Returns the maximum `lg_k` configured at construction.
-    pub fn lg_max_k(&self) -> u8 {
-        self.lg_max_k
+        Ok(Self { lg_k, seed, state })
     }
 
     /// Returns the current `lg_k`.
@@ -219,30 +208,6 @@ impl CpcUnion {
                 num_std_dev,
             ),
         }
-    }
-
-    /// Clears the union and restores its original `lg_k` while preserving the seed.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use datasketches::cpc::CpcSketch;
-    /// use datasketches::cpc::CpcUnion;
-    ///
-    /// let mut sketch = CpcSketch::new(10).unwrap();
-    /// sketch.update("apple");
-    /// let mut union = CpcUnion::new(12).unwrap();
-    /// union.update(&sketch).unwrap();
-    /// assert_eq!(union.lg_k(), 10);
-    ///
-    /// union.reset();
-    /// assert!(union.is_empty());
-    /// assert_eq!(union.lg_k(), union.lg_max_k());
-    /// ```
-    pub fn reset(&mut self) {
-        self.lg_k = self.lg_max_k;
-        self.state =
-            UnionState::Accumulator(CpcSketch::with_seed(self.lg_max_k, self.seed).unwrap());
     }
 
     /// Returns the union result as a new sketch.
@@ -516,7 +481,6 @@ impl fmt::Debug for CpcUnion {
         };
 
         f.debug_struct("CpcUnion")
-            .field("lg_max_k", &self.lg_max_k)
             .field("lg_k", &self.lg_k())
             .field("seed", &self.seed)
             .field("state", &state)

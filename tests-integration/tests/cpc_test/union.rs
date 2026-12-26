@@ -58,35 +58,6 @@ fn union_queries_match_exported_sketch() {
 }
 
 #[test]
-fn reset_restores_precision_and_preserves_seed() {
-    for items in [8, 2_048] {
-        let mut sketch = CpcSketch::with_seed(8, 123).unwrap();
-        for value in 0..items {
-            sketch.update(value);
-        }
-        let mut union = CpcUnion::with_seed(10, 123).unwrap();
-        union.update(&sketch).unwrap();
-        assert_eq!(union.lg_k(), 8);
-        assert_eq!(union.lg_max_k(), 10);
-
-        union.reset();
-        assert!(union.is_empty());
-        assert_eq!(union.estimate(), 0.0);
-        assert_eq!(union.lg_k(), 10);
-        let error = union.update(&CpcSketch::new(10).unwrap()).unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
-
-        let mut fresh = CpcSketch::with_seed(10, 123).unwrap();
-        fresh.update(-1);
-        union.update(&fresh).unwrap();
-        assert_eq!(union.estimate(), 1.0);
-        union.update(&sketch).unwrap();
-        assert_eq!(union.lg_k(), 8);
-        assert!(union.estimate() > 1.0);
-    }
-}
-
-#[test]
 fn test_two_values() {
     let mut sketch = CpcSketch::new(11).unwrap();
     sketch.update(1);
