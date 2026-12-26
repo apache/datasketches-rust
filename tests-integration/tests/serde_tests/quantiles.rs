@@ -24,8 +24,8 @@ use datasketches::common::SearchCriteria;
 use datasketches::error::ErrorKind;
 use datasketches::quantiles::QuantilesDeserializer;
 use datasketches::quantiles::QuantilesSketch;
+use tests_integration::NumericString;
 
-use crate::NumericString;
 use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 

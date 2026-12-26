@@ -30,49 +30,15 @@ use googletest::prelude::ge;
 use googletest::prelude::le;
 use googletest::prelude::lt;
 use googletest::prelude::near;
+use tests_integration::HLL_TYPES;
+use tests_integration::assert_hll_sketches_eq;
 
 use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
-fn canonical_hll_bytes(sketch: &HllSketch) -> Vec<u8> {
-    let mut bytes = sketch.serialize();
-    bytes[4] = 0; // lg_arr depends on table history / compact vs updatable form
-    let trailing_offset = match bytes[7] & 0x3 {
-        // Set mode stores open-addressing coupons after the 12-byte preamble.
-        1 => Some(12),
-        // HLL4 stores auxiliary exception coupons after the 40-byte preamble and 4-bit nibbles.
-        2 if sketch.target_type() == HllType::Hll4 => {
-            Some(40 + (1usize << (sketch.lg_config_k() - 1)))
-        }
-        _ => None,
-    };
-    if let Some(offset) = trailing_offset {
-        let mut coupons: Vec<u32> = bytes[offset..]
-            .chunks_exact(4)
-            .map(|chunk| u32::from_le_bytes(chunk.try_into().unwrap()))
-            .collect();
-        coupons.sort_unstable();
-        for (dst, coupon) in bytes[offset..].chunks_exact_mut(4).zip(coupons) {
-            dst.copy_from_slice(&coupon.to_le_bytes());
-        }
-    }
-    bytes
-}
-
-fn assert_hll_sketches_eq(actual: &HllSketch, expected: &HllSketch, context: &str) {
-    assert_eq!(actual.lg_config_k(), expected.lg_config_k(), "{context}");
-    assert_eq!(actual.target_type(), expected.target_type(), "{context}");
-    assert_eq!(actual.is_empty(), expected.is_empty(), "{context}");
-    assert_eq!(
-        canonical_hll_bytes(actual),
-        canonical_hll_bytes(expected),
-        "{context}"
-    );
-}
-
 #[test]
 fn union_serialization_preserves_result_and_subsequent_updates() {
-    for hll_type in [HllType::Hll4, HllType::Hll6, HllType::Hll8] {
+    for hll_type in HLL_TYPES {
         for count in [0, 4, 100, 10_000_u64] {
             let mut source = HllSketch::new(12, hll_type).unwrap();
             for value in 0..count {
@@ -100,7 +66,7 @@ fn union_serialization_preserves_result_and_subsequent_updates() {
                 );
 
                 union.reset();
-                for target_type in [HllType::Hll4, HllType::Hll6, HllType::Hll8] {
+                for target_type in HLL_TYPES {
                     let empty = HllSketch::deserialize(&union.serialize(target_type)).unwrap();
                     assert!(empty.is_empty());
                     assert_eq!(empty.target_type(), target_type);
@@ -172,7 +138,7 @@ fn union_serialization_handles_all_modes_and_target_types() {
         for value in 0..count {
             union.update_value(value);
         }
-        for target_type in [HllType::Hll4, HllType::Hll6, HllType::Hll8] {
+        for target_type in HLL_TYPES {
             assert_union_matches_sketch(&union, target_type, true);
         }
     }
@@ -192,7 +158,7 @@ fn union_serialization_cold_and_warm_composite_states_match() {
         union
     };
 
-    for target_type in [HllType::Hll4, HllType::Hll6, HllType::Hll8] {
+    for target_type in HLL_TYPES {
         // Cold: serialize before calling any estimate or to_sketch on this union.
         let cold_union = build_composite_union();
         let cold_bytes = cold_union.serialize(target_type);
@@ -217,7 +183,7 @@ fn union_serialization_handles_downsampled_unions() {
     let mut hip_downsampled = HllUnion::new(10).unwrap();
     hip_downsampled.update(&wide);
     assert_eq!(hip_downsampled.lg_config_k(), 10);
-    for target_type in [HllType::Hll4, HllType::Hll6, HllType::Hll8] {
+    for target_type in HLL_TYPES {
         assert_union_matches_sketch(&hip_downsampled, target_type, true);
     }
 
@@ -230,7 +196,7 @@ fn union_serialization_handles_downsampled_unions() {
     ooo_downsampled.update(&wide);
     ooo_downsampled.update(&narrow);
     assert_eq!(ooo_downsampled.lg_config_k(), 8);
-    for target_type in [HllType::Hll4, HllType::Hll6, HllType::Hll8] {
+    for target_type in HLL_TYPES {
         assert_union_matches_sketch(&ooo_downsampled, target_type, true);
     }
 }
@@ -273,7 +239,7 @@ fn union_serialization_hll4_handles_shifted_cur_min_and_multi_aux() {
         assert_eq!(hll4_bytes[..dense_end], expected_hll4_bytes[..dense_end]);
         assert_eq!(hll4_bytes.len(), expected_hll4_bytes.len());
 
-        for target_type in [HllType::Hll4, HllType::Hll6, HllType::Hll8] {
+        for target_type in HLL_TYPES {
             assert_union_matches_sketch(union, target_type, target_type != HllType::Hll4);
         }
     }
@@ -365,7 +331,7 @@ fn test_sketch_file(path: PathBuf, expected_cardinality: usize, expected_lg_k: u
 #[test]
 fn test_update_after_deserialize_list_mode() {
     const LG_K: u8 = 11;
-    for hll_type in [HllType::Hll4, HllType::Hll6, HllType::Hll8] {
+    for hll_type in HLL_TYPES {
         let mut sketch = HllSketch::new(LG_K, hll_type).unwrap();
         sketch.update(1u64);
 
@@ -408,7 +374,7 @@ fn coupon_mode_sizes_are_validated_before_allocating() {
 
 #[test]
 fn hll_mode_round_trip_preserves_registers_and_rejects_truncation() {
-    for hll_type in [HllType::Hll4, HllType::Hll6, HllType::Hll8] {
+    for hll_type in HLL_TYPES {
         let mut sketch = HllSketch::new(12, hll_type).unwrap();
         for value in 0..10_000 {
             sketch.update(value);

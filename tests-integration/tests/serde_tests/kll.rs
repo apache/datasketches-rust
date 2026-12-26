@@ -15,8 +15,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use std::fmt::Debug;
 use std::fs;
-use std::path::PathBuf;
 
 use datasketches::codec::BytesReader;
 use datasketches::codec::BytesWriter;
@@ -25,12 +25,13 @@ use datasketches::common::NonNanFloat;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
 use datasketches::kll::KllSketch;
+use tests_integration::KLL_DEFAULT_K as DEFAULT_K;
+use tests_integration::NumericString;
 
-use crate::NumericString;
 use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
-const DEFAULT_K: u16 = 200;
+const SIZES: [u64; 8] = [0, 1, 10, 100, 1_000, 10_000, 100_000, 1_000_000];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Record {
@@ -52,381 +53,72 @@ impl Value for Record {
     }
 }
 
-fn test_f32_file(path: PathBuf, expected_n: usize) {
-    let bytes = fs::read(&path).unwrap();
-    let sketch = KllSketch::<NonNanFloat<f32>>::deserialize(&bytes)
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+fn check_snapshot<T: Clone + Ord + Value + Debug>(
+    language: &str,
+    item_type: &str,
+    n: u64,
+    item: impl Fn(u64) -> T,
+) {
+    let filename = format!("kll_{item_type}_n{n}_{language}.sk");
+    let path = serialization_test_data(&format!("{language}_generated_files"), &filename);
+    let bytes = fs::read(path).unwrap();
+    let sketch =
+        KllSketch::<T>::deserialize(&bytes).unwrap_or_else(|error| panic!("{filename}: {error}"));
 
-    assert_eq!(sketch.k(), DEFAULT_K, "wrong k in {}", path.display());
-    assert_eq!(
-        sketch.total_weight() as usize,
-        expected_n,
-        "wrong n in {}",
-        path.display()
-    );
-    assert_eq!(
-        sketch.is_estimation_mode(),
-        expected_n > DEFAULT_K as usize,
-        "wrong estimation mode in {}",
-        path.display()
-    );
-    assert_eq!(
-        sketch.is_empty(),
-        expected_n == 0,
-        "wrong empty flag in {}",
-        path.display()
-    );
-
-    if expected_n == 0 {
-        assert!(sketch.min_item().is_none(), "min should be None");
-        assert!(sketch.max_item().is_none(), "max should be None");
-    } else {
-        assert_eq!(
-            sketch.min_item().map(|value| **value),
-            Some(1.0),
-            "min item mismatch in {}",
-            path.display()
-        );
-        assert_eq!(
-            sketch.max_item().map(|value| **value),
-            Some(expected_n as f32),
-            "max item mismatch in {}",
-            path.display()
-        );
-    }
-
-    assert_eq!(sketch.serialize(), bytes, "roundtrip: {}", path.display());
-}
-
-fn test_f64_file(path: PathBuf, expected_n: usize) {
-    let bytes = fs::read(&path).unwrap();
-    let sketch = KllSketch::<NonNanFloat<f64>>::deserialize(&bytes)
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-
-    assert_eq!(sketch.k(), DEFAULT_K, "wrong k in {}", path.display());
-    assert_eq!(
-        sketch.total_weight() as usize,
-        expected_n,
-        "wrong n in {}",
-        path.display()
-    );
+    assert_eq!(sketch.k(), DEFAULT_K, "{filename}");
+    assert_eq!(sketch.total_weight(), n, "{filename}");
     assert_eq!(
         sketch.is_estimation_mode(),
-        expected_n > DEFAULT_K as usize,
-        "wrong estimation mode in {}",
-        path.display()
+        n > u64::from(DEFAULT_K),
+        "{filename}"
+    );
+    assert_eq!(sketch.is_empty(), n == 0, "{filename}");
+    assert_eq!(
+        sketch.min_item(),
+        (n > 0).then(|| item(1)).as_ref(),
+        "{filename}"
     );
     assert_eq!(
-        sketch.is_empty(),
-        expected_n == 0,
-        "wrong empty flag in {}",
-        path.display()
+        sketch.max_item(),
+        (n > 0).then(|| item(n)).as_ref(),
+        "{filename}"
     );
-
-    if expected_n == 0 {
-        assert!(sketch.min_item().is_none(), "min should be None");
-        assert!(sketch.max_item().is_none(), "max should be None");
-    } else {
-        assert_eq!(
-            sketch.min_item().map(|value| **value),
-            Some(1.0),
-            "min item mismatch in {}",
-            path.display()
-        );
-        assert_eq!(
-            sketch.max_item().map(|value| **value),
-            Some(expected_n as f64),
-            "max item mismatch in {}",
-            path.display()
-        );
-    }
-
-    assert_eq!(sketch.serialize(), bytes, "roundtrip: {}", path.display());
+    assert_eq!(sketch.serialize(), bytes, "{filename}");
 }
 
-fn test_i64_file(path: PathBuf, expected_n: usize) {
-    let bytes = fs::read(&path).unwrap();
-    let sketch = KllSketch::<i64>::deserialize(&bytes)
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-
-    assert_eq!(sketch.k(), DEFAULT_K, "wrong k in {}", path.display());
-    assert_eq!(
-        sketch.total_weight() as usize,
-        expected_n,
-        "wrong n in {}",
-        path.display()
-    );
-    assert_eq!(
-        sketch.is_estimation_mode(),
-        expected_n > DEFAULT_K as usize,
-        "wrong estimation mode in {}",
-        path.display()
-    );
-    assert_eq!(
-        sketch.is_empty(),
-        expected_n == 0,
-        "wrong empty flag in {}",
-        path.display()
-    );
-
-    if expected_n == 0 {
-        assert!(sketch.min_item().is_none(), "min should be None");
-        assert!(sketch.max_item().is_none(), "max should be None");
-    } else {
-        assert_eq!(
-            sketch.min_item().cloned(),
-            Some(1),
-            "min item mismatch in {}",
-            path.display()
-        );
-        assert_eq!(
-            sketch.max_item().cloned(),
-            Some(expected_n as i64),
-            "max item mismatch in {}",
-            path.display()
-        );
-    }
-
-    assert_eq!(sketch.serialize(), bytes, "roundtrip: {}", path.display());
-}
-
-fn test_string_file(path: PathBuf, expected_n: usize) {
-    let bytes = fs::read(&path).unwrap();
-    let sketch = KllSketch::<NumericString>::deserialize(&bytes)
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-
-    assert_eq!(sketch.k(), DEFAULT_K, "wrong k in {}", path.display());
-    assert_eq!(
-        sketch.total_weight() as usize,
-        expected_n,
-        "wrong n in {}",
-        path.display()
-    );
-    assert_eq!(
-        sketch.is_estimation_mode(),
-        expected_n > DEFAULT_K as usize,
-        "wrong estimation mode in {}",
-        path.display()
-    );
-    assert_eq!(
-        sketch.is_empty(),
-        expected_n == 0,
-        "wrong empty flag in {}",
-        path.display()
-    );
-
-    if expected_n == 0 {
-        assert!(sketch.min_item().is_none(), "min should be None");
-        assert!(sketch.max_item().is_none(), "max should be None");
-    } else {
-        let min_item = sketch.min_item().expect("missing min item");
-        let max_item = sketch.max_item().expect("missing max item");
-        assert_eq!(
-            min_item.number(),
-            1,
-            "min item mismatch in {}",
-            path.display()
-        );
-        assert_eq!(
-            max_item.number(),
-            expected_n as u64,
-            "max item mismatch in {}",
-            path.display()
-        );
-    }
-
-    assert_eq!(sketch.serialize(), bytes, "roundtrip: {}", path.display());
-}
-
-#[test]
-fn test_java_kll_float_compatibility() {
-    let test_cases = [0, 1, 10, 100, 1000, 10000, 100000, 1000000];
-    for n in test_cases {
-        let filename = format!("kll_float_n{n}_java.sk");
-        let path = serialization_test_data("java_generated_files", &filename);
-        test_f32_file(path, n);
-    }
-}
-
-#[test]
-fn test_java_kll_double_compatibility() {
-    let test_cases = [0, 1, 10, 100, 1000, 10000, 100000, 1000000];
-    for n in test_cases {
-        let filename = format!("kll_double_n{n}_java.sk");
-        let path = serialization_test_data("java_generated_files", &filename);
-        test_f64_file(path, n);
-    }
-}
-
-#[test]
-fn test_java_kll_long_compatibility() {
-    let test_cases = [0, 1, 10, 100, 1000, 10000, 100000, 1000000];
-    for n in test_cases {
-        let filename = format!("kll_long_n{n}_java.sk");
-        let path = serialization_test_data("java_generated_files", &filename);
-        test_i64_file(path, n);
-    }
-}
-
-#[test]
-fn test_java_kll_string_compatibility() {
-    let test_cases = [0, 1, 10, 100, 1000, 10000, 100000, 1000000];
-    for n in test_cases {
-        let filename = format!("kll_string_n{n}_java.sk");
-        let path = serialization_test_data("java_generated_files", &filename);
-        test_string_file(path, n);
-    }
-}
-
-#[test]
-fn test_cpp_kll_float_compatibility() {
-    let test_cases = [0, 1, 10, 100, 1000, 10000, 100000, 1000000];
-    for n in test_cases {
-        let filename = format!("kll_float_n{n}_cpp.sk");
-        let path = serialization_test_data("cpp_generated_files", &filename);
-        test_f32_file(path, n);
-    }
-}
-
-#[test]
-fn test_cpp_kll_double_compatibility() {
-    let test_cases = [0, 1, 10, 100, 1000, 10000, 100000, 1000000];
-    for n in test_cases {
-        let filename = format!("kll_double_n{n}_cpp.sk");
-        let path = serialization_test_data("cpp_generated_files", &filename);
-        test_f64_file(path, n);
-    }
-}
-
-#[test]
-fn test_cpp_kll_long_compatibility() {
-    let test_cases = [0, 1, 10, 100, 1000, 10000, 100000, 1000000];
-    for n in test_cases {
-        let filename = format!("kll_long_n{n}_cpp.sk");
-        let path = serialization_test_data("cpp_generated_files", &filename);
-        test_i64_file(path, n);
-    }
-}
-
-#[test]
-fn test_cpp_kll_string_compatibility() {
-    let test_cases = [0, 1, 10, 100, 1000, 10000, 100000, 1000000];
-    for n in test_cases {
-        let filename = format!("kll_string_n{n}_cpp.sk");
-        let path = serialization_test_data("cpp_generated_files", &filename);
-        test_string_file(path, n);
-    }
-}
-
-#[test]
-fn test_go_kll_float_compatibility() {
-    for n in [0, 1, 10, 100, 1000, 10000, 100000, 1000000] {
-        let path = serialization_test_data("go_generated_files", &format!("kll_float_n{n}_go.sk"));
-        test_f32_file(path, n);
-    }
-}
-
-#[test]
-fn test_go_kll_double_compatibility() {
-    for n in [0, 1, 10, 100, 1000, 10000, 100000, 1000000] {
-        let path = serialization_test_data("go_generated_files", &format!("kll_double_n{n}_go.sk"));
-        test_f64_file(path, n);
-    }
-}
-
-#[test]
-fn test_go_kll_long_compatibility() {
-    for n in [0, 1, 10, 100, 1000, 10000, 100000, 1000000] {
-        let path = serialization_test_data("go_generated_files", &format!("kll_long_n{n}_go.sk"));
-        test_i64_file(path, n);
-    }
-}
-
-#[test]
-fn test_go_kll_string_compatibility() {
-    for n in [0, 1, 10, 100, 1000, 10000, 100000, 1000000] {
-        let path = serialization_test_data("go_generated_files", &format!("kll_string_n{n}_go.sk"));
-        test_string_file(path, n);
-    }
-}
-
-#[test]
-fn test_rust_kll_float_compatibility() {
-    for n in [0, 1, 10, 100, 1000, 10000, 100000, 1000000] {
-        let path =
-            serialization_test_data("rust_generated_files", &format!("kll_float_n{n}_rust.sk"));
-        test_f32_file(path, n);
-    }
-}
-
-#[test]
-fn test_rust_kll_double_compatibility() {
-    for n in [0, 1, 10, 100, 1000, 10000, 100000, 1000000] {
-        let path =
-            serialization_test_data("rust_generated_files", &format!("kll_double_n{n}_rust.sk"));
-        test_f64_file(path, n);
-    }
-}
-
-#[test]
-fn test_rust_kll_long_compatibility() {
-    for n in [0, 1, 10, 100, 1000, 10000, 100000, 1000000] {
-        let path =
-            serialization_test_data("rust_generated_files", &format!("kll_long_n{n}_rust.sk"));
-        test_i64_file(path, n);
-    }
-}
-
-#[test]
-fn test_rust_kll_string_compatibility() {
-    for n in [0, 1, 10, 100, 1000, 10000, 100000, 1000000] {
-        let filename = format!("kll_string_n{n}_rust.sk");
-        let path = serialization_test_data("rust_generated_files", &filename);
-        let bytes = fs::read(&path).unwrap();
-        let sketch = KllSketch::<String>::deserialize(&bytes)
-            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-
-        assert_eq!(sketch.k(), DEFAULT_K, "wrong k in {}", path.display());
-        assert_eq!(
-            sketch.total_weight() as usize,
-            n,
-            "wrong n in {}",
-            path.display()
-        );
-        assert_eq!(
-            sketch.is_estimation_mode(),
-            n > DEFAULT_K as usize,
-            "wrong estimation mode in {}",
-            path.display()
-        );
-        assert_eq!(
-            sketch.is_empty(),
-            n == 0,
-            "wrong empty flag in {}",
-            path.display()
-        );
-
-        if n == 0 {
-            assert!(sketch.min_item().is_none(), "min should be None");
-            assert!(sketch.max_item().is_none(), "max should be None");
-        } else {
-            let width = n.to_string().len();
-            assert_eq!(
-                sketch.min_item(),
-                Some(&format!("{:>width$}", 1)),
-                "min item mismatch in {}",
-                path.display()
-            );
-            assert_eq!(
-                sketch.max_item(),
-                Some(&n.to_string()),
-                "max item mismatch in {}",
-                path.display()
-            );
+fn check_snapshots<T: Clone + Ord + Value + Debug>(item_type: &str, item: impl Fn(u64) -> T) {
+    for language in ["cpp", "go", "java", "rust"] {
+        for n in SIZES {
+            check_snapshot(language, item_type, n, &item);
         }
-        assert_eq!(sketch.serialize(), bytes, "roundtrip: {}", path.display());
+    }
+}
 
-        test_string_file(path, n);
+#[test]
+fn reads_float_snapshots() {
+    check_snapshots("float", |i| NonNanFloat::<f32>::new(i as f32).unwrap());
+}
+
+#[test]
+fn reads_double_snapshots() {
+    check_snapshots("double", |i| NonNanFloat::<f64>::new(i as f64).unwrap());
+}
+
+#[test]
+fn reads_long_snapshots() {
+    check_snapshots("long", |i| i as i64);
+}
+
+#[test]
+fn reads_numeric_string_snapshots() {
+    check_snapshots("string", |i| NumericString(i.to_string()));
+}
+
+#[test]
+fn reads_rust_string_snapshots_in_lexicographic_order() {
+    for n in SIZES {
+        let width = n.to_string().len();
+        check_snapshot("rust", "string", n, |i| format!("{i:>width$}"));
     }
 }
 

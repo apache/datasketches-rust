@@ -27,20 +27,13 @@ use googletest::assert_that;
 use googletest::prelude::anything;
 use googletest::prelude::err;
 use googletest::prelude::ok;
+use tests_integration::ReqF32;
+use tests_integration::ReqF64;
+use tests_integration::req_f32;
+use tests_integration::req_f64;
 
 use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
-
-type ReqF32 = NonNanFloat<f32>;
-type ReqF64 = NonNanFloat<f64>;
-
-fn req_f32(value: f32) -> ReqF32 {
-    NonNanFloat::<f32>::new(value).unwrap()
-}
-
-fn req_f64(value: f64) -> ReqF64 {
-    NonNanFloat::<f64>::new(value).unwrap()
-}
 
 // ---------- Rust ↔ Rust round-trip ----------
 

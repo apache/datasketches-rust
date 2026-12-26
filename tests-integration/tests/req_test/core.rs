@@ -31,11 +31,10 @@ use googletest::prelude::err;
 use googletest::prelude::lt;
 use googletest::prelude::near;
 use googletest::prelude::none;
-
-use super::ReqF32;
-use super::ReqF64;
-use super::req_f32;
-use super::req_f64;
+use tests_integration::ReqF32;
+use tests_integration::ReqF64;
+use tests_integration::req_f32;
+use tests_integration::req_f64;
 
 #[test]
 fn empty_sketch_has_default_state_and_absent_queries() {

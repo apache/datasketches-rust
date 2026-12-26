@@ -36,7 +36,7 @@ Use the shared [deslopify skill](.agents/skills/deslopify/SKILL.md) to survey Da
 
 ## Testing
 
-End-to-end tests live in the standalone `tests-integration` crate, which depends on `datasketches` with every sketch feature enabled. Unit tests that require private implementation access remain next to the library code.
+End-to-end tests live in the standalone `tests-integration` crate, which depends on `datasketches` with every sketch feature enabled. Put helpers and constants shared across test targets in `tests-integration/src` and import them through `tests_integration`. Unit tests that require private implementation access remain next to the library code.
 
 ### Test Design and Restraint
 
@@ -52,7 +52,7 @@ Non-serialization tests are grouped into one directory-style integration-test ta
 
 ### Serialization Compatibility and Snapshots
 
-Cargo discovers `tests-integration/tests/serde_tests.rs`, which aggregates per-sketch modules under `tests-integration/tests/serde_tests/<sketch>.rs`. Shared path handling belongs in `serde_tests.rs`, and fixtures belong in subdirectories under `tests-integration/tests/serde_tests`.
+The `serde_tests` target uses `tests-integration/tests/serde_tests/main.rs` for shared fixture paths and module declarations. Keep per-sketch tests in `tests-integration/tests/serde_tests/<sketch>.rs` and fixtures in subdirectories of the same directory.
 
 Serialization tests use cross-language snapshots from a pinned revision of [`apache/datasketches-tck`](https://github.com/apache/datasketches-tck) (`cpp`, `go`, `java`) together with locally generated Rust snapshots from `datagen` (`rust`). Run `cargo x prepare-testdata` (or specify individual languages such as `cargo x prepare-testdata rust`) to populate the gitignored `tests-integration/tests/serde_tests/<lang>_generated_files` directories. Run it before the first test run and whenever the pinned TCK revision or Rust serialization behavior changes. Preparing `cpp`, `go`, or `java` requires network access; `cargo x prepare-testdata rust` runs offline.
 

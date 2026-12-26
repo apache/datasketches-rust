@@ -15,55 +15,28 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use std::cmp::Ordering;
+mod aod;
+mod aos;
+mod bloom;
+mod countmin;
+mod cpc;
+mod ddsketch;
+mod density;
+mod frequencies;
+mod hll;
+mod kll;
+mod quantiles;
+mod req;
+mod tdigest;
+mod theta;
+mod tuple;
+mod uddsketch;
+mod xor;
+
 use std::path::PathBuf;
 
-use datasketches::codec::BytesReader;
-use datasketches::codec::BytesWriter;
-use datasketches::codec::Value;
 use datasketches::error::Error;
 use datasketches::error::ErrorKind;
-
-// Quantile fixtures order decimal strings numerically and may include leading spaces.
-// Keep the original bytes for byte-for-byte round trips.
-#[derive(Debug, Clone)]
-struct NumericString(String);
-
-impl NumericString {
-    fn number(&self) -> u64 {
-        self.0.trim_start().parse().unwrap()
-    }
-}
-
-impl Ord for NumericString {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.number().cmp(&other.number())
-    }
-}
-
-impl PartialEq for NumericString {
-    fn eq(&self, other: &Self) -> bool {
-        self.cmp(other).is_eq()
-    }
-}
-
-impl Eq for NumericString {}
-
-impl PartialOrd for NumericString {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Value for NumericString {
-    fn encode(&self, writer: &mut BytesWriter) {
-        self.0.encode(writer);
-    }
-
-    fn decode(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
-        String::decode(reader).map(Self)
-    }
-}
 
 pub fn assert_deserialize_frames<T, U>(
     first: &[u8],
@@ -120,54 +93,3 @@ pub fn serialization_test_data(sub_dir: &str, name: &str) -> PathBuf {
 
     path
 }
-
-#[path = "serde_tests/aod.rs"]
-mod aod;
-
-#[path = "serde_tests/aos.rs"]
-mod aos;
-
-#[path = "serde_tests/bloom.rs"]
-mod bloom;
-
-#[path = "serde_tests/countmin.rs"]
-mod countmin;
-
-#[path = "serde_tests/cpc.rs"]
-mod cpc;
-
-#[path = "serde_tests/ddsketch.rs"]
-mod ddsketch;
-
-#[path = "serde_tests/density.rs"]
-mod density;
-
-#[path = "serde_tests/frequencies.rs"]
-mod frequencies;
-
-#[path = "serde_tests/hll.rs"]
-mod hll;
-
-#[path = "serde_tests/kll.rs"]
-mod kll;
-
-#[path = "serde_tests/quantiles.rs"]
-mod quantiles;
-
-#[path = "serde_tests/req.rs"]
-mod req;
-
-#[path = "serde_tests/tdigest.rs"]
-mod tdigest;
-
-#[path = "serde_tests/theta.rs"]
-mod theta;
-
-#[path = "serde_tests/tuple.rs"]
-mod tuple;
-
-#[path = "serde_tests/uddsketch.rs"]
-mod uddsketch;
-
-#[path = "serde_tests/xor.rs"]
-mod xor;

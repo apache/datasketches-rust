@@ -25,20 +25,11 @@ use datasketches::hash::value::canonical_float;
 use datasketches::hash::value::raw_bytes;
 use googletest::assert_that;
 use googletest::prelude::gt;
+use tests_integration::bloom_snapshot;
 
 use crate::assert_deserialize_frames;
 use crate::decode_hex;
 use crate::serialization_test_data;
-
-fn filter_snapshot(filter: &BloomFilter) -> (u64, u16, u64, u64, Vec<u8>) {
-    (
-        filter.capacity(),
-        filter.num_hashes(),
-        filter.seed(),
-        filter.bits_used(),
-        filter.serialize(),
-    )
-}
 
 fn test_bloom_filter_file(path: PathBuf, expected_num_items: u64, expected_num_hashes: u16) {
     let mut bytes = fs::read(&path).unwrap();
@@ -83,8 +74,8 @@ fn test_bloom_filter_file(path: PathBuf, expected_num_items: u64, expected_num_h
     });
 
     assert_eq!(
-        filter_snapshot(&filter1),
-        filter_snapshot(&filter2),
+        bloom_snapshot(&filter1),
+        bloom_snapshot(&filter2),
         "Filter changed after round-trip for {}",
         path.display()
     );
@@ -336,7 +327,7 @@ fn serialized_bit_layout_matches_cross_language_vector() {
     assert_eq!(filter.serialize(), expected);
 
     let restored = BloomFilter::deserialize(&expected).unwrap();
-    assert_eq!(filter_snapshot(&restored), filter_snapshot(&filter));
+    assert_eq!(bloom_snapshot(&restored), bloom_snapshot(&filter));
     assert!(restored.contains(0_u64));
 }
 

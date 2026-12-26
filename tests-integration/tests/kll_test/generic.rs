@@ -15,42 +15,9 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use std::cmp::Ordering;
-
-use datasketches::codec::BytesReader;
-use datasketches::codec::BytesWriter;
-use datasketches::codec::Value;
 use datasketches::common::SearchCriteria;
-use datasketches::error::Error;
 use datasketches::kll::KllSketch;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct NumericString(String);
-
-impl Ord for NumericString {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.0
-            .parse::<u64>()
-            .unwrap()
-            .cmp(&other.0.parse::<u64>().unwrap())
-    }
-}
-
-impl PartialOrd for NumericString {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Value for NumericString {
-    fn encode(&self, writer: &mut BytesWriter) {
-        self.0.encode(writer);
-    }
-
-    fn decode(reader: &mut BytesReader<'_>) -> Result<Self, Error> {
-        String::decode(reader).map(Self)
-    }
-}
+use tests_integration::NumericString;
 
 #[test]
 fn custom_item_order_controls_queries_and_survives_roundtrip() {
