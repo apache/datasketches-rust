@@ -500,7 +500,7 @@ fn native_malformed_headers_and_body_invariants_are_rejected() {
 }
 
 #[test]
-fn compat_round_trips_across_mappings_stores_and_weight_boundaries() {
+fn datadog_binary_round_trips_across_mappings_stores_and_weight_boundaries() {
     let mappings = [
         MappingKind::Cubic,
         MappingKind::Linear,
@@ -592,7 +592,7 @@ fn compat_round_trips_across_mappings_stores_and_weight_boundaries() {
 }
 
 #[test]
-fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
+fn datadog_binary_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
     let gamma = (1.0 + 0.01_f64) / (1.0 - 0.01_f64);
 
     // Reordered reference blocks with summary-statistics features and all three bin encodings:
@@ -1184,7 +1184,7 @@ fn compat_decodes_reordered_summary_blocks_and_rejects_malformed_images() {
 }
 
 #[test]
-fn fractional_native_and_compat_round_trips_and_validation() {
+fn fractional_native_and_datadog_binary_round_trips_and_validation() {
     let mappings = [
         MappingKind::Cubic,
         MappingKind::Linear,
@@ -1714,35 +1714,27 @@ fn reference_fixtures_from_go_and_java_decode_query_merge_and_reencode() {
                     .build::<f64>()
                     .unwrap();
                 rust_peer.update(42.0);
-                let mut rust_peer_compat = rust_peer.clone();
+                let mut direct_f64 = rust_peer.clone();
                 rust_peer.merge(&decoded_f64).unwrap();
-                rust_peer_compat.merge_datadog_binary(&bytes).unwrap();
+                direct_f64.merge_datadog_binary(&bytes).unwrap();
                 assert!(
                     (rust_peer.total_weight() - (case.expected_total + 1.0)).abs() <= 1e-12,
                     "{filename}"
                 );
                 assert_eq!(
-                    rust_peer_compat.total_weight().to_bits(),
+                    direct_f64.total_weight().to_bits(),
                     rust_peer.total_weight().to_bits(),
                     "{filename}"
                 );
+                assert_eq!(direct_f64.min_value(), rust_peer.min_value(), "{filename}");
+                assert_eq!(direct_f64.max_value(), rust_peer.max_value(), "{filename}");
                 assert_eq!(
-                    rust_peer_compat.min_value(),
-                    rust_peer.min_value(),
-                    "{filename}"
-                );
-                assert_eq!(
-                    rust_peer_compat.max_value(),
-                    rust_peer.max_value(),
-                    "{filename}"
-                );
-                assert_eq!(
-                    rust_peer_compat.sum().map(f64::to_bits),
+                    direct_f64.sum().map(f64::to_bits),
                     rust_peer.sum().map(f64::to_bits),
                     "{filename}"
                 );
                 assert_eq!(
-                    rust_peer_compat.iter().collect::<Vec<_>>(),
+                    direct_f64.iter().collect::<Vec<_>>(),
                     rust_peer.iter().collect::<Vec<_>>(),
                     "{filename}"
                 );
@@ -1774,11 +1766,11 @@ fn reference_fixtures_from_go_and_java_decode_query_merge_and_reencode() {
                         .build::<u64>()
                         .unwrap();
                     u64_peer.update(42.0);
-                    let mut u64_peer_compat = u64_peer.clone();
+                    let mut direct_u64 = u64_peer.clone();
                     u64_peer.merge(&decoded_u64).unwrap();
-                    u64_peer_compat.merge_datadog_binary(&bytes).unwrap();
+                    direct_u64.merge_datadog_binary(&bytes).unwrap();
                     assert_eq!(
-                        u64_peer_compat.iter().collect::<Vec<_>>(),
+                        direct_u64.iter().collect::<Vec<_>>(),
                         u64_peer.iter().collect::<Vec<_>>(),
                         "{filename}"
                     );

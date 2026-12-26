@@ -24,11 +24,7 @@ use crate::ddsketch::DEFAULT_RELATIVE_ACCURACY;
 use crate::ddsketch::iter::DdSketchIter;
 use crate::ddsketch::mapping::IndexMapping;
 use crate::ddsketch::mapping::MappingKind;
-use crate::ddsketch::serialization::deserialize_compat_sketch;
-use crate::ddsketch::serialization::deserialize_native;
-use crate::ddsketch::serialization::merge_compat_sketch;
-use crate::ddsketch::serialization::serialize_compat_sketch;
-use crate::ddsketch::serialization::serialize_sketch;
+use crate::ddsketch::serialization;
 use crate::ddsketch::store::Store;
 use crate::ddsketch::store::StoreKind;
 use crate::ddsketch::store::validate_store_kind;
@@ -390,7 +386,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
 
     /// Returns `true` if this sketch has zero accumulated bucket weight.
     ///
-    /// For `DdSketch<f64>` decoded from a compatibility image whose weights all rounded to `0.0`
+    /// For `DdSketch<f64>` decoded from a Datadog binary image whose weights all rounded to `0.0`
     /// under `varfloat64` encoding, `is_empty()` is `true` while [`min_value`](Self::min_value),
     /// [`max_value`](Self::max_value), and [`sum`](Self::sum) may still retain the exact summary.
     #[inline]
@@ -555,7 +551,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
     ///
     /// Sketches that share an equivalent index mapping can be merged even when they use different
     /// [`StoreKind`] strategies. Merging a non-empty sketch whose exact summary statistics are
-    /// unknown (decoded from a bare compatibility image without summary blocks) makes `self`'s
+    /// unknown (decoded from a bare Datadog binary image without summary blocks) makes `self`'s
     /// [`min_value`](Self::min_value), [`max_value`](Self::max_value), and [`sum`](Self::sum)
     /// `None` and disables quantile clamping until [`reset`](Self::reset) is called.
     /// Exact summary statistics in `other` contribute to the merged summary even if all its bucket
@@ -685,7 +681,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// # Ok::<(), datasketches::error::Error>(())
     /// ```
     pub fn merge_datadog_binary(&mut self, bytes: &[u8]) -> Result<(), Error> {
-        merge_compat_sketch(self, bytes)
+        serialization::merge_datadog_binary(self, bytes)
     }
 
     /// Resets this sketch to its empty state while retaining its configuration and allocated
@@ -699,7 +695,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
 
     /// Returns the exact minimum value recorded by this sketch, or `None` if no exact summary
     /// statistics are present (on a fresh empty sketch, or after decoding from or merging a
-    /// compatibility image without exact summary blocks).
+    /// Datadog binary image without exact summary blocks).
     #[inline]
     pub fn min_value(&self) -> Option<f64> {
         match self.summary {
@@ -710,7 +706,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
 
     /// Returns the exact maximum value recorded by this sketch, or `None` if no exact summary
     /// statistics are present (on a fresh empty sketch, or after decoding from or merging a
-    /// compatibility image without exact summary blocks).
+    /// Datadog binary image without exact summary blocks).
     #[inline]
     pub fn max_value(&self) -> Option<f64> {
         match self.summary {
@@ -720,7 +716,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
     }
 
     /// Returns the exact sum of recorded values, or `None` if no exact summary statistics are
-    /// present (on a fresh empty sketch, or after decoding from or merging a compatibility image
+    /// present (on a fresh empty sketch, or after decoding from or merging a Datadog binary image
     /// without exact summary blocks).
     ///
     /// Accumulated with standard IEEE 754 `f64` addition (`value * weight`); the Java and Go
@@ -901,7 +897,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// # Ok::<(), datasketches::error::Error>(())
     /// ```
     pub fn serialize(&self) -> Vec<u8> {
-        serialize_sketch(self)
+        serialization::serialize_sketch(self)
     }
 
     /// Deserializes a sketch from the DataSketches DdSketch binary format, restoring its encoded
@@ -921,7 +917,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// family, version, and flags must be supported, the weight type must match, and indices,
     /// stores, and weights must be within bounds.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
-        BytesReader::decode_complete(bytes, "DDSketch", deserialize_native)
+        BytesReader::decode_complete(bytes, "DDSketch", serialization::deserialize_native)
     }
 
     /// Deserializes a complete sketch from `bytes` using the supplied [`Deserializer`].
@@ -962,7 +958,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
     /// flags must be supported, the weight type must match, and indices, stores, and weights must
     /// be within bounds.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
-        BytesReader::decode_frame(bytes, deserialize_native)
+        BytesReader::decode_frame(bytes, serialization::deserialize_native)
     }
 
     /// Serializes this sketch in Datadog's compact binary format.
@@ -1018,14 +1014,14 @@ impl<W: DdSketchWeight> DdSketch<W> {
     ///
     /// let mut sketch = DdSketch::<f64>::new(0.01)?;
     /// sketch.update_with_weight(42.0, 1.5);
-    /// let compat_bytes = sketch.serialize_datadog_binary()?;
+    /// let bytes = sketch.serialize_datadog_binary()?;
     /// let decoder = DatadogDeserializer::binary(StoreKind::default());
-    /// let decoded = DdSketch::<f64>::deserialize_with(&compat_bytes, decoder)?;
+    /// let decoded = DdSketch::<f64>::deserialize_with(&bytes, decoder)?;
     /// assert_eq!(decoded.total_weight(), 1.5);
     /// # Ok::<(), datasketches::error::Error>(())
     /// ```
     pub fn serialize_datadog_binary(&self) -> Result<Vec<u8>, Error> {
-        serialize_compat_sketch(self)
+        serialization::serialize_datadog_binary(self)
     }
 
     fn bucket_min_value(&self) -> f64 {
@@ -1204,7 +1200,7 @@ impl<W: DdSketchWeight> DdSketch<W> {
 impl<W: DdSketchWeight> Deserializer<DdSketch<W>> for DatadogDeserializer {
     fn deserialize(self, bytes: &[u8]) -> Result<DdSketch<W>, Error> {
         validate_store_kind(self.store)?;
-        deserialize_compat_sketch(bytes, self.store)
+        serialization::deserialize_datadog_binary(bytes, self.store)
     }
 }
 
