@@ -38,6 +38,7 @@ impl CommandLint {
         run_command(make_taplo_cmd(self.fix));
         run_command(make_typos_cmd());
         run_command(make_hawkeye_cmd(self.fix));
+        run_command(make_ast_grep_cmd());
     }
 }
 
@@ -100,5 +101,12 @@ fn make_taplo_cmd(fix: bool) -> StdCommand {
     } else {
         cmd.args(["format", "--check"]);
     }
+    cmd
+}
+
+fn make_ast_grep_cmd() -> StdCommand {
+    ensure_installed("ast-grep", "ast-grep");
+    let mut cmd = find_command("ast-grep");
+    cmd.arg("scan");
     cmd
 }

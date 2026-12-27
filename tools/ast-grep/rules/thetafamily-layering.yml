@@ -1,0 +1,76 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+id: thetafamily-common-no-upward-import
+language: rust
+severity: error
+message: "thetafamily::common is the lowest shared layer and must not import entry or leaf modules (aod/aos/theta/tuple)."
+files:
+  - "datasketches/src/thetafamily/common/**/*.rs"
+rule:
+  kind: use_declaration
+  regex: 'crate::thetafamily::(entry|aod|aos|theta|tuple)\b'
+---
+id: thetafamily-entry-no-upward-import
+language: rust
+severity: error
+message: "thetafamily::entry must not depend upward on leaf modules (aod/aos/theta/tuple); move shared types into entry/ (#524)."
+files:
+  - "datasketches/src/thetafamily/entry/**/*.rs"
+rule:
+  kind: use_declaration
+  regex: 'crate::thetafamily::(aod|aos|theta|tuple)\b'
+---
+id: thetafamily-aod-no-sibling-import
+language: rust
+severity: error
+message: "thetafamily::aod must not import sibling leaf modules (aos/theta/tuple); share via common/ or entry/ (#413, #524)."
+files:
+  - "datasketches/src/thetafamily/aod/**/*.rs"
+rule:
+  kind: use_declaration
+  regex: 'crate::thetafamily::(aos|theta|tuple)\b'
+---
+id: thetafamily-aos-no-sibling-import
+language: rust
+severity: error
+message: "thetafamily::aos must not import sibling leaf modules (aod/theta/tuple); share via common/ or entry/ (#524)."
+files:
+  - "datasketches/src/thetafamily/aos/**/*.rs"
+rule:
+  kind: use_declaration
+  regex: 'crate::thetafamily::(aod|theta|tuple)\b'
+---
+id: thetafamily-theta-no-sibling-import
+language: rust
+severity: error
+message: "thetafamily::theta must not import sibling leaf modules (aod/aos/tuple); share via common/ or entry/."
+files:
+  - "datasketches/src/thetafamily/theta/**/*.rs"
+rule:
+  kind: use_declaration
+  regex: 'crate::thetafamily::(aod|aos|tuple)\b'
+---
+id: thetafamily-tuple-no-sibling-import
+language: rust
+severity: error
+message: "thetafamily::tuple must not import sibling leaf modules (aod/aos/theta); share via common/ or entry/ (#524)."
+files:
+  - "datasketches/src/thetafamily/tuple/**/*.rs"
+rule:
+  kind: use_declaration
+  regex: 'crate::thetafamily::(aod|aos|theta)\b'

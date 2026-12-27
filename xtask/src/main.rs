@@ -94,6 +94,13 @@ fn datasketches_features() -> Vec<String> {
         .find(|p| p.name == "datasketches")
         .expect("failed to find datasketches package");
 
+    for (feature, deps) in &pkg.features {
+        assert!(
+            deps.is_empty(),
+            "datasketches feature `{feature}` must stay independent without enabling other features: {deps:?}"
+        );
+    }
+
     let mut features = pkg
         .features
         .into_keys()
