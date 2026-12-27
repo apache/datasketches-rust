@@ -4,6 +4,8 @@ All significant changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v0.8.0
+
 ### Breaking changes
 
 * `CanonicalFloat`, `NaturalExtend`, `SignExtend`, and `RawBytes` are now distinct structs in their respective `hash::value` submodules, and `RawBytes<T>` implements `Hash` for any `T: AsRef<[u8]>`. Use these types in place of the hidden `hash::value::Value<T, S>` and its strategy markers. For custom input encodings, implement `std::hash::Hash` on your own wrapper instead of implementing `HashStrategy`.
