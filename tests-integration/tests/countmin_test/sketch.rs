@@ -71,17 +71,6 @@ fn weight_overflow_preserves_signed_state() {
 }
 
 #[test]
-fn upper_bound_clamps_on_overflow() {
-    let mut unsigned = CountMinSketch::<u8>::new(2, 8).unwrap();
-    unsigned.update_with_weight("x", u8::MAX);
-    assert_eq!(unsigned.upper_bound("x"), u8::MAX);
-
-    let mut signed = CountMinSketch::<i8>::new(2, 8).unwrap();
-    signed.update_with_weight("x", i8::MAX);
-    assert_eq!(signed.upper_bound("x"), i8::MAX);
-}
-
-#[test]
 fn bounds_contain_known_frequencies_under_collisions() {
     const NUM_KEYS: u64 = 10_000;
     const HEAVY_WEIGHT: u64 = 1_000;
@@ -101,8 +90,10 @@ fn bounds_contain_known_frequencies_under_collisions() {
     for key in 0..NUM_KEYS {
         let lower = unsigned.lower_bound(key);
         assert_eq!(signed.lower_bound(key), lower as i64);
-        assert_that!(unsigned.estimate(key), ge(frequency(key)));
-        assert_that!(unsigned.upper_bound(key), ge(frequency(key)));
+        let estimate = unsigned.estimate(key);
+        assert_that!(estimate, ge(frequency(key)));
+        assert_eq!(unsigned.upper_bound(key), estimate);
+        assert_eq!(signed.upper_bound(key), estimate as i64);
         if lower > frequency(key) {
             misses += 1;
         }
@@ -111,7 +102,8 @@ fn bounds_contain_known_frequencies_under_collisions() {
             assert_that!(lower, ge(HEAVY_WEIGHT / 2));
         }
     }
-    // Each lower bound may fail with probability at most e^-num_hashes.
+    // Each item's lower bound fails with probability at most e^-num_hashes. With the fixed
+    // default seed, observed misses stay within the expected count of NUM_KEYS * e^-num_hashes.
     let allowed = NUM_KEYS as f64 * (-f64::from(unsigned.num_hashes())).exp();
     assert_that!(f64::from(misses), le(allowed));
 }
@@ -124,18 +116,22 @@ fn bounds_preserve_large_integer_precision_for_both_counter_types() {
     unsigned.update_with_weight("item", i64::MAX as u64);
     assert_eq!(signed.estimate("missing"), 0);
     assert_eq!(unsigned.estimate("missing"), 0);
+    assert_eq!(signed.lower_bound("missing"), 0);
+    assert_eq!(unsigned.lower_bound("missing"), 0);
+    assert_eq!(signed.upper_bound("missing"), 0);
+    assert_eq!(unsigned.upper_bound("missing"), 0);
 
     // Multiplying this epsilon by 2^63 gives an exactly representable integer.
     // Subtracting one from the weight subtracts epsilon, so truncation must drop one.
     let error = (signed.relative_error() * (1_u64 << 63) as f64) as u64 - 1;
-    assert_eq!(signed.upper_bound("missing"), error as i64);
-    assert_eq!(unsigned.upper_bound("missing"), error);
+    assert_eq!(signed.upper_bound("item"), i64::MAX);
+    assert_eq!(unsigned.upper_bound("item"), i64::MAX as u64);
     assert_eq!(signed.lower_bound("item"), i64::MAX - error as i64);
     assert_eq!(unsigned.lower_bound("item"), i64::MAX as u64 - error);
 
     let mut negative = CountMinSketch::<i64>::new(3, 128).unwrap();
     negative.update_with_weight("item", -i64::MAX);
-    assert_eq!(negative.upper_bound("item"), -i64::MAX + error as i64);
+    assert_eq!(negative.upper_bound("item"), -i64::MAX);
     assert_eq!(negative.lower_bound("item"), -i64::MAX);
 }
 
@@ -223,48 +219,33 @@ fn test_update_and_bounds() {
     let upper = sketch.upper_bound("x");
     let lower = sketch.lower_bound("x");
     assert_that!(estimate, ge(lower));
-    assert_that!(estimate, le(upper));
+    assert_eq!(upper, estimate);
 }
 
 #[test]
 fn test_update_and_bounds_with_scaling() {
     let mut sketch = CountMinSketch::<u64>::with_seed(3, 128, 123).unwrap();
-    sketch.update_with_weight("x", 10);
-
-    let estimate = sketch.estimate("x");
-    let upper = sketch.upper_bound("x");
-    let lower = sketch.lower_bound("x");
-    assert_eq!(estimate, 10);
-    assert_that!(estimate, ge(lower));
-    assert_that!(estimate, le(upper));
-
+    sketch.update_with_weight("x", 1_010);
     let eps = sketch.relative_error();
+    let check_bounds = |sketch: &CountMinSketch<u64>, expected: u64| {
+        let estimate = sketch.estimate("x");
+        let upper = sketch.upper_bound("x");
+        let lower = sketch.lower_bound("x");
+        assert_eq!(sketch.total_weight(), expected);
+        assert_eq!(estimate, expected);
+        assert_eq!(upper, estimate);
+        assert_eq!(
+            lower,
+            estimate - (eps * sketch.total_weight() as f64) as u64
+        );
+        assert!(lower < estimate);
+    };
 
+    check_bounds(&sketch, 1_010);
     sketch.halve();
-    let estimate = sketch.estimate("x");
-    let upper = sketch.upper_bound("x");
-    let lower = sketch.lower_bound("x");
-    assert_eq!(sketch.total_weight(), 5);
-    assert_eq!(estimate, 5);
-    assert_that!(estimate, ge(lower));
-    assert_that!(estimate, le(upper));
-    assert_eq!(
-        upper,
-        estimate + (eps * sketch.total_weight() as f64) as u64
-    );
-
+    check_bounds(&sketch, 505);
     sketch.decay(0.5).unwrap();
-    let estimate = sketch.estimate("x");
-    let upper = sketch.upper_bound("x");
-    let lower = sketch.lower_bound("x");
-    assert_eq!(sketch.total_weight(), 2);
-    assert_eq!(estimate, 2);
-    assert_that!(estimate, ge(lower));
-    assert_that!(estimate, le(upper));
-    assert_eq!(
-        upper,
-        estimate + (eps * sketch.total_weight() as f64) as u64
-    );
+    check_bounds(&sketch, 252);
 }
 
 #[test]

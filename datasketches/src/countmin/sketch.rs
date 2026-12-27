@@ -401,13 +401,15 @@ impl<T: CountMinValue> CountMinSketch<T> {
 
     /// Returns the lower bound on the true frequency of the given item.
     ///
-    /// With nonnegative weights, collisions can only raise the estimate, so this returns the
-    /// estimate minus `relative_error() * total_weight()`, clamped at zero. The bound is
-    /// probabilistic: it holds for a given item with probability at least `1 - e^-num_hashes`.
-    /// Rounding in [`Self::halve`] and [`Self::decay`] can add a small error that is not included.
+    /// When every item has a nonnegative net frequency (including streams with only nonnegative
+    /// weights), this returns the estimate minus `floor(relative_error() * total_weight())`,
+    /// clamped at zero. The product is computed without `f64` precision loss before rounding down.
+    /// For a given item, the bound holds with probability at least `1 - e^-num_hashes`. It does
+    /// not account for rounding in [`Self::halve`] and [`Self::decay`].
     ///
-    /// A negative estimate is returned unchanged. It is a lower bound if every weight is
-    /// nonpositive. Sketches that mix positive and negative weights have no guaranteed bound.
+    /// A negative estimate is returned unchanged. It is a lower bound if every item has a
+    /// nonpositive net frequency. Streams with negative net item frequencies have no guaranteed
+    /// confidence bound.
     ///
     /// # Cross-language compatibility
     ///
@@ -426,10 +428,20 @@ impl<T: CountMinValue> CountMinSketch<T> {
     }
 
     /// Returns the upper bound on the true frequency of the given item.
+    ///
+    /// When every item has a nonnegative net frequency, collisions can only raise bucket counters,
+    /// so the estimate itself is a deterministic upper bound on the true frequency. This bound
+    /// does not account for rounding in [`Self::halve`] and [`Self::decay`], which can reduce
+    /// counters below the scaled true frequency.
+    ///
+    /// Streams with negative net item frequencies have no guaranteed upper bound.
+    ///
+    /// # Cross-language compatibility
+    ///
+    /// DataSketches Java, C++, and Go return the estimate plus `relative_error() * total_weight()`
+    /// as the upper bound.
     pub fn upper_bound<I: Hash>(&self, item: I) -> T {
-        let estimate = self.estimate(item);
-        let error = self.total_weight.scale_nonnegative(self.relative_error());
-        estimate.checked_add(error).unwrap_or(T::MAX)
+        self.estimate(item)
     }
 
     /// Merges another sketch into this one.

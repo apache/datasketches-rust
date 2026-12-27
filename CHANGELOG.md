@@ -70,7 +70,7 @@ All significant changes to this project will be documented in this file.
 * `CpcSketch::deserialize` now initializes `kxp` to `2^lg_k` when HIP fields are absent, fixing `+inf` cardinality estimates after updating a deserialized empty sketch.
 * `ThetaSketchBuilder`, `ThetaUnionBuilder`, `TupleSketchBuilder`, `TupleUnionBuilder`, `ArrayOfNumbersSketchBuilder`, and `ArrayOfNumbersUnionBuilder` now accept `lg_k = 4` (16 nominal entries), the minimum used by DataSketches Java, C++, and Go. `lg_k` below 4 is still rejected. Sketches with `lg_k` of 5 or more are unchanged.
 * `CompactTupleSketch` rejects malformed empty images with `InvalidData`. Empty sketches require a single-word preamble, and version 3 also checks the unused byte and flags while allowing either ordering and any seed hash.
-* `CountMinSketch::lower_bound` now subtracts the error allowance from the estimate and clamps at zero for nonnegative estimates. It previously returned the estimate itself, which exceeds the true frequency whenever collisions inflate the estimate.
+* `CountMinSketch::lower_bound` now subtracts the error allowance from the estimate and clamps at zero for nonnegative estimates, and `CountMinSketch::upper_bound` now returns the estimate itself. Previously `lower_bound` returned the estimate and `upper_bound` added the error allowance, which inverted the one-sided overestimation error of Count-Min sketches.
 
 ## v0.7.1 (2026-12-04)
 
