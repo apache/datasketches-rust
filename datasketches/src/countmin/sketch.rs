@@ -410,10 +410,6 @@ impl<T: CountMinValue> CountMinSketch<T> {
     /// A negative estimate is returned unchanged. It is a lower bound if every item has a
     /// nonpositive net frequency. Streams with negative net item frequencies have no guaranteed
     /// confidence bound.
-    ///
-    /// # Cross-language compatibility
-    ///
-    /// DataSketches Java, C++, and Go return the estimate itself as the lower bound.
     pub fn lower_bound<I: Hash>(&self, item: I) -> T {
         let estimate = self.estimate(item);
         if estimate <= T::ZERO {
@@ -435,11 +431,6 @@ impl<T: CountMinValue> CountMinSketch<T> {
     /// counters below the scaled true frequency.
     ///
     /// Streams with negative net item frequencies have no guaranteed upper bound.
-    ///
-    /// # Cross-language compatibility
-    ///
-    /// DataSketches Java, C++, and Go return the estimate plus `relative_error() * total_weight()`
-    /// as the upper bound.
     pub fn upper_bound<I: Hash>(&self, item: I) -> T {
         self.estimate(item)
     }
