@@ -23,11 +23,11 @@ use crate::common::ResizeFactor;
 use crate::error::Error;
 use crate::hash::DEFAULT_UPDATE_SEED;
 use crate::thetafamily::common::constants::DEFAULT_LG_K;
+use crate::thetafamily::entry::tuple::TupleEntry;
+use crate::thetafamily::entry::tuple::serialize_compact_uncompressed;
 use crate::thetafamily::entry::union::UnionState;
-use crate::thetafamily::tuple::hash_table::TupleEntry;
-use crate::thetafamily::tuple::serialization::serialize_compact_uncompressed;
-use crate::thetafamily::tuple::sketch::CompactTupleSketch;
-use crate::thetafamily::tuple::sketch::TupleSketchView;
+use crate::tuple::CompactTupleSketch;
+use crate::tuple::TupleSketchView;
 
 /// Union (set OR) of Tuple sketches.
 ///
@@ -38,8 +38,6 @@ use crate::thetafamily::tuple::sketch::TupleSketchView;
 /// # Examples
 ///
 /// ```
-/// # #[cfg(feature = "tuple")]
-/// # {
 /// use datasketches::tuple::TupleSketchBuilder;
 /// use datasketches::tuple::TupleUnionBuilder;
 ///
@@ -57,7 +55,6 @@ use crate::thetafamily::tuple::sketch::TupleSketchView;
 ///
 /// let result = union.to_sketch(true);
 /// assert_eq!(result.num_retained(), 3); // apple, banana, cherry
-/// # }
 /// ```
 #[derive(Clone)]
 pub struct TupleUnion<S, Combine = ()> {
@@ -111,11 +108,6 @@ where
 }
 
 impl<S, Combine> TupleUnion<S, Combine> {
-    #[cfg(feature = "aos")]
-    pub(crate) fn fmt_debug(&self, f: &mut fmt::Formatter<'_>, name: &'static str) -> fmt::Result {
-        self.state.fmt_debug(f, name)
-    }
-
     /// Returns the union as a [`CompactTupleSketch`].
     ///
     /// If `ordered` is `true`, retained entries are sorted ascending by hash.
@@ -144,8 +136,6 @@ impl<S, Combine> TupleUnion<S, Combine> {
     /// # Examples
     ///
     /// ```
-    /// # #[cfg(feature = "tuple")]
-    /// # {
     /// use datasketches::tuple::CompactTupleSketch;
     /// use datasketches::tuple::TupleSketchBuilder;
     /// use datasketches::tuple::TupleUnionBuilder;
@@ -159,7 +149,6 @@ impl<S, Combine> TupleUnion<S, Combine> {
     /// let bytes = union.serialize(true);
     /// let result = CompactTupleSketch::<u64>::deserialize(&bytes).unwrap();
     /// assert_eq!(result.num_retained(), 1);
-    /// # }
     /// ```
     pub fn serialize(&self, ordered: bool) -> Vec<u8>
     where
@@ -176,12 +165,6 @@ impl<S, Combine> TupleUnion<S, Combine> {
     /// Returns an estimate of the union's memory usage in bytes.
     pub fn estimated_size(&self) -> usize {
         size_of::<Combine>() + self.state.estimated_size()
-    }
-
-    /// Iterates over the retained entries by reference.
-    #[cfg(feature = "aos")]
-    pub(crate) fn iter_entries(&self) -> impl Iterator<Item = &TupleEntry<S>> {
-        self.state.iter_entries()
     }
 }
 
@@ -254,15 +237,12 @@ impl TupleUnionBuilder {
     /// # Examples
     ///
     /// ```
-    /// # #[cfg(feature = "tuple")]
-    /// # {
     /// use datasketches::tuple::TupleUnionBuilder;
     ///
     /// let union = TupleUnionBuilder::default()
     ///     .lg_k(12)
     ///     .build_with(|existing: &mut u64, incoming| *existing = (*existing).max(*incoming))
     ///     .unwrap();
-    /// # }
     /// ```
     pub fn build_with<Summary, Combine>(
         self,

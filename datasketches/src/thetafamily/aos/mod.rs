@@ -65,7 +65,6 @@
 //! # Ok::<(), datasketches::error::Error>(())
 //! ```
 
-mod serialization;
 mod sketch;
 mod summary;
 

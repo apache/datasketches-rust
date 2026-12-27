@@ -22,16 +22,13 @@
 //! union and intersection this operation needs no combiner. It shares its set-difference
 //! implementation with Theta a-not-B.
 
-#[cfg(feature = "aos")]
-use std::fmt;
-
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::hash::DEFAULT_UPDATE_SEED;
 use crate::hash::compute_seed_hash;
 use crate::thetafamily::entry::a_not_b;
-use crate::thetafamily::tuple::sketch::CompactTupleSketch;
-use crate::thetafamily::tuple::sketch::TupleSketchView;
+use crate::tuple::CompactTupleSketch;
+use crate::tuple::TupleSketchView;
 
 /// Set difference operator (`A and not B`) for Tuple sketches.
 ///
@@ -42,8 +39,6 @@ use crate::thetafamily::tuple::sketch::TupleSketchView;
 /// # Examples
 ///
 /// ```
-/// # #[cfg(feature = "tuple")]
-/// # {
 /// use datasketches::tuple::TupleANotB;
 /// use datasketches::tuple::TupleSketchBuilder;
 ///
@@ -57,7 +52,6 @@ use crate::thetafamily::tuple::sketch::TupleSketchView;
 /// let a_not_b = TupleANotB::default();
 /// let result = a_not_b.compute(&a, &b, true).unwrap();
 /// assert_eq!(result.num_retained(), 1); // only "apple" survives
-/// # }
 /// ```
 #[derive(Debug, Clone, Copy)]
 pub struct TupleANotB {
@@ -74,13 +68,6 @@ impl TupleANotB {
     /// Creates a set difference operator with the default seed.
     pub fn new() -> Self {
         Self::with_seed(DEFAULT_UPDATE_SEED).unwrap()
-    }
-
-    #[cfg(feature = "aos")]
-    pub(crate) fn fmt_debug(&self, f: &mut fmt::Formatter<'_>, name: &'static str) -> fmt::Result {
-        f.debug_struct(name)
-            .field("seed_hash", &self.seed_hash)
-            .finish()
     }
 
     /// Creates a new set difference operator for the given `seed`.
