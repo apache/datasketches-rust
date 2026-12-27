@@ -16,6 +16,7 @@
 // under the License.
 
 use std::ops::Add;
+use std::ops::Sub;
 
 use crate::error::Error;
 
@@ -29,7 +30,7 @@ pub trait CountMinValue: CountMinValueOps {}
 /// Implemented for `u8`, `u16`, `u32`, and `u64`.
 pub trait UnsignedCountMinValue: CountMinValue + UnsignedCountMinValueOps {}
 
-pub trait CountMinValueOps: Sized + Copy + Ord + Add<Output = Self> {
+pub trait CountMinValueOps: Sized + Copy + Ord + Add<Output = Self> + Sub<Output = Self> {
     const ZERO: Self;
     const ONE: Self;
     const MAX: Self;

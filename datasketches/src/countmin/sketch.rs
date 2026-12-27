@@ -400,8 +400,29 @@ impl<T: CountMinValue> CountMinSketch<T> {
     }
 
     /// Returns the lower bound on the true frequency of the given item.
+    ///
+    /// With nonnegative weights, collisions can only raise the estimate, so this returns the
+    /// estimate minus `relative_error() * total_weight()`, clamped at zero. The bound is
+    /// probabilistic: it holds for a given item with probability at least `1 - e^-num_hashes`.
+    /// Rounding in [`Self::halve`] and [`Self::decay`] can add a small error that is not included.
+    ///
+    /// A negative estimate is returned unchanged. It is a lower bound if every weight is
+    /// nonpositive. Sketches that mix positive and negative weights have no guaranteed bound.
+    ///
+    /// # Cross-language compatibility
+    ///
+    /// DataSketches Java, C++, and Go return the estimate itself as the lower bound.
     pub fn lower_bound<I: Hash>(&self, item: I) -> T {
-        self.estimate(item)
+        let estimate = self.estimate(item);
+        if estimate <= T::ZERO {
+            return estimate;
+        }
+        let error = self.total_weight.scale_nonnegative(self.relative_error());
+        if estimate > error {
+            estimate - error
+        } else {
+            T::ZERO
+        }
     }
 
     /// Returns the upper bound on the true frequency of the given item.

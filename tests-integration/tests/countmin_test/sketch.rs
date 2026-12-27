@@ -82,7 +82,42 @@ fn upper_bound_clamps_on_overflow() {
 }
 
 #[test]
-fn upper_bound_preserves_large_integer_precision_for_both_counter_types() {
+fn bounds_contain_known_frequencies_under_collisions() {
+    const NUM_KEYS: u64 = 10_000;
+    const HEAVY_WEIGHT: u64 = 1_000;
+
+    // A few heavy keys share buckets with many keys that occur once.
+    let frequency = |key: u64| {
+        if key % 1_000 == 0 { HEAVY_WEIGHT } else { 1 }
+    };
+    let mut unsigned = CountMinSketch::<u64>::new(5, 128).unwrap();
+    let mut signed = CountMinSketch::<i64>::new(5, 128).unwrap();
+    for key in 0..NUM_KEYS {
+        unsigned.update_with_weight(key, frequency(key));
+        signed.update_with_weight(key, frequency(key) as i64);
+    }
+
+    let mut misses = 0;
+    for key in 0..NUM_KEYS {
+        let lower = unsigned.lower_bound(key);
+        assert_eq!(signed.lower_bound(key), lower as i64);
+        assert_that!(unsigned.estimate(key), ge(frequency(key)));
+        assert_that!(unsigned.upper_bound(key), ge(frequency(key)));
+        if lower > frequency(key) {
+            misses += 1;
+        }
+        if frequency(key) == HEAVY_WEIGHT {
+            // The bound must stay informative for frequent items instead of collapsing to zero.
+            assert_that!(lower, ge(HEAVY_WEIGHT / 2));
+        }
+    }
+    // Each lower bound may fail with probability at most e^-num_hashes.
+    let allowed = NUM_KEYS as f64 * (-f64::from(unsigned.num_hashes())).exp();
+    assert_that!(f64::from(misses), le(allowed));
+}
+
+#[test]
+fn bounds_preserve_large_integer_precision_for_both_counter_types() {
     let mut signed = CountMinSketch::<i64>::new(3, 128).unwrap();
     let mut unsigned = CountMinSketch::<u64>::new(3, 128).unwrap();
     signed.update_with_weight("item", i64::MAX);
@@ -95,10 +130,13 @@ fn upper_bound_preserves_large_integer_precision_for_both_counter_types() {
     let error = (signed.relative_error() * (1_u64 << 63) as f64) as u64 - 1;
     assert_eq!(signed.upper_bound("missing"), error as i64);
     assert_eq!(unsigned.upper_bound("missing"), error);
+    assert_eq!(signed.lower_bound("item"), i64::MAX - error as i64);
+    assert_eq!(unsigned.lower_bound("item"), i64::MAX as u64 - error);
 
     let mut negative = CountMinSketch::<i64>::new(3, 128).unwrap();
     negative.update_with_weight("item", -i64::MAX);
     assert_eq!(negative.upper_bound("item"), -i64::MAX + error as i64);
+    assert_eq!(negative.lower_bound("item"), -i64::MAX);
 }
 
 #[test]
