@@ -32,6 +32,7 @@ use crate::thetafamily::entry::sketch_state::sort_copy_by_hash;
 pub mod a_not_b;
 pub mod hash_table;
 pub mod intersection;
+#[cfg(any(feature = "theta", feature = "tuple"))]
 pub mod jaccard_similarity;
 pub mod sketch_state;
 pub mod union;
@@ -135,9 +136,11 @@ pub trait SketchView: Copy {
 }
 
 /// Projects a sketch onto its hashes for set operations that ignore summaries.
+#[cfg(any(feature = "theta", feature = "tuple"))]
 #[derive(Clone, Copy)]
 pub struct HashView<S>(pub S);
 
+#[cfg(any(feature = "theta", feature = "tuple"))]
 impl<S: SketchView> SketchView for HashView<S> {
     type Entry = u64;
 

@@ -61,11 +61,16 @@ pub struct ArrayOfNumbersANotB {
 
 impl Default for ArrayOfNumbersANotB {
     fn default() -> Self {
-        Self::with_seed(DEFAULT_UPDATE_SEED).unwrap()
+        Self::new()
     }
 }
 
 impl ArrayOfNumbersANotB {
+    /// Creates a set difference operator with the default seed.
+    pub fn new() -> Self {
+        Self::with_seed(DEFAULT_UPDATE_SEED).unwrap()
+    }
+
     /// Creates a set difference operator for `seed`.
     ///
     /// # Errors

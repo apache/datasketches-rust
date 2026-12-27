@@ -23,7 +23,7 @@ use crate::error::ErrorKind;
 use crate::hash::DEFAULT_UPDATE_SEED;
 use crate::hash::compute_seed_hash;
 use crate::thetafamily::entry::jaccard_similarity;
-use crate::tuple::TupleSketchView;
+use crate::thetafamily::tuple::TupleSketchView;
 
 /// Jaccard similarity operator for Tuple sketches.
 ///
@@ -52,11 +52,16 @@ pub struct TupleJaccardSimilarity {
 
 impl Default for TupleJaccardSimilarity {
     fn default() -> Self {
-        Self::with_seed(DEFAULT_UPDATE_SEED).unwrap()
+        Self::new()
     }
 }
 
 impl TupleJaccardSimilarity {
+    /// Creates a Jaccard similarity operator with the default seed.
+    pub fn new() -> Self {
+        Self::with_seed(DEFAULT_UPDATE_SEED).unwrap()
+    }
+
     /// Creates a Jaccard similarity operator for the given `seed`.
     ///
     /// # Errors

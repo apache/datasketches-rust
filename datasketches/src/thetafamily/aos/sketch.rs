@@ -30,15 +30,15 @@ use crate::error::Error;
 use crate::hash::DEFAULT_UPDATE_SEED;
 use crate::thetafamily::common;
 use crate::thetafamily::common::constants::MAX_THETA;
-use crate::tuple::CompactTupleSketch;
-use crate::tuple::TupleANotB;
-use crate::tuple::TupleEntry;
-use crate::tuple::TupleIntersection;
-use crate::tuple::TupleSketch;
-use crate::tuple::TupleSketchBuilder;
-use crate::tuple::TupleSketchView;
-use crate::tuple::TupleUnion;
-use crate::tuple::TupleUnionBuilder;
+use crate::thetafamily::tuple::CompactTupleSketch;
+use crate::thetafamily::tuple::TupleANotB;
+use crate::thetafamily::tuple::TupleEntry;
+use crate::thetafamily::tuple::TupleIntersection;
+use crate::thetafamily::tuple::TupleSketch;
+use crate::thetafamily::tuple::TupleSketchBuilder;
+use crate::thetafamily::tuple::TupleSketchView;
+use crate::thetafamily::tuple::TupleUnion;
+use crate::thetafamily::tuple::TupleUnionBuilder;
 
 type CreateSummary = fn() -> ArrayOfStringsSummary;
 type UpdateSummary = fn(existing: &mut ArrayOfStringsSummary, incoming: ArrayOfStringsSummary);
@@ -60,7 +60,7 @@ fn collect_summary<V: AsRef<str>>(
 }
 
 /// A retained hash key and its associated array-of-strings summary.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ArrayOfStringsEntry<'a> {
     inner: &'a TupleEntry<ArrayOfStringsSummary>,
 }
@@ -155,6 +155,25 @@ impl<'a> ArrayOfStringsSketchView<'a> {
     /// Returns an iterator over retained entries.
     pub fn iter(self) -> impl Iterator<Item = ArrayOfStringsEntry<'a>> + 'a {
         self.inner.iter().map(ArrayOfStringsEntry::new)
+    }
+
+    /// Returns a compact sketch containing entries whose summaries satisfy `predicate`.
+    ///
+    /// The source sketch is unchanged. If `ordered` is `true`, the result is sorted by ascending
+    /// hash. An already ordered input remains ordered even when `ordered` is `false`.
+    ///
+    /// For a subset estimate, use a predicate that depends on the summary independently of
+    /// iteration order. Compaction can change the order in which summaries are visited.
+    ///
+    /// The result preserves the source's seed hash and theta. If no retained entries match, an
+    /// exact sketch produces an empty result. A sampled sketch stays in estimation mode because
+    /// unsampled keys may match.
+    pub fn filter(
+        self,
+        predicate: impl FnMut(&ArrayOfStringsSummary) -> bool,
+        ordered: bool,
+    ) -> CompactArrayOfStringsSketch {
+        CompactArrayOfStringsSketch(self.inner.filter(predicate, ordered))
     }
 
     /// Returns the approximate lower error bound for `num_std_dev`.
@@ -669,7 +688,7 @@ pub struct ArrayOfStringsUnion(TupleUnion<ArrayOfStringsSummary, CombineSummarie
 
 impl fmt::Debug for ArrayOfStringsUnion {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
+        self.0.fmt_debug(f, "ArrayOfStringsUnion")
     }
 }
 
@@ -797,7 +816,7 @@ impl Default for ArrayOfStringsIntersection {
 
 impl fmt::Debug for ArrayOfStringsIntersection {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
+        self.0.fmt_debug(f, "ArrayOfStringsIntersection")
     }
 }
 
@@ -878,10 +897,27 @@ impl ArrayOfStringsIntersection {
 /// assert_eq!(diff.iter().next().unwrap().summary().values(), &["red"]);
 /// # Ok::<(), datasketches::error::Error>(())
 /// ```
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub struct ArrayOfStringsANotB(pub(super) TupleANotB);
 
+impl Default for ArrayOfStringsANotB {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl fmt::Debug for ArrayOfStringsANotB {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt_debug(f, "ArrayOfStringsANotB")
+    }
+}
+
 impl ArrayOfStringsANotB {
+    /// Creates a set difference operator with the default seed.
+    pub fn new() -> Self {
+        Self(TupleANotB::new())
+    }
+
     /// Creates a set difference operator for `seed`.
     ///
     /// # Errors

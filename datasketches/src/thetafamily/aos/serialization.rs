@@ -18,7 +18,7 @@
 //! Binary serialization of ArrayOfStrings sketches.
 //!
 //! ArrayOfStrings shares the compact Tuple binary format (`Family::TUPLE`, `sketch_type = 1`,
-//! serial version `3`) used by [`CompactTupleSketch`](crate::tuple::CompactTupleSketch). The
+//! serial version `3`) used by `CompactTupleSketch`. The
 //! ArrayOfStrings-specific summary serde lives in the [`Value`](crate::codec::Value) implementation
 //! for [`ArrayOfStringsSummary`](crate::aos::ArrayOfStringsSummary): each summary stores a
 //! little-endian `u32` total byte length (including itself), a `u8` node count, and one

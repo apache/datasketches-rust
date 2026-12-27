@@ -59,11 +59,16 @@ pub struct ThetaANotB {
 
 impl Default for ThetaANotB {
     fn default() -> Self {
-        Self::with_seed(DEFAULT_UPDATE_SEED).unwrap()
+        Self::new()
     }
 }
 
 impl ThetaANotB {
+    /// Creates a set difference operator with the default seed.
+    pub fn new() -> Self {
+        Self::with_seed(DEFAULT_UPDATE_SEED).unwrap()
+    }
+
     /// Creates a new set difference operator for the given `seed`.
     ///
     /// # Errors
