@@ -30,7 +30,7 @@ cargo build --workspace
 cargo x check              # Check datasketches across --no-default-features, each feature, and --all-features
 cargo x prepare-testdata   # Populate cross-language and local Rust serialization snapshots
 cargo x test               # Run the workspace test suite with all sketch features enabled (--no-capture supported)
-cargo x lint               # Run nightly clippy, rustfmt, docsrs rustdoc check, taplo, typos, and hawkeye
+cargo x lint               # Run nightly clippy, rustfmt, docsrs rustdoc check, taplo, typos, hawkeye, and ast-grep
 cargo x lint --fix         # Automatically apply clippy, rustfmt, taplo, and hawkeye fixes
 cargo x docs               # Build and open crate documentation
 cargo x bench -- --test    # Smoke-test benchmarks (see benchmarks/AGENTS.md for benchmark usage)
@@ -39,6 +39,13 @@ cargo x bench -- --test    # Smoke-test benchmarks (see benchmarks/AGENTS.md for
 `cargo x check`, `cargo x lint`, and `cargo x docs` require a nightly toolchain with `rustfmt` and `clippy`. CI also verifies the workspace MSRV declared in `Cargo.toml`. To isolate an individual lint or check step without `xtask`, inspect the underlying commands directly in `xtask/src/`.
 
 Use the shared [deslopify skill](.agents/skills/deslopify/SKILL.md) to survey DataSketches Rust for simplifications or implement findings a maintainer has selected.
+
+### Architectural and Convention Rules (`ast-grep`)
+
+Executable structural rules live in `tools/ast-grep/rules/` with paired unit tests in `tools/ast-grep/rule-tests/` (configured by `sgconfig.yml`) and run automatically inside `cargo x lint`.
+
+- **Ratchet rule for contributors and coding agents**: Whenever a `refactor`, `fix`, code review, or `deslopify` pass uncovers a mechanical invariant or escape hatch (such as upward/cross-leaf imports, `#[cfg(feature = ...)]` or `#[allow(dead_code)]` patches inside leaf sketch modules, banned API names/traits, or non-contract test assertions) that can be checked deterministically with zero false positives, encode it as an `ast-grep` rule in `tools/ast-grep/rules/` with `valid`/`invalid` cases in `tools/ast-grep/rule-tests/` in the same PR instead of relying only on prose in `AGENTS.md`.
+- Keep rules high-signal and deterministic: leave architectural judgment calls (such as flat storage vs. shared entry layers or semantic security bounds) to design review and `deslopify`.
 
 ## Testing
 
