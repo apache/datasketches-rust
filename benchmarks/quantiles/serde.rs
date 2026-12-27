@@ -38,9 +38,8 @@ fn deserialize(bencher: Bencher) {
 }
 
 fn reject_truncated_i64(bencher: Bencher) {
-    let mut sketch = QuantilesSketch::new(DEFAULT_K)
-        .unwrap()
-        .with_random_seed(19);
+    let sketch = QuantilesSketch::new(DEFAULT_K).unwrap();
+    let mut sketch = sketch.with_random_seed(19);
     for value in 0..100_000_i64 {
         sketch.update(value);
     }
