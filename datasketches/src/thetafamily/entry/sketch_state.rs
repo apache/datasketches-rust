@@ -21,7 +21,7 @@ use crate::thetafamily::common::sort::sort_by_hash_key;
 use crate::thetafamily::common::sort::with_bucket_starts;
 use crate::thetafamily::entry::SketchEntry;
 #[cfg(any(feature = "aos", feature = "tuple"))]
-use crate::thetafamily::tuple::TupleEntry;
+use crate::thetafamily::entry::tuple::TupleEntry;
 
 /// Observable metadata consumed by shared Theta-family set operations.
 ///

@@ -15,38 +15,40 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use std::borrow::Borrow;
 use std::fmt;
 use std::hash::Hash;
+use std::iter::FusedIterator;
+use std::slice;
 
 use crate::aos::ArrayOfStringsSummary;
 use crate::aos::MAX_NUM_STRINGS;
 use crate::aos::string_arr_hash;
+use crate::codec::BytesReader;
 use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
 use crate::common::NumStdDev;
 use crate::common::ResizeFactor;
 use crate::error::Error;
+use crate::error::ErrorKind;
 use crate::hash::DEFAULT_UPDATE_SEED;
+use crate::hash::compute_seed_hash;
 use crate::thetafamily::common;
+use crate::thetafamily::common::constants::DEFAULT_LG_K;
 use crate::thetafamily::common::constants::MAX_THETA;
-use crate::thetafamily::tuple::CompactTupleSketch;
-use crate::thetafamily::tuple::TupleANotB;
-use crate::thetafamily::tuple::TupleEntry;
-use crate::thetafamily::tuple::TupleIntersection;
-use crate::thetafamily::tuple::TupleSketch;
-use crate::thetafamily::tuple::TupleSketchBuilder;
-use crate::thetafamily::tuple::TupleSketchView;
-use crate::thetafamily::tuple::TupleUnion;
-use crate::thetafamily::tuple::TupleUnionBuilder;
-
-type CreateSummary = fn() -> ArrayOfStringsSummary;
-type UpdateSummary = fn(existing: &mut ArrayOfStringsSummary, incoming: ArrayOfStringsSummary);
-type CombineSummaries = fn(existing: &mut ArrayOfStringsSummary, incoming: &ArrayOfStringsSummary);
-
-const CREATE_EMPTY: CreateSummary = ArrayOfStringsSummary::default;
-const REPLACE: UpdateSummary = |existing, incoming| *existing = incoming;
-const KEEP_FIRST: CombineSummaries = |_, _| {};
+use crate::thetafamily::entry::SketchView;
+use crate::thetafamily::entry::a_not_b;
+use crate::thetafamily::entry::hash_table::SketchHashTable;
+use crate::thetafamily::entry::hash_table::SketchHashTableIter;
+use crate::thetafamily::entry::intersection::IntersectionState;
+use crate::thetafamily::entry::sketch_state::CompactSketchState;
+use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
+use crate::thetafamily::entry::tuple::TupleEntry;
+use crate::thetafamily::entry::tuple::TupleHashTable;
+use crate::thetafamily::entry::tuple::deserialize_compact_tuple;
+use crate::thetafamily::entry::tuple::serialize_compact_uncompressed;
+use crate::thetafamily::entry::union::UnionState;
 
 fn collect_summary<V: AsRef<str>>(
     values: impl IntoIterator<Item = V>,
@@ -88,8 +90,15 @@ impl<'a> ArrayOfStringsEntry<'a> {
 /// Accepted by [`ArrayOfStringsUnion`], [`ArrayOfStringsIntersection`], and
 /// [`ArrayOfStringsANotB`].
 #[derive(Clone, Copy)]
-pub struct ArrayOfStringsSketchView<'a> {
-    inner: TupleSketchView<'a, ArrayOfStringsSummary>,
+pub struct ArrayOfStringsSketchView<'a>(ArrayOfStringsSketchViewState<'a>);
+
+#[derive(Clone, Copy)]
+enum ArrayOfStringsSketchViewState<'a> {
+    Mutable {
+        table: &'a TupleHashTable<ArrayOfStringsSummary>,
+        is_empty: bool,
+    },
+    Compact(&'a CompactArrayOfStringsSketch),
 }
 
 impl fmt::Debug for ArrayOfStringsSketchView<'_> {
@@ -104,17 +113,63 @@ impl fmt::Debug for ArrayOfStringsSketchView<'_> {
     }
 }
 
+enum ArrayOfStringsSketchIter<'a> {
+    Mutable(SketchHashTableIter<'a, TupleEntry<ArrayOfStringsSummary>>),
+    Compact(slice::Iter<'a, TupleEntry<ArrayOfStringsSummary>>),
+}
+
+impl<'a> Iterator for ArrayOfStringsSketchIter<'a> {
+    type Item = &'a TupleEntry<ArrayOfStringsSummary>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Mutable(iter) => iter.next(),
+            Self::Compact(iter) => iter.next(),
+        }
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        match self {
+            Self::Mutable(iter) => iter.size_hint(),
+            Self::Compact(iter) => iter.size_hint(),
+        }
+    }
+}
+
+impl ExactSizeIterator for ArrayOfStringsSketchIter<'_> {
+    fn len(&self) -> usize {
+        match self {
+            Self::Mutable(iter) => iter.len(),
+            Self::Compact(iter) => iter.len(),
+        }
+    }
+}
+
+impl FusedIterator for ArrayOfStringsSketchIter<'_> {}
+
 impl<'a> ArrayOfStringsSketchView<'a> {
     /// Returns the 16-bit seed hash.
     #[inline]
     pub fn seed_hash(&self) -> u16 {
-        self.inner.seed_hash()
+        match self.0 {
+            ArrayOfStringsSketchViewState::Mutable { table, .. } => table.seed_hash(),
+            ArrayOfStringsSketchViewState::Compact(sketch) => sketch.seed_hash(),
+        }
     }
 
     /// Returns theta as a `u64` threshold.
     #[inline]
     pub fn theta64(&self) -> u64 {
-        self.inner.theta64()
+        match self.0 {
+            ArrayOfStringsSketchViewState::Mutable { table, is_empty } => {
+                if is_empty {
+                    MAX_THETA
+                } else {
+                    table.retention_theta()
+                }
+            }
+            ArrayOfStringsSketchViewState::Compact(sketch) => sketch.theta64(),
+        }
     }
 
     /// Returns theta as a fraction in `[0.0, 1.0]`.
@@ -126,7 +181,10 @@ impl<'a> ArrayOfStringsSketchView<'a> {
     /// Returns `true` if the viewed sketch is empty.
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.inner.is_empty()
+        match self.0 {
+            ArrayOfStringsSketchViewState::Mutable { is_empty, .. } => is_empty,
+            ArrayOfStringsSketchViewState::Compact(sketch) => sketch.is_empty(),
+        }
     }
 
     /// Returns `true` if the viewed sketch is in estimation mode.
@@ -138,13 +196,19 @@ impl<'a> ArrayOfStringsSketchView<'a> {
     /// Returns whether retained entries are ordered by ascending hash.
     #[inline]
     pub fn is_ordered(&self) -> bool {
-        self.inner.is_ordered()
+        match self.0 {
+            ArrayOfStringsSketchViewState::Mutable { .. } => false,
+            ArrayOfStringsSketchViewState::Compact(sketch) => sketch.is_ordered(),
+        }
     }
 
     /// Returns the number of retained entries.
     #[inline]
     pub fn num_retained(&self) -> usize {
-        self.inner.num_retained()
+        match self.0 {
+            ArrayOfStringsSketchViewState::Mutable { table, .. } => table.num_retained(),
+            ArrayOfStringsSketchViewState::Compact(sketch) => sketch.num_retained(),
+        }
     }
 
     /// Returns the cardinality estimate.
@@ -154,7 +218,18 @@ impl<'a> ArrayOfStringsSketchView<'a> {
 
     /// Returns an iterator over retained entries.
     pub fn iter(self) -> impl Iterator<Item = ArrayOfStringsEntry<'a>> + 'a {
-        self.inner.iter().map(ArrayOfStringsEntry::new)
+        self.iter_entries().map(ArrayOfStringsEntry::new)
+    }
+
+    fn iter_entries(self) -> ArrayOfStringsSketchIter<'a> {
+        match self.0 {
+            ArrayOfStringsSketchViewState::Mutable { table, .. } => {
+                ArrayOfStringsSketchIter::Mutable(table.iter_entries())
+            }
+            ArrayOfStringsSketchViewState::Compact(sketch) => {
+                ArrayOfStringsSketchIter::Compact(sketch.compact_state.retained_entries().iter())
+            }
+        }
     }
 
     /// Returns a compact sketch containing entries whose summaries satisfy `predicate`.
@@ -173,7 +248,20 @@ impl<'a> ArrayOfStringsSketchView<'a> {
         predicate: impl FnMut(&ArrayOfStringsSummary) -> bool,
         ordered: bool,
     ) -> CompactArrayOfStringsSketch {
-        CompactArrayOfStringsSketch(self.inner.filter(predicate, ordered))
+        let mut predicate = predicate;
+        let entries: Vec<_> = self
+            .iter_entries()
+            .filter(|entry| predicate(entry.summary()))
+            .cloned()
+            .collect();
+        let theta = self.theta64();
+        let seed_hash = self.seed_hash();
+        let compact_state = if entries.is_empty() && theta == MAX_THETA {
+            CompactSketchState::empty(seed_hash)
+        } else {
+            CompactSketchState::compact(entries, theta, seed_hash, self.is_ordered(), ordered)
+        };
+        CompactArrayOfStringsSketch::from_compact_state(compact_state)
     }
 
     /// Returns the approximate lower error bound for `num_std_dev`.
@@ -187,19 +275,47 @@ impl<'a> ArrayOfStringsSketchView<'a> {
     }
 }
 
+impl SketchView for ArrayOfStringsSketchView<'_> {
+    type Entry = TupleEntry<ArrayOfStringsSummary>;
+
+    fn metadata(self) -> ThetaFamilySketchMetadata {
+        if self.is_empty() {
+            ThetaFamilySketchMetadata::Empty
+        } else {
+            ThetaFamilySketchMetadata::NonEmpty {
+                seed_hash: self.seed_hash(),
+                theta: self.theta64(),
+                ordered: self.is_ordered(),
+                num_retained: self.num_retained(),
+            }
+        }
+    }
+
+    fn entries(self) -> impl Iterator<Item: Borrow<Self::Entry>> {
+        self.iter_entries()
+    }
+
+    #[inline]
+    fn hash_table(&self) -> Option<&SketchHashTable<Self::Entry>> {
+        match self.0 {
+            ArrayOfStringsSketchViewState::Mutable { table, .. } => Some(table),
+            ArrayOfStringsSketchViewState::Compact(_) => None,
+        }
+    }
+}
+
 impl<'a> From<&'a ArrayOfStringsSketch> for ArrayOfStringsSketchView<'a> {
     fn from(sketch: &'a ArrayOfStringsSketch) -> Self {
-        Self {
-            inner: sketch.0.as_view(),
-        }
+        Self(ArrayOfStringsSketchViewState::Mutable {
+            table: &sketch.table,
+            is_empty: sketch.is_empty,
+        })
     }
 }
 
 impl<'a> From<&'a CompactArrayOfStringsSketch> for ArrayOfStringsSketchView<'a> {
     fn from(sketch: &'a CompactArrayOfStringsSketch) -> Self {
-        Self {
-            inner: sketch.0.as_view(),
-        }
+        Self(ArrayOfStringsSketchViewState::Compact(sketch))
     }
 }
 
@@ -243,7 +359,10 @@ impl<'a> From<&'a CompactArrayOfStringsSketch> for ArrayOfStringsSketchView<'a> 
 /// # Ok::<(), datasketches::error::Error>(())
 /// ```
 #[derive(Clone)]
-pub struct ArrayOfStringsSketch(TupleSketch<ArrayOfStringsSummary, CreateSummary, UpdateSummary>);
+pub struct ArrayOfStringsSketch {
+    table: TupleHashTable<ArrayOfStringsSummary>,
+    is_empty: bool,
+}
 
 impl fmt::Debug for ArrayOfStringsSketch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -281,7 +400,7 @@ impl ArrayOfStringsSketch {
         values: impl IntoIterator<Item = V>,
     ) -> Result<(), Error> {
         let summary = collect_summary(values)?;
-        self.0.update(key, summary);
+        self.update_summary(key, summary);
         Ok(())
     }
 
@@ -302,80 +421,93 @@ impl ArrayOfStringsSketch {
         values: impl IntoIterator<Item = V>,
     ) -> Result<(), Error> {
         let summary = collect_summary(values)?;
-        self.0.update(string_arr_hash(key), summary);
+        self.update_summary(string_arr_hash(key), summary);
         Ok(())
+    }
+
+    fn update_summary(&mut self, key: impl Hash, summary: ArrayOfStringsSummary) {
+        self.table
+            .update(key, ArrayOfStringsSummary::default, |existing| {
+                *existing = summary
+            });
+        self.is_empty = false;
     }
 
     /// Returns the cardinality estimate.
     pub fn estimate(&self) -> f64 {
-        self.0.estimate()
+        common::estimate(self.num_retained(), self.theta64())
     }
 
     /// Returns theta as a fraction in `[0.0, 1.0]`.
     pub fn theta(&self) -> f64 {
-        self.0.theta()
+        common::theta_fraction(self.theta64())
     }
 
     /// Returns theta as a `u64` threshold.
     ///
     /// An empty sketch reports `MAX_THETA` even when built with a sampling probability below `1.0`.
     pub fn theta64(&self) -> u64 {
-        self.0.theta64()
+        if self.is_empty {
+            MAX_THETA
+        } else {
+            self.table.retention_theta()
+        }
     }
 
     /// Returns the 16-bit seed hash.
     #[inline]
     pub fn seed_hash(&self) -> u16 {
-        self.0.seed_hash()
+        self.table.seed_hash()
     }
 
     /// Returns `true` if the sketch is empty.
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.is_empty
     }
 
     /// Returns `true` if the sketch is in estimation mode.
     #[inline]
     pub fn is_estimation_mode(&self) -> bool {
-        self.0.is_estimation_mode()
+        !self.is_empty && self.table.retention_theta() < MAX_THETA
     }
 
     /// Returns the number of retained entries.
     #[inline]
     pub fn num_retained(&self) -> usize {
-        self.0.num_retained()
+        self.table.num_retained()
     }
 
     /// Returns the configured `lg_k`.
     #[inline]
     pub fn lg_k(&self) -> u8 {
-        self.0.lg_k()
+        self.table.lg_nom_size()
     }
 
     /// Trims the sketch to the nominal capacity configured by `lg_k`.
     pub fn trim(&mut self) {
-        self.0.trim();
+        self.table.trim();
     }
 
     /// Resets the sketch to its initial empty state while preserving configuration.
     pub fn reset(&mut self) {
-        self.0.reset();
+        self.table.reset();
+        self.is_empty = true;
     }
 
     /// Returns an iterator over retained entries.
     pub fn iter(&self) -> impl Iterator<Item = ArrayOfStringsEntry<'_>> + '_ {
-        self.0.iter().map(ArrayOfStringsEntry::new)
+        self.table.iter().map(ArrayOfStringsEntry::new)
     }
 
     /// Returns the approximate lower error bound for `num_std_dev`.
     pub fn lower_bound(&self, num_std_dev: NumStdDev) -> f64 {
-        self.0.lower_bound(num_std_dev)
+        common::lower_bound(self.num_retained(), self.theta64(), num_std_dev)
     }
 
     /// Returns the approximate upper error bound for `num_std_dev`.
     pub fn upper_bound(&self, num_std_dev: NumStdDev) -> f64 {
-        self.0.upper_bound(num_std_dev)
+        common::upper_bound(self.num_retained(), self.theta64(), num_std_dev)
     }
 
     /// Returns an estimate of heap memory usage in bytes.
@@ -383,9 +515,8 @@ impl ArrayOfStringsSketch {
     /// Includes the tuple hash-table overhead, the inline size of every retained entry, and the
     /// heap memory used by each retained summary's [`ArrayOfStringsSummary`] string storage.
     pub fn estimated_size(&self) -> usize {
-        self.0.estimated_size()
+        self.table.estimated_size()
             + self
-                .0
                 .iter()
                 .map(|entry| entry.summary().heap_size())
                 .sum::<usize>()
@@ -396,13 +527,21 @@ impl ArrayOfStringsSketch {
     /// If `ordered` is `true`, retained entries are sorted by ascending hash.
     #[must_use = "compact returns a new compact sketch without modifying this sketch"]
     pub fn compact(&self, ordered: bool) -> CompactArrayOfStringsSketch {
-        CompactArrayOfStringsSketch(self.0.compact(ordered))
+        let compact_state = if self.is_empty() {
+            debug_assert_eq!(self.num_retained(), 0);
+            CompactSketchState::empty(self.seed_hash())
+        } else {
+            self.table.to_non_empty_compact_state(ordered)
+        };
+        CompactArrayOfStringsSketch::from_compact_state(compact_state)
     }
 }
 
 /// Compact, immutable ArrayOfStrings sketch backed by contiguous hash and summary arrays.
 #[derive(Clone)]
-pub struct CompactArrayOfStringsSketch(pub(super) CompactTupleSketch<ArrayOfStringsSummary>);
+pub struct CompactArrayOfStringsSketch {
+    compact_state: CompactSketchState<TupleEntry<ArrayOfStringsSummary>>,
+}
 
 impl fmt::Debug for CompactArrayOfStringsSketch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -419,6 +558,12 @@ impl fmt::Debug for CompactArrayOfStringsSketch {
 }
 
 impl CompactArrayOfStringsSketch {
+    fn from_compact_state(
+        compact_state: CompactSketchState<TupleEntry<ArrayOfStringsSummary>>,
+    ) -> Self {
+        Self { compact_state }
+    }
+
     /// Returns a read-only view accepted by ArrayOfStrings set operations.
     pub fn as_view(&self) -> ArrayOfStringsSketchView<'_> {
         self.into()
@@ -426,63 +571,66 @@ impl CompactArrayOfStringsSketch {
 
     /// Returns the cardinality estimate.
     pub fn estimate(&self) -> f64 {
-        self.0.estimate()
+        common::estimate(self.num_retained(), self.theta64())
     }
 
     /// Returns theta as a fraction in `[0.0, 1.0]`.
     pub fn theta(&self) -> f64 {
-        self.0.theta()
+        common::theta_fraction(self.theta64())
     }
 
     /// Returns theta as a `u64` threshold.
     #[inline]
     pub fn theta64(&self) -> u64 {
-        self.0.theta64()
+        self.compact_state.theta()
     }
 
     /// Returns `true` if the sketch is empty.
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.compact_state.is_empty()
     }
 
     /// Returns `true` if the sketch is in estimation mode.
     #[inline]
     pub fn is_estimation_mode(&self) -> bool {
-        self.0.is_estimation_mode()
+        self.compact_state.is_estimation_mode()
     }
 
     /// Returns the number of retained entries.
     #[inline]
     pub fn num_retained(&self) -> usize {
-        self.0.num_retained()
+        self.compact_state.retained_entries().len()
     }
 
     /// Returns `true` if retained entries are ordered by ascending hash.
     #[inline]
     pub fn is_ordered(&self) -> bool {
-        self.0.is_ordered()
+        self.compact_state.is_ordered()
     }
 
     /// Returns the 16-bit seed hash.
     #[inline]
     pub fn seed_hash(&self) -> u16 {
-        self.0.seed_hash()
+        self.compact_state.seed_hash()
     }
 
     /// Returns an iterator over retained entries.
     pub fn iter(&self) -> impl Iterator<Item = ArrayOfStringsEntry<'_>> + '_ {
-        self.0.iter().map(ArrayOfStringsEntry::new)
+        self.compact_state
+            .retained_entries()
+            .iter()
+            .map(ArrayOfStringsEntry::new)
     }
 
     /// Returns the approximate lower error bound for `num_std_dev`.
     pub fn lower_bound(&self, num_std_dev: NumStdDev) -> f64 {
-        self.0.lower_bound(num_std_dev)
+        common::lower_bound(self.num_retained(), self.theta64(), num_std_dev)
     }
 
     /// Returns the approximate upper error bound for `num_std_dev`.
     pub fn upper_bound(&self, num_std_dev: NumStdDev) -> f64 {
-        self.0.upper_bound(num_std_dev)
+        common::upper_bound(self.num_retained(), self.theta64(), num_std_dev)
     }
 
     /// Returns an estimate of heap memory usage in bytes.
@@ -490,9 +638,9 @@ impl CompactArrayOfStringsSketch {
     /// Includes the compact entry-array overhead and the heap memory used by each retained
     /// summary's [`ArrayOfStringsSummary`] string storage.
     pub fn estimated_size(&self) -> usize {
-        self.0.estimated_size()
+        self.compact_state.retained_entries_capacity()
+            * size_of::<TupleEntry<ArrayOfStringsSummary>>()
             + self
-                .0
                 .iter()
                 .map(|entry| entry.summary().heap_size())
                 .sum::<usize>()
@@ -509,7 +657,7 @@ impl CompactArrayOfStringsSketch {
     /// Panics if encoding a summary exceeds the `u32` byte-length limit (for example a single
     /// string longer than `u32::MAX` bytes).
     pub fn serialize(&self) -> Vec<u8> {
-        self.0.serialize()
+        serialize_compact_uncompressed(&self.compact_state)
     }
 
     /// Deserializes a compact ArrayOfStrings sketch using the default hash seed.
@@ -597,10 +745,10 @@ impl CompactArrayOfStringsSketch {
 
 impl Deserializer<CompactArrayOfStringsSketch> for SeededDeserializer {
     fn deserialize(self, bytes: &[u8]) -> Result<CompactArrayOfStringsSketch, Error> {
-        let inner = <SeededDeserializer as Deserializer<
-            CompactTupleSketch<ArrayOfStringsSummary>,
-        >>::deserialize(self, bytes)?;
-        Ok(CompactArrayOfStringsSketch(inner))
+        BytesReader::decode_complete(bytes, "Tuple", |cursor| {
+            deserialize_compact_tuple(cursor, self.seed())
+                .map(CompactArrayOfStringsSketch::from_compact_state)
+        })
     }
 }
 
@@ -609,38 +757,60 @@ impl FrameDeserializer<CompactArrayOfStringsSketch> for SeededDeserializer {
         self,
         bytes: &[u8],
     ) -> Result<(CompactArrayOfStringsSketch, &[u8]), Error> {
-        let (inner, rest) = <SeededDeserializer as FrameDeserializer<
-            CompactTupleSketch<ArrayOfStringsSummary>,
-        >>::deserialize_frame(self, bytes)?;
-        Ok((CompactArrayOfStringsSketch(inner), rest))
+        BytesReader::decode_frame(bytes, |cursor| {
+            deserialize_compact_tuple(cursor, self.seed())
+                .map(CompactArrayOfStringsSketch::from_compact_state)
+        })
     }
 }
 
 /// Builder for [`ArrayOfStringsSketch`].
 ///
 /// Configuration is stored without validation and checked when [`build`](Self::build) is called.
-#[derive(Debug, Clone, Default)]
-pub struct ArrayOfStringsSketchBuilder(TupleSketchBuilder);
+#[derive(Debug, Clone)]
+pub struct ArrayOfStringsSketchBuilder {
+    lg_k: u8,
+    resize_factor: ResizeFactor,
+    sampling_probability: f32,
+    seed: u64,
+}
+
+impl Default for ArrayOfStringsSketchBuilder {
+    fn default() -> Self {
+        Self {
+            lg_k: DEFAULT_LG_K,
+            resize_factor: ResizeFactor::X8,
+            sampling_probability: 1.0,
+            seed: DEFAULT_UPDATE_SEED,
+        }
+    }
+}
 
 impl ArrayOfStringsSketchBuilder {
     /// Sets `lg_k`, the base-2 logarithm of the nominal capacity (`4..=26`).
     pub fn lg_k(self, lg_k: u8) -> Self {
-        Self(self.0.lg_k(lg_k))
+        Self { lg_k, ..self }
     }
 
     /// Sets the hash-table resize factor.
     pub fn resize_factor(self, factor: ResizeFactor) -> Self {
-        Self(self.0.resize_factor(factor))
+        Self {
+            resize_factor: factor,
+            ..self
+        }
     }
 
     /// Sets the initial uniform sampling probability in `[2^-63, 1.0]`.
     pub fn sampling_probability(self, probability: f32) -> Self {
-        Self(self.0.sampling_probability(probability))
+        Self {
+            sampling_probability: probability,
+            ..self
+        }
     }
 
     /// Sets the hash seed.
     pub fn seed(self, seed: u64) -> Self {
-        Self(self.0.seed(seed))
+        Self { seed, ..self }
     }
 
     /// Builds an [`ArrayOfStringsSketch`].
@@ -650,9 +820,15 @@ impl ArrayOfStringsSketchBuilder {
     /// Returns `InvalidArgument` if `lg_k` is outside `4..=26`, `sampling_probability` is outside
     /// `[2^-63, 1.0]`, or the computed seed hash is zero.
     pub fn build(self) -> Result<ArrayOfStringsSketch, Error> {
-        Ok(ArrayOfStringsSketch(
-            self.0.build_with(CREATE_EMPTY, REPLACE)?,
-        ))
+        Ok(ArrayOfStringsSketch {
+            table: TupleHashTable::new(
+                self.lg_k,
+                self.resize_factor,
+                self.sampling_probability,
+                self.seed,
+            )?,
+            is_empty: true,
+        })
     }
 }
 
@@ -684,11 +860,13 @@ impl ArrayOfStringsSketchBuilder {
 /// # Ok::<(), datasketches::error::Error>(())
 /// ```
 #[derive(Clone)]
-pub struct ArrayOfStringsUnion(TupleUnion<ArrayOfStringsSummary, CombineSummaries>);
+pub struct ArrayOfStringsUnion {
+    state: UnionState<TupleEntry<ArrayOfStringsSummary>>,
+}
 
 impl fmt::Debug for ArrayOfStringsUnion {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt_debug(f, "ArrayOfStringsUnion")
+        self.state.fmt_debug(f, "ArrayOfStringsUnion")
     }
 }
 
@@ -703,14 +881,14 @@ impl ArrayOfStringsUnion {
         &mut self,
         sketch: impl Into<ArrayOfStringsSketchView<'a>>,
     ) -> Result<(), Error> {
-        self.0.update(sketch.into().inner)
+        self.state.update(sketch.into(), |_, _| {})
     }
 
     /// Returns the union result as a compact sketch.
     ///
     /// If `ordered` is `true`, retained entries are sorted ascending by hash.
     pub fn to_sketch(&self, ordered: bool) -> CompactArrayOfStringsSketch {
-        CompactArrayOfStringsSketch(self.0.to_sketch(ordered))
+        CompactArrayOfStringsSketch::from_compact_state(self.state.to_compact_sketch_state(ordered))
     }
 
     /// Serializes the union result into the compact ArrayOfStrings binary format.
@@ -718,12 +896,12 @@ impl ArrayOfStringsUnion {
     /// Produces the same retained entries, theta, and seed hash as
     /// `self.to_sketch(ordered).serialize()`, and identical bytes when `ordered` is `true`.
     pub fn serialize(&self, ordered: bool) -> Vec<u8> {
-        self.0.serialize(ordered)
+        serialize_compact_uncompressed(&self.state.to_borrowed_compact_sketch_state(ordered))
     }
 
     /// Resets the union to its initial empty state.
     pub fn reset(&mut self) {
-        self.0.reset();
+        self.state.reset();
     }
 
     /// Returns an estimate of heap memory usage in bytes.
@@ -731,9 +909,9 @@ impl ArrayOfStringsUnion {
     /// Includes the union hash-table overhead and the heap memory used by each retained summary's
     /// [`ArrayOfStringsSummary`] string storage.
     pub fn estimated_size(&self) -> usize {
-        self.0.estimated_size()
+        self.state.estimated_size()
             + self
-                .0
+                .state
                 .iter_entries()
                 .map(|entry| entry.summary().heap_size())
                 .sum::<usize>()
@@ -741,28 +919,50 @@ impl ArrayOfStringsUnion {
 }
 
 /// Builder for [`ArrayOfStringsUnion`].
-#[derive(Debug, Clone, Default)]
-pub struct ArrayOfStringsUnionBuilder(TupleUnionBuilder);
+#[derive(Debug, Clone)]
+pub struct ArrayOfStringsUnionBuilder {
+    lg_k: u8,
+    resize_factor: ResizeFactor,
+    sampling_probability: f32,
+    seed: u64,
+}
+
+impl Default for ArrayOfStringsUnionBuilder {
+    fn default() -> Self {
+        Self {
+            lg_k: DEFAULT_LG_K,
+            resize_factor: ResizeFactor::X8,
+            sampling_probability: 1.0,
+            seed: DEFAULT_UPDATE_SEED,
+        }
+    }
+}
 
 impl ArrayOfStringsUnionBuilder {
     /// Sets `lg_k`, the base-2 logarithm of the nominal capacity (`4..=26`).
     pub fn lg_k(self, lg_k: u8) -> Self {
-        Self(self.0.lg_k(lg_k))
+        Self { lg_k, ..self }
     }
 
     /// Sets the hash-table resize factor.
     pub fn resize_factor(self, factor: ResizeFactor) -> Self {
-        Self(self.0.resize_factor(factor))
+        Self {
+            resize_factor: factor,
+            ..self
+        }
     }
 
     /// Sets the initial uniform sampling probability in `[2^-63, 1.0]`.
     pub fn sampling_probability(self, probability: f32) -> Self {
-        Self(self.0.sampling_probability(probability))
+        Self {
+            sampling_probability: probability,
+            ..self
+        }
     }
 
     /// Sets the hash seed.
     pub fn seed(self, seed: u64) -> Self {
-        Self(self.0.seed(seed))
+        Self { seed, ..self }
     }
 
     /// Builds an [`ArrayOfStringsUnion`].
@@ -772,7 +972,14 @@ impl ArrayOfStringsUnionBuilder {
     /// Returns `InvalidArgument` if `lg_k` is outside `4..=26`, `sampling_probability` is outside
     /// `[2^-63, 1.0]`, or the computed seed hash is zero.
     pub fn build(self) -> Result<ArrayOfStringsUnion, Error> {
-        Ok(ArrayOfStringsUnion(self.0.build_with(KEEP_FIRST)?))
+        Ok(ArrayOfStringsUnion {
+            state: UnionState::new(
+                self.lg_k,
+                self.resize_factor,
+                self.sampling_probability,
+                self.seed,
+            )?,
+        })
     }
 }
 
@@ -806,7 +1013,9 @@ impl ArrayOfStringsUnionBuilder {
 /// # Ok::<(), datasketches::error::Error>(())
 /// ```
 #[derive(Clone)]
-pub struct ArrayOfStringsIntersection(TupleIntersection<ArrayOfStringsSummary, CombineSummaries>);
+pub struct ArrayOfStringsIntersection {
+    state: IntersectionState<TupleEntry<ArrayOfStringsSummary>>,
+}
 
 impl Default for ArrayOfStringsIntersection {
     fn default() -> Self {
@@ -816,14 +1025,14 @@ impl Default for ArrayOfStringsIntersection {
 
 impl fmt::Debug for ArrayOfStringsIntersection {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt_debug(f, "ArrayOfStringsIntersection")
+        self.state.fmt_debug(f, "ArrayOfStringsIntersection")
     }
 }
 
 impl ArrayOfStringsIntersection {
     /// Creates an intersection operator with the default seed.
     pub fn new() -> Self {
-        Self(TupleIntersection::new(KEEP_FIRST))
+        Self::with_seed(DEFAULT_UPDATE_SEED).unwrap()
     }
 
     /// Creates an intersection operator with the given `seed`.
@@ -832,7 +1041,9 @@ impl ArrayOfStringsIntersection {
     ///
     /// Returns `InvalidArgument` if the computed seed hash is zero.
     pub fn with_seed(seed: u64) -> Result<Self, Error> {
-        Ok(Self(TupleIntersection::with_seed(KEEP_FIRST, seed)?))
+        Ok(Self {
+            state: IntersectionState::new(seed)?,
+        })
     }
 
     /// Updates the intersection with a mutable or compact sketch.
@@ -845,12 +1056,12 @@ impl ArrayOfStringsIntersection {
         &mut self,
         sketch: impl Into<ArrayOfStringsSketchView<'a>>,
     ) -> Result<(), Error> {
-        self.0.update(sketch.into().inner)
+        self.state.update(sketch.into(), |_, _| {})
     }
 
     /// Returns `true` after the first successful [`update`](Self::update).
     pub fn has_result(&self) -> bool {
-        self.0.has_result()
+        self.state.has_result()
     }
 
     /// Returns an estimate of heap memory usage in bytes.
@@ -858,9 +1069,9 @@ impl ArrayOfStringsIntersection {
     /// Includes the intersection hash-table overhead and the heap memory used by each retained
     /// summary's [`ArrayOfStringsSummary`] string storage.
     pub fn estimated_size(&self) -> usize {
-        self.0.estimated_size()
+        self.state.estimated_size()
             + self
-                .0
+                .state
                 .iter_entries()
                 .map(|entry| entry.summary().heap_size())
                 .sum::<usize>()
@@ -872,7 +1083,9 @@ impl ArrayOfStringsIntersection {
     /// `Some` even when the intersection is empty. If `ordered` is `true`, retained entries are
     /// sorted ascending by hash.
     pub fn to_sketch(&self, ordered: bool) -> Option<CompactArrayOfStringsSketch> {
-        self.0.to_sketch(ordered).map(CompactArrayOfStringsSketch)
+        self.state
+            .to_compact_sketch_state(ordered)
+            .map(CompactArrayOfStringsSketch::from_compact_state)
     }
 }
 
@@ -897,8 +1110,10 @@ impl ArrayOfStringsIntersection {
 /// assert_eq!(diff.iter().next().unwrap().summary().values(), &["red"]);
 /// # Ok::<(), datasketches::error::Error>(())
 /// ```
-#[derive(Clone, Copy)]
-pub struct ArrayOfStringsANotB(pub(super) TupleANotB);
+#[derive(Debug, Clone, Copy)]
+pub struct ArrayOfStringsANotB {
+    seed_hash: u16,
+}
 
 impl Default for ArrayOfStringsANotB {
     fn default() -> Self {
@@ -906,16 +1121,10 @@ impl Default for ArrayOfStringsANotB {
     }
 }
 
-impl fmt::Debug for ArrayOfStringsANotB {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt_debug(f, "ArrayOfStringsANotB")
-    }
-}
-
 impl ArrayOfStringsANotB {
     /// Creates a set difference operator with the default seed.
     pub fn new() -> Self {
-        Self(TupleANotB::new())
+        Self::with_seed(DEFAULT_UPDATE_SEED).unwrap()
     }
 
     /// Creates a set difference operator for `seed`.
@@ -924,7 +1133,9 @@ impl ArrayOfStringsANotB {
     ///
     /// Returns `InvalidArgument` if the computed seed hash is zero.
     pub fn with_seed(seed: u64) -> Result<Self, Error> {
-        Ok(Self(TupleANotB::with_seed(seed)?))
+        Ok(Self {
+            seed_hash: compute_seed_hash(seed, ErrorKind::InvalidArgument)?,
+        })
     }
 
     /// Computes `a and not b`.
@@ -941,7 +1152,7 @@ impl ArrayOfStringsANotB {
         b: impl Into<ArrayOfStringsSketchView<'b>>,
         ordered: bool,
     ) -> Result<CompactArrayOfStringsSketch, Error> {
-        let result = self.0.compute(a.into().inner, b.into().inner, ordered)?;
-        Ok(CompactArrayOfStringsSketch(result))
+        a_not_b::compute(self.seed_hash, a.into(), b.into(), ordered)
+            .map(CompactArrayOfStringsSketch::from_compact_state)
     }
 }

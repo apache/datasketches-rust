@@ -43,29 +43,21 @@
 //! # Examples
 //!
 //! ```
-//! # #[cfg(feature = "tuple")]
-//! # {
 //! use datasketches::tuple::TupleSketchBuilder;
 //!
 //! let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
 //! sketch.update("apple", 1_u64);
 //! assert!(sketch.estimate() >= 1.0);
-//! # }
 //! ```
 
 mod a_not_b;
-mod hash_table;
 mod intersection;
-#[cfg(feature = "tuple")]
 mod jaccard_similarity;
-mod serialization;
 mod sketch;
 mod union;
 
 pub use self::a_not_b::TupleANotB;
-pub use self::hash_table::TupleEntry;
 pub use self::intersection::TupleIntersection;
-#[cfg(feature = "tuple")]
 pub use self::jaccard_similarity::TupleJaccardSimilarity;
 pub use self::sketch::CompactTupleSketch;
 pub use self::sketch::TupleSketch;
@@ -73,3 +65,4 @@ pub use self::sketch::TupleSketchBuilder;
 pub use self::sketch::TupleSketchView;
 pub use self::union::TupleUnion;
 pub use self::union::TupleUnionBuilder;
+pub use crate::thetafamily::entry::tuple::TupleEntry;

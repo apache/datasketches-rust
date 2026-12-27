@@ -20,9 +20,9 @@ use std::fmt;
 use crate::error::Error;
 use crate::hash::DEFAULT_UPDATE_SEED;
 use crate::thetafamily::entry::intersection::IntersectionState;
-use crate::thetafamily::tuple::hash_table::TupleEntry;
-use crate::thetafamily::tuple::sketch::CompactTupleSketch;
-use crate::thetafamily::tuple::sketch::TupleSketchView;
+use crate::thetafamily::entry::tuple::TupleEntry;
+use crate::tuple::CompactTupleSketch;
+use crate::tuple::TupleSketchView;
 
 /// Stateful intersection operator for Tuple sketches.
 ///
@@ -36,8 +36,6 @@ use crate::thetafamily::tuple::sketch::TupleSketchView;
 /// # Examples
 ///
 /// ```
-/// # #[cfg(feature = "tuple")]
-/// # {
 /// use datasketches::tuple::TupleIntersection;
 /// use datasketches::tuple::TupleSketchBuilder;
 ///
@@ -57,7 +55,6 @@ use crate::thetafamily::tuple::sketch::TupleSketchView;
 /// let result = intersection.to_sketch(true).unwrap();
 /// assert_eq!(result.num_retained(), 1); // only "shared"
 /// assert_eq!(result.iter().next().unwrap().summary(), &7); // 3 + 4
-/// # }
 /// ```
 #[derive(Clone)]
 pub struct TupleIntersection<S, Combine> {
@@ -116,11 +113,6 @@ where
 }
 
 impl<S, Combine> TupleIntersection<S, Combine> {
-    #[cfg(feature = "aos")]
-    pub(crate) fn fmt_debug(&self, f: &mut fmt::Formatter<'_>, name: &'static str) -> fmt::Result {
-        self.state.fmt_debug(f, name)
-    }
-
     /// Returns `true` after the first successful [`update`](Self::update).
     pub fn has_result(&self) -> bool {
         self.state.has_result()
@@ -129,12 +121,6 @@ impl<S, Combine> TupleIntersection<S, Combine> {
     /// Returns an estimate of the intersection's memory usage in bytes.
     pub fn estimated_size(&self) -> usize {
         size_of::<Combine>() + self.state.estimated_size()
-    }
-
-    /// Iterates over the retained entries by reference.
-    #[cfg(feature = "aos")]
-    pub(crate) fn iter_entries(&self) -> impl Iterator<Item = &TupleEntry<S>> {
-        self.state.iter_entries()
     }
 
     /// Returns the current intersection as a compact Tuple sketch.

@@ -15,7 +15,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Per-entry (Array-of-Structs) traits and state machines shared by Theta and Tuple sketches.
+//! Per-entry (Array-of-Structs) traits and state machines shared by Theta, Tuple, and
+//! ArrayOfStrings sketches.
 
 use std::borrow::Borrow;
 
@@ -35,6 +36,8 @@ pub mod intersection;
 #[cfg(any(feature = "theta", feature = "tuple"))]
 pub mod jaccard_similarity;
 pub mod sketch_state;
+#[cfg(any(feature = "aos", feature = "tuple"))]
+pub mod tuple;
 pub mod union;
 
 pub fn read_theta(cursor: &mut BytesReader<'_>) -> Result<u64, Error> {

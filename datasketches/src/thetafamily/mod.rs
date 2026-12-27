@@ -24,7 +24,5 @@ mod common;
 mod entry;
 #[cfg(feature = "theta")]
 pub mod theta;
-// AOS reuses tuple internals without exposing the public tuple module.
-#[cfg(any(feature = "aos", feature = "tuple"))]
-#[cfg_attr(not(feature = "tuple"), allow(dead_code))]
+#[cfg(feature = "tuple")]
 pub mod tuple;

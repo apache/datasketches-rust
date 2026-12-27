@@ -32,37 +32,22 @@ use crate::codec::Deserializer;
 use crate::codec::FrameDeserializer;
 use crate::codec::SeededDeserializer;
 use crate::codec::Value;
-use crate::codec::assert::ensure_preamble_longs_in;
-use crate::codec::assert::insufficient_data;
-use crate::codec::family::Family;
 use crate::common::NumStdDev;
 use crate::common::ResizeFactor;
 use crate::error::Error;
-use crate::error::ErrorKind;
 use crate::hash::DEFAULT_UPDATE_SEED;
-use crate::hash::check_seed_hash;
-use crate::hash::compute_seed_hash;
 use crate::thetafamily::common;
 use crate::thetafamily::common::constants::DEFAULT_LG_K;
-use crate::thetafamily::common::constants::FLAGS_IS_EMPTY;
-use crate::thetafamily::common::constants::FLAGS_IS_ORDERED;
 use crate::thetafamily::common::constants::MAX_THETA;
 use crate::thetafamily::entry::SketchView;
-use crate::thetafamily::entry::check_retained_hash;
 use crate::thetafamily::entry::hash_table::SketchHashTable;
 use crate::thetafamily::entry::hash_table::SketchHashTableIter;
-use crate::thetafamily::entry::read_count_and_theta;
 use crate::thetafamily::entry::sketch_state::CompactSketchState;
 use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
-use crate::thetafamily::tuple::hash_table::TupleEntry;
-use crate::thetafamily::tuple::hash_table::TupleHashTable;
-use crate::thetafamily::tuple::serialization::EMPTY_SKETCH_MASK;
-use crate::thetafamily::tuple::serialization::EMPTY_SKETCH_TEST;
-use crate::thetafamily::tuple::serialization::SERIAL_VERSION;
-use crate::thetafamily::tuple::serialization::SERIAL_VERSION_LEGACY;
-use crate::thetafamily::tuple::serialization::SKETCH_TYPE;
-use crate::thetafamily::tuple::serialization::SKETCH_TYPE_LEGACY;
-use crate::thetafamily::tuple::serialization::serialize_compact_uncompressed;
+use crate::thetafamily::entry::tuple::TupleEntry;
+use crate::thetafamily::entry::tuple::TupleHashTable;
+use crate::thetafamily::entry::tuple::deserialize_compact_tuple;
+use crate::thetafamily::entry::tuple::serialize_compact_uncompressed;
 
 /// Read-only view of a mutable or compact Tuple sketch.
 ///
@@ -72,8 +57,6 @@ use crate::thetafamily::tuple::serialization::serialize_compact_uncompressed;
 /// # Examples
 ///
 /// ```
-/// # #[cfg(feature = "tuple")]
-/// # {
 /// use datasketches::tuple::TupleSketchBuilder;
 ///
 /// let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
@@ -81,7 +64,6 @@ use crate::thetafamily::tuple::serialization::serialize_compact_uncompressed;
 /// let view = sketch.as_view();
 /// assert_eq!(view.iter().next().unwrap().summary(), &1);
 /// assert_eq!(view.filter(|summary| *summary > 0, true).num_retained(), 1);
-/// # }
 /// ```
 pub struct TupleSketchView<'a, S>(TupleSketchViewState<'a, S>);
 
@@ -329,8 +311,6 @@ impl<'a, S> From<&'a CompactTupleSketch<S>> for TupleSketchView<'a, S> {
 /// # Examples
 ///
 /// ```
-/// # #[cfg(feature = "tuple")]
-/// # {
 /// use datasketches::tuple::TupleSketchBuilder;
 ///
 /// let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
@@ -338,7 +318,6 @@ impl<'a, S> From<&'a CompactTupleSketch<S>> for TupleSketchView<'a, S> {
 /// sketch.update("apple", 1);
 /// assert!(sketch.estimate() >= 1.0);
 /// assert_eq!(sketch.num_retained(), 1);
-/// # }
 /// ```
 #[derive(Clone)]
 pub struct TupleSketch<S, Init = (), Update = ()> {
@@ -484,15 +463,12 @@ impl<S, Init, Update> TupleSketch<S, Init, Update> {
     /// # Examples
     ///
     /// ```
-    /// # #[cfg(feature = "tuple")]
-    /// # {
     /// use datasketches::tuple::TupleSketchBuilder;
     ///
     /// let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
     /// sketch.update("apple", 1);
     /// let compact = sketch.compact(true);
     /// assert_eq!(compact.num_retained(), 1);
-    /// # }
     /// ```
     #[must_use = "compact returns a new compact sketch without modifying this sketch"]
     pub fn compact(&self, ordered: bool) -> CompactTupleSketch<S>
@@ -624,15 +600,12 @@ impl<S> CompactTupleSketch<S> {
     /// # Examples
     ///
     /// ```
-    /// # #[cfg(feature = "tuple")]
-    /// # {
     /// use datasketches::tuple::TupleSketchBuilder;
     ///
     /// let mut sketch = TupleSketchBuilder::default().build::<u64>().unwrap();
     /// sketch.update("apple", 1);
     /// let bytes = sketch.compact(true).serialize();
     /// assert!(!bytes.is_empty());
-    /// # }
     /// ```
     pub fn serialize(&self) -> Vec<u8>
     where
@@ -653,9 +626,10 @@ impl<S> CompactTupleSketch<S> {
     ///
     /// # Errors
     ///
-    /// Returns [`ErrorKind::InvalidData`] if the image is truncated, malformed, violates the
-    /// sketch's invariants, or contains trailing bytes. For non-empty images, the stored seed
-    /// hash must match the default seed hash. Errors from [`Value::decode`] are propagated.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. For
+    /// non-empty images, the stored seed hash must match the default seed hash. Errors from
+    /// [`Value::decode`] are propagated.
     pub fn deserialize(bytes: &[u8]) -> Result<Self, Error>
     where
         S: Value,
@@ -675,10 +649,10 @@ impl<S> CompactTupleSketch<S> {
     /// # Errors
     ///
     /// Returns any error produced by `deserializer`. The built-in deserializer returns
-    /// [`ErrorKind::InvalidData`] if the image is truncated, malformed, violates the sketch's
-    /// invariants, or contains trailing bytes. The supplied seed's 16-bit hash must be nonzero
-    /// and match any seed hash validated by the format. Errors from [`Value::decode`] are
-    /// propagated.
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is truncated,
+    /// malformed, violates the sketch's invariants, or contains trailing bytes. The supplied seed's
+    /// 16-bit hash must be nonzero and match any seed hash validated by the format. Errors from
+    /// [`Value::decode`] are propagated.
     pub fn deserialize_with<D: Deserializer<Self>>(
         bytes: &[u8],
         deserializer: D,
@@ -694,9 +668,10 @@ impl<S> CompactTupleSketch<S> {
     ///
     /// # Errors
     ///
-    /// Returns [`ErrorKind::InvalidData`] if the leading frame is truncated, malformed, or
-    /// violates the sketch's invariants. For non-empty images, the stored seed hash must match
-    /// the default seed hash. Errors from [`Value::decode`] are propagated.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the sketch's invariants. For non-empty images,
+    /// the stored seed hash must match the default seed hash. Errors from [`Value::decode`] are
+    /// propagated.
     pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error>
     where
         S: Value,
@@ -717,9 +692,10 @@ impl<S> CompactTupleSketch<S> {
     /// # Errors
     ///
     /// Returns any error produced by `deserializer`. The built-in deserializer returns
-    /// [`ErrorKind::InvalidData`] if the leading frame is truncated, malformed, or violates the
-    /// sketch's invariants. The supplied seed's 16-bit hash must be nonzero and match any seed
-    /// hash validated by the format. Errors from [`Value::decode`] are propagated.
+    /// [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading frame is
+    /// truncated, malformed, or violates the sketch's invariants. The supplied seed's 16-bit hash
+    /// must be nonzero and match any seed hash validated by the format. Errors from
+    /// [`Value::decode`] are propagated.
     pub fn deserialize_frame_with<D: FrameDeserializer<Self>>(
         bytes: &[u8],
         deserializer: D,
@@ -731,131 +707,7 @@ impl<S> CompactTupleSketch<S> {
     where
         S: Value,
     {
-        let expected_seed_hash = compute_seed_hash(seed, ErrorKind::InvalidData)?;
-        // Read the full 8-byte preamble up front so the canonical-empty mask can examine it as a
-        // single little-endian u64, matching DataSketches C++ `check_empty_v3` and Java
-        // `EmptyCompactSketch`.
-        let preamble = cursor
-            .read_slice(8)
-            .map_err(insufficient_data("preamble"))?;
-        // `read_slice(8)` guarantees an 8-byte slice, so indexing is in bounds.
-        let pre_longs = preamble[0];
-        let ser_ver = preamble[1];
-        let family_id = preamble[2];
-        let sketch_type = preamble[3];
-        // preamble[4] is the unused byte, validated by the canonical-empty mask for v3 images.
-        let flags = preamble[5];
-        let seed_hash = u16::from_le_bytes([preamble[6], preamble[7]]);
-
-        Family::TUPLE.validate_id(family_id)?;
-        ensure_preamble_longs_in(&[1, 2, 3], pre_longs)?;
-        if ser_ver != SERIAL_VERSION && ser_ver != SERIAL_VERSION_LEGACY {
-            return Err(Error::deserial(format!(
-                "unsupported serial version: expected {} or {}, got {ser_ver}",
-                SERIAL_VERSION, SERIAL_VERSION_LEGACY,
-            )));
-        }
-        if sketch_type != SKETCH_TYPE && sketch_type != SKETCH_TYPE_LEGACY {
-            return Err(Error::deserial(format!(
-                "unsupported sketch type: expected {} or {}, got {sketch_type}",
-                SKETCH_TYPE, SKETCH_TYPE_LEGACY,
-            )));
-        }
-
-        let empty = (flags & FLAGS_IS_EMPTY) != 0;
-        let ordered = (flags & FLAGS_IS_ORDERED) != 0;
-
-        // The canonical empty compact Tuple image is the single-word preamble (pre_longs = 1).
-        // For serial version 3 the entire preamble is checked against the canonical-empty mask
-        // shared with DataSketches C++ (`check_empty_v3`) and Java (`checkEmptyPre0`): pre_longs,
-        // serial version, family, sketch type, the unused byte 4, and the read-only/empty/compact
-        // flags must match exactly; the reserved, single-item, and high two flag bits must be
-        // clear; the ordered flag and the seed hash are ignored. Legacy serial-version-1 empty
-        // images are not masked upstream and only need a single-word preamble here.
-        if empty && pre_longs != 1 {
-            return Err(Error::deserial(format!(
-                "empty Tuple sketch must use the canonical single-word preamble (pre_longs = 1), got pre_longs = {pre_longs}"
-            )));
-        }
-        if empty && ser_ver == SERIAL_VERSION {
-            let pre0 = u64::from_le_bytes(preamble.try_into().expect("preamble is 8 bytes"));
-            if (pre0 & EMPTY_SKETCH_MASK) != EMPTY_SKETCH_TEST {
-                return Err(Error::deserial(format!(
-                    "empty Tuple sketch preamble does not match the canonical-empty mask: 0x{pre0:016x}"
-                )));
-            }
-        }
-
-        if !empty {
-            check_seed_hash(
-                expected_seed_hash,
-                seed_hash,
-                "deserialized CompactTupleSketch",
-                ErrorKind::InvalidData,
-            )?;
-        }
-
-        let (num_entries, theta) = if pre_longs == 1 {
-            (1, MAX_THETA)
-        } else {
-            let (count, theta) = read_count_and_theta(cursor, pre_longs)?;
-            if empty && count != 0 {
-                return Err(Error::deserial(
-                    "empty Tuple sketch has nonzero num_entries",
-                ));
-            }
-            (count, theta)
-        };
-
-        if empty {
-            return Ok(Self::from_compact_state(CompactSketchState::empty(
-                expected_seed_hash,
-            )));
-        }
-
-        // Specialize once per image so unordered entries need no running lower bound.
-        if ordered {
-            Self::read_entries::<true>(cursor, num_entries, theta, seed_hash)
-        } else {
-            Self::read_entries::<false>(cursor, num_entries, theta, seed_hash)
-        }
-        .map(Self::from_compact_state)
-    }
-
-    fn read_entries<const ORDERED: bool>(
-        cursor: &mut BytesReader<'_>,
-        num_entries: usize,
-        theta: u64,
-        seed_hash: u16,
-    ) -> Result<CompactSketchState<TupleEntry<S>>, Error>
-    where
-        S: Value,
-    {
-        // Every entry includes a hash, even if the summary encodes to zero bytes.
-        if num_entries > cursor.len() / size_of::<u64>() {
-            return Err(Error::deserial("insufficient data for Tuple entry hashes"));
-        }
-        let mut retained_entries =
-            Vec::with_capacity(cursor.initial_capacity::<TupleEntry<S>>(num_entries));
-        let mut lower_bound = 0;
-        for _ in 0..num_entries {
-            let hash = cursor
-                .read_u64_le()
-                .map_err(insufficient_data("entry_hash"))?;
-            check_retained_hash(hash, lower_bound, theta)?;
-            if ORDERED {
-                lower_bound = hash;
-            }
-            let summary = S::decode(cursor)?;
-            retained_entries.push(TupleEntry::new(hash, summary));
-        }
-
-        Ok(CompactSketchState::non_empty(
-            retained_entries,
-            theta,
-            seed_hash,
-            ORDERED,
-        ))
+        deserialize_compact_tuple(cursor, seed).map(Self::from_compact_state)
     }
 }
 
@@ -934,15 +786,12 @@ impl TupleSketchBuilder {
     /// # Examples
     ///
     /// ```
-    /// # #[cfg(feature = "tuple")]
-    /// # {
     /// use datasketches::tuple::TupleSketchBuilder;
     ///
     /// let mut sketch = TupleSketchBuilder::default().build::<String>().unwrap();
     /// sketch.update("key", "hello");
     /// sketch.update("key", " world");
     /// assert_eq!(sketch.iter().next().unwrap().summary(), "hello world");
-    /// # }
     /// ```
     pub fn build<S: Default>(self) -> Result<TupleSketch<S>, Error> {
         self.build_inner((), ())
@@ -963,8 +812,6 @@ impl TupleSketchBuilder {
     /// # Examples
     ///
     /// ```
-    /// # #[cfg(feature = "tuple")]
-    /// # {
     /// use datasketches::tuple::TupleSketchBuilder;
     ///
     /// let mut sketch = TupleSketchBuilder::default()
@@ -973,12 +820,9 @@ impl TupleSketchBuilder {
     /// sketch.update("key", 7);
     /// sketch.update("key", 3);
     /// assert_eq!(sketch.iter().next().unwrap().summary(), &7);
-    /// # }
     /// ```
     ///
     /// ```
-    /// # #[cfg(feature = "tuple")]
-    /// # {
     /// use datasketches::tuple::TupleSketchBuilder;
     ///
     /// let mut sketch = TupleSketchBuilder::default()
@@ -988,7 +832,6 @@ impl TupleSketchBuilder {
     ///     sketch.update("key", batch.as_slice());
     /// }
     /// assert_eq!(sketch.iter().next().unwrap().summary(), &[1, 2, 3]);
-    /// # }
     /// ```
     pub fn build_with<Summary, Input, Init, Update>(
         self,
