@@ -20,7 +20,6 @@
 //! [`RawBytes`] hashes byte slices as their contents and strings as UTF-8 bytes, without length
 //! prefixes or terminators.
 
-use std::cmp::Ordering;
 use std::hash::Hash;
 use std::hash::Hasher;
 
@@ -141,20 +140,6 @@ impl<T: AsRef<[u8]>> PartialEq for RawBytes<T> {
 }
 
 impl<T: AsRef<[u8]>> Eq for RawBytes<T> {}
-
-impl<T: AsRef<[u8]>> PartialOrd for RawBytes<T> {
-    #[inline(always)]
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl<T: AsRef<[u8]>> Ord for RawBytes<T> {
-    #[inline(always)]
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.0.as_ref().cmp(other.0.as_ref())
-    }
-}
 
 impl<T: AsRef<[u8]>> Hash for RawBytes<T> {
     #[inline(always)]
