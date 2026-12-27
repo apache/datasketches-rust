@@ -31,7 +31,7 @@ rule:
         regex: '(Sketch|Filter|Union|Intersection|ANotB)$'
     - follows:
         kind: attribute_item
-        regex: '#\[derive\(.*\bPartialEq\b'
+        regex: '(?s)#\[derive\(.*\bPartialEq\b'
         stopBy:
           not:
             any:

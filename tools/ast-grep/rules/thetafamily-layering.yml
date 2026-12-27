@@ -23,7 +23,46 @@ files:
   - "datasketches/src/thetafamily/common/**/*.rs"
 rule:
   kind: use_declaration
-  regex: 'crate::thetafamily::(entry|aod|aos|theta|tuple)\b'
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:(?:crate::thetafamily|super(?:::super)*)::(?:entry|aod|aos|theta|tuple)|crate::(?:aod|aos|theta|tuple))(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate::thetafamily|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:entry|aod|aos|theta|tuple)(?:$|::|\s)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              any:
+                - has:
+                    regex: '^(?:aod|aos|theta|tuple)(?:$|::|\s)'
+                - has:
+                    regex: '^thetafamily::(?:entry|aod|aos|theta|tuple)(?:$|::|\s)'
+                - has:
+                    kind: scoped_use_list
+                    all:
+                      - has:
+                          field: path
+                          regex: '^thetafamily$'
+                      - has:
+                          field: list
+                          kind: use_list
+                          has:
+                            regex: '^(?:entry|aod|aos|theta|tuple)(?:$|::|\s)'
 ---
 id: thetafamily-entry-no-upward-import
 language: rust
@@ -33,7 +72,46 @@ files:
   - "datasketches/src/thetafamily/entry/**/*.rs"
 rule:
   kind: use_declaration
-  regex: 'crate::thetafamily::(aod|aos|theta|tuple)\b'
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:(?:crate::thetafamily|super(?:::super)*)::(?:aod|aos|theta|tuple)|crate::(?:aod|aos|theta|tuple))(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate::thetafamily|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:aod|aos|theta|tuple)(?:$|::|\s)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              any:
+                - has:
+                    regex: '^(?:aod|aos|theta|tuple)(?:$|::|\s)'
+                - has:
+                    regex: '^thetafamily::(?:aod|aos|theta|tuple)(?:$|::|\s)'
+                - has:
+                    kind: scoped_use_list
+                    all:
+                      - has:
+                          field: path
+                          regex: '^thetafamily$'
+                      - has:
+                          field: list
+                          kind: use_list
+                          has:
+                            regex: '^(?:aod|aos|theta|tuple)(?:$|::|\s)'
 ---
 id: thetafamily-aod-no-sibling-import
 language: rust
@@ -43,7 +121,46 @@ files:
   - "datasketches/src/thetafamily/aod/**/*.rs"
 rule:
   kind: use_declaration
-  regex: 'crate::thetafamily::(aos|theta|tuple)\b'
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:(?:crate::thetafamily|super(?:::super)*)::(?:aos|theta|tuple)|crate::(?:aos|theta|tuple))(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate::thetafamily|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:aos|theta|tuple)(?:$|::|\s)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              any:
+                - has:
+                    regex: '^(?:aos|theta|tuple)(?:$|::|\s)'
+                - has:
+                    regex: '^thetafamily::(?:aos|theta|tuple)(?:$|::|\s)'
+                - has:
+                    kind: scoped_use_list
+                    all:
+                      - has:
+                          field: path
+                          regex: '^thetafamily$'
+                      - has:
+                          field: list
+                          kind: use_list
+                          has:
+                            regex: '^(?:aos|theta|tuple)(?:$|::|\s)'
 ---
 id: thetafamily-aos-no-sibling-import
 language: rust
@@ -53,7 +170,46 @@ files:
   - "datasketches/src/thetafamily/aos/**/*.rs"
 rule:
   kind: use_declaration
-  regex: 'crate::thetafamily::(aod|theta|tuple)\b'
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:(?:crate::thetafamily|super(?:::super)*)::(?:aod|theta|tuple)|crate::(?:aod|theta|tuple))(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate::thetafamily|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:aod|theta|tuple)(?:$|::|\s)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              any:
+                - has:
+                    regex: '^(?:aod|theta|tuple)(?:$|::|\s)'
+                - has:
+                    regex: '^thetafamily::(?:aod|theta|tuple)(?:$|::|\s)'
+                - has:
+                    kind: scoped_use_list
+                    all:
+                      - has:
+                          field: path
+                          regex: '^thetafamily$'
+                      - has:
+                          field: list
+                          kind: use_list
+                          has:
+                            regex: '^(?:aod|aos|theta|tuple)(?:$|::|\s)'
 ---
 id: thetafamily-theta-no-sibling-import
 language: rust
@@ -63,7 +219,46 @@ files:
   - "datasketches/src/thetafamily/theta/**/*.rs"
 rule:
   kind: use_declaration
-  regex: 'crate::thetafamily::(aod|aos|tuple)\b'
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:(?:crate::thetafamily|super(?:::super)*)::(?:aod|aos|tuple)|crate::(?:aod|aos|tuple))(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate::thetafamily|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:aod|aos|tuple)(?:$|::|\s)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              any:
+                - has:
+                    regex: '^(?:aod|aos|tuple)(?:$|::|\s)'
+                - has:
+                    regex: '^thetafamily::(?:aod|aos|tuple)(?:$|::|\s)'
+                - has:
+                    kind: scoped_use_list
+                    all:
+                      - has:
+                          field: path
+                          regex: '^thetafamily$'
+                      - has:
+                          field: list
+                          kind: use_list
+                          has:
+                            regex: '^(?:aod|aos|tuple)(?:$|::|\s)'
 ---
 id: thetafamily-tuple-no-sibling-import
 language: rust
@@ -73,4 +268,43 @@ files:
   - "datasketches/src/thetafamily/tuple/**/*.rs"
 rule:
   kind: use_declaration
-  regex: 'crate::thetafamily::(aod|aos|theta)\b'
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:(?:crate::thetafamily|super(?:::super)*)::(?:aod|aos|theta)|crate::(?:aod|aos|theta))(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate::thetafamily|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:aod|aos|theta)(?:$|::|\s)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              any:
+                - has:
+                    regex: '^(?:aod|aos|theta)(?:$|::|\s)'
+                - has:
+                    regex: '^thetafamily::(?:aod|aos|theta)(?:$|::|\s)'
+                - has:
+                    kind: scoped_use_list
+                    all:
+                      - has:
+                          field: path
+                          regex: '^thetafamily$'
+                      - has:
+                          field: list
+                          kind: use_list
+                          has:
+                            regex: '^(?:aod|aos|theta)(?:$|::|\s)'

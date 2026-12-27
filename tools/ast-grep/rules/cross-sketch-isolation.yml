@@ -23,7 +23,20 @@ files:
   - "datasketches/src/bloom/**/*.rs"
 rule:
   kind: use_declaration
-  regex: 'crate::(countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor)\b'
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
 ---
 id: no-cross-sketch-import-in-countmin
 language: rust
@@ -33,7 +46,20 @@ files:
   - "datasketches/src/countmin/**/*.rs"
 rule:
   kind: use_declaration
-  regex: 'crate::(bloom|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor)\b'
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
 ---
 id: no-cross-sketch-import-in-cpc
 language: rust
@@ -43,7 +69,20 @@ files:
   - "datasketches/src/cpc/**/*.rs"
 rule:
   kind: use_declaration
-  regex: 'crate::(bloom|countmin|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor)\b'
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
 ---
 id: no-cross-sketch-import-in-ddsketch
 language: rust
@@ -53,7 +92,20 @@ files:
   - "datasketches/src/ddsketch/**/*.rs"
 rule:
   kind: use_declaration
-  regex: 'crate::(bloom|countmin|cpc|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor)\b'
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|cpc|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|cpc|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
 ---
 id: no-cross-sketch-import-in-density
 language: rust
@@ -63,7 +115,20 @@ files:
   - "datasketches/src/density/**/*.rs"
 rule:
   kind: use_declaration
-  regex: 'crate::(bloom|countmin|cpc|ddsketch|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor)\b'
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|cpc|ddsketch|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|cpc|ddsketch|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
 ---
 id: no-cross-sketch-import-in-frequencies
 language: rust
@@ -73,7 +138,20 @@ files:
   - "datasketches/src/frequencies/**/*.rs"
 rule:
   kind: use_declaration
-  regex: 'crate::(bloom|countmin|cpc|ddsketch|density|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor)\b'
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|cpc|ddsketch|density|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|cpc|ddsketch|density|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
 ---
 id: no-cross-sketch-import-in-hll
 language: rust
@@ -83,7 +161,20 @@ files:
   - "datasketches/src/hll/**/*.rs"
 rule:
   kind: use_declaration
-  regex: 'crate::(bloom|countmin|cpc|ddsketch|density|frequencies|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor)\b'
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|cpc|ddsketch|density|frequencies|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|cpc|ddsketch|density|frequencies|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
 ---
 id: no-cross-sketch-import-in-kll
 language: rust
@@ -93,7 +184,20 @@ files:
   - "datasketches/src/kll/**/*.rs"
 rule:
   kind: use_declaration
-  regex: 'crate::(bloom|countmin|cpc|ddsketch|density|frequencies|hll|quantiles|req|tdigest|thetafamily|uddsketch|xor)\b'
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
 ---
 id: no-cross-sketch-import-in-quantiles
 language: rust
@@ -103,7 +207,20 @@ files:
   - "datasketches/src/quantiles/**/*.rs"
 rule:
   kind: use_declaration
-  regex: 'crate::(bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|req|tdigest|thetafamily|uddsketch|xor)\b'
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
 ---
 id: no-cross-sketch-import-in-req
 language: rust
@@ -113,7 +230,20 @@ files:
   - "datasketches/src/req/**/*.rs"
 rule:
   kind: use_declaration
-  regex: 'crate::(bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|tdigest|thetafamily|uddsketch|xor)\b'
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
 ---
 id: no-cross-sketch-import-in-tdigest
 language: rust
@@ -123,7 +253,20 @@ files:
   - "datasketches/src/tdigest/**/*.rs"
 rule:
   kind: use_declaration
-  regex: 'crate::(bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|thetafamily|uddsketch|xor)\b'
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
 ---
 id: no-cross-sketch-import-in-thetafamily
 language: rust
@@ -133,7 +276,20 @@ files:
   - "datasketches/src/thetafamily/**/*.rs"
 rule:
   kind: use_declaration
-  regex: 'crate::(bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|uddsketch|xor)\b'
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|uddsketch|xor)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|uddsketch|xor)(?:$|::|\s)'
 ---
 id: no-cross-sketch-import-in-uddsketch
 language: rust
@@ -143,7 +299,20 @@ files:
   - "datasketches/src/uddsketch/**/*.rs"
 rule:
   kind: use_declaration
-  regex: 'crate::(bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|xor)\b'
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|xor|aod|aos|theta|tuple)(?:$|::|\s)'
 ---
 id: no-cross-sketch-import-in-xor
 language: rust
@@ -153,4 +322,17 @@ files:
   - "datasketches/src/xor/**/*.rs"
 rule:
   kind: use_declaration
-  regex: 'crate::(bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch)\b'
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|aod|aos|theta|tuple)(?:$|::|\s)'

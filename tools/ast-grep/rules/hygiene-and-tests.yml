@@ -22,8 +22,10 @@ message: "clippy::too_many_arguments and clippy::needless_range_loop are already
 files:
   - "**/*.rs"
 rule:
-  kind: attribute_item
-  regex: '#\[allow\(.*clippy::(too_many_arguments|needless_range_loop)\b'
+  any:
+    - kind: attribute_item
+    - kind: inner_attribute_item
+  regex: '(?s)#!?\[allow\(.*clippy::(too_many_arguments|needless_range_loop)\b'
 ---
 id: no-unwrap-chain-with-random-seed
 language: rust
