@@ -400,15 +400,39 @@ impl<T: CountMinValue> CountMinSketch<T> {
     }
 
     /// Returns the lower bound on the true frequency of the given item.
+    ///
+    /// When every item has a nonnegative net frequency (including streams with only nonnegative
+    /// weights), this returns the estimate minus `floor(relative_error() * total_weight())`,
+    /// clamped at zero. The product is computed without `f64` precision loss before rounding down.
+    /// For a given item, the bound holds with probability at least `1 - e^-num_hashes`. It does
+    /// not account for rounding in [`Self::halve`] and [`Self::decay`].
+    ///
+    /// A negative estimate is returned unchanged. It is a lower bound if every item has a
+    /// nonpositive net frequency. Streams with negative net item frequencies have no guaranteed
+    /// confidence bound.
     pub fn lower_bound<I: Hash>(&self, item: I) -> T {
-        self.estimate(item)
+        let estimate = self.estimate(item);
+        if estimate <= T::ZERO {
+            return estimate;
+        }
+        let error = self.total_weight.scale_nonnegative(self.relative_error());
+        if estimate > error {
+            estimate - error
+        } else {
+            T::ZERO
+        }
     }
 
     /// Returns the upper bound on the true frequency of the given item.
+    ///
+    /// When every item has a nonnegative net frequency, collisions can only raise bucket counters,
+    /// so the estimate itself is a deterministic upper bound on the true frequency. This bound
+    /// does not account for rounding in [`Self::halve`] and [`Self::decay`], which can reduce
+    /// counters below the scaled true frequency.
+    ///
+    /// Streams with negative net item frequencies have no guaranteed upper bound.
     pub fn upper_bound<I: Hash>(&self, item: I) -> T {
-        let estimate = self.estimate(item);
-        let error = self.total_weight.scale_nonnegative(self.relative_error());
-        estimate.checked_add(error).unwrap_or(T::MAX)
+        self.estimate(item)
     }
 
     /// Merges another sketch into this one.
