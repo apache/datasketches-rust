@@ -1,6 +1,6 @@
 ---
 name: deslopify
-description: Run a read-only simplification survey of DataSketches Rust sketch families, shared modules, tests, and benchmarks, or implement findings a maintainer has selected from a previous round.
+description: Run a read-only simplification survey of DataSketches Rust sketch families, shared modules, tests, and benchmarks, or implement findings a maintainer selected from a previous round.
 ---
 
 # Deslopify
