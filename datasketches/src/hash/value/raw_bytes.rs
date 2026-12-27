@@ -31,8 +31,8 @@ use std::hash::Hasher;
 /// # Examples
 ///
 /// ```
-/// use datasketches::hash::value::RawBytes;
 /// use datasketches::hash::value::calculate_hash;
+/// use datasketches::hash::value::raw_bytes::RawBytes;
 ///
 /// let hash = calculate_hash(RawBytes::new("abc"));
 /// assert_eq!(calculate_hash(RawBytes::new(b"abc")), hash);

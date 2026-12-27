@@ -28,7 +28,7 @@ use std::hash::Hasher;
 ///
 /// See the [module level documentation](super) for more.
 #[repr(transparent)]
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+#[derive(Debug, Clone, Copy)]
 pub struct CanonicalFloat<T>(T);
 
 impl_value_wrapper!(CanonicalFloat);

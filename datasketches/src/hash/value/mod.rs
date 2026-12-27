@@ -83,11 +83,6 @@ pub mod natural_extend;
 pub mod raw_bytes;
 pub mod sign_extend;
 
-pub use self::canonical_float::CanonicalFloat;
-pub use self::natural_extend::NaturalExtend;
-pub use self::raw_bytes::RawBytes;
-pub use self::sign_extend::SignExtend;
-
 #[doc(hidden)] // for doctest
 pub fn calculate_hash<T: Hash>(t: T) -> u64 {
     use std::hash::DefaultHasher;
