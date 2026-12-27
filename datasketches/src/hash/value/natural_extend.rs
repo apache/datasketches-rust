@@ -27,7 +27,7 @@ use std::hash::Hasher;
 ///
 /// See the [module level documentation](super) for more.
 #[repr(transparent)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NaturalExtend<T>(T);
 
 impl_value_wrapper!(NaturalExtend);

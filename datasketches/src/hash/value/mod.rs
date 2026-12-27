@@ -42,7 +42,10 @@ macro_rules! impl_value_wrapper {
         impl<T> $wrapper<T> {
             /// Wraps the given value.
             #[inline(always)]
-            pub fn new(value: T) -> Self {
+            pub fn new(value: T) -> Self
+            where
+                Self: std::hash::Hash,
+            {
                 Self(value)
             }
 
