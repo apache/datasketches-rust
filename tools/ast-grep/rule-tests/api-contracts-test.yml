@@ -23,6 +23,7 @@ valid:
 invalid:
   - "#[derive(Clone, Debug, PartialEq)]\npub struct HllSketch {}"
   - "#[derive(PartialEq, Eq)]\npub struct BloomFilter {}"
+  - "#[derive(\n    Clone, // Snapshot support.\n    PartialEq,\n)]\npub struct HllSketch {}"
 ---
 id: must-use-requires-message
 valid:

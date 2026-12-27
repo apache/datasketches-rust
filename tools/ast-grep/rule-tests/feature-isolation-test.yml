@@ -18,14 +18,20 @@
 id: no-feature-cfg-in-leaf-modules
 valid:
   - "#[cfg(test)]\nmod tests {}"
+  - "#![cfg(test)]"
   - "#[inline]\nfn foo() {}"
 invalid:
   - "#[cfg(feature = \"aos\")]\nfn fmt_debug() {}"
+  - "#![cfg(feature = \"kll\")]"
   - "#[cfg_attr(not(feature = \"tuple\"), allow(dead_code))]\npub mod tuple;"
+  - "#[cfg(any(\n    feature = \"aos\",\n    feature = \"tuple\",\n))]\nfn shared() {}"
 ---
 id: no-allow-dead-code-in-leaf-modules
 valid:
   - "#[allow(clippy::excessive_precision)]\nconst X: f64 = 1.0;"
+  - "#![allow(clippy::excessive_precision)]"
 invalid:
   - "#[allow(dead_code)]\nfn unused() {}"
+  - "#![allow(dead_code)]"
+  - "#[allow(\n    dead_code,\n)]\nfn unused() {}"
   - "#[cfg_attr(not(feature = \"tuple\"), allow(dead_code))]\nfn unused() {}"

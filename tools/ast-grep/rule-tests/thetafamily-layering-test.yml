@@ -18,38 +18,65 @@
 id: thetafamily-common-no-upward-import
 valid:
   - "use crate::thetafamily::common::constants::MAX_THETA;"
+  - "use crate::common::constants;"
 invalid:
   - "use crate::thetafamily::entry::SketchEntry;"
   - "use crate::thetafamily::tuple::TupleEntry;"
+  - "use crate::thetafamily::{theta::ThetaSketch};"
+  - "use crate::{thetafamily::{theta::ThetaSketch}};"
+  - "use crate::theta::ThetaSketch;"
+  - "use super::theta::ThetaSketch;"
+  - "use super::{common::constants, entry::SketchEntry};"
 ---
 id: thetafamily-entry-no-upward-import
 valid:
   - "use crate::thetafamily::common::sort::sort_by_hash_key;"
   - "use crate::thetafamily::entry::tuple::TupleEntry;"
+  - "use crate::thetafamily::{common::sort, entry::tuple::TupleEntry};"
 invalid:
   - "use crate::thetafamily::tuple::TupleEntry;"
   - "use crate::thetafamily::theta::ThetaSketch;"
+  - "use crate::thetafamily::{theta::ThetaSketch};"
+  - "use crate::theta::ThetaSketch;"
+  - "use crate::{common, tuple::TupleEntry};"
+  - "use super::tuple::TupleEntry;"
 ---
 id: thetafamily-aos-no-sibling-import
 valid:
   - "use crate::thetafamily::entry::tuple::TupleEntry;"
+  - "use crate::aos::ArrayOfStringsSketch;"
 invalid:
   - "use crate::thetafamily::tuple::TupleEntry;"
+  - "use crate::thetafamily::{tuple::TupleEntry};"
+  - "use crate::tuple::TupleEntry;"
+  - "use super::theta::ThetaSketch;"
 ---
 id: thetafamily-aod-no-sibling-import
 valid:
   - "use crate::thetafamily::common::hash_table;"
+  - "use crate::aod::ArrayOfDoublesSketch;"
 invalid:
   - "use crate::thetafamily::tuple::TupleSketch;"
+  - "use crate::tuple::TupleSketch;"
+  - "use crate::thetafamily::{aos::ArrayOfStringsSketch};"
+  - "use super::tuple::TupleSketch;"
 ---
 id: thetafamily-theta-no-sibling-import
 valid:
   - "use crate::thetafamily::entry::SketchEntry;"
+  - "use crate::theta::ThetaSketch;"
 invalid:
   - "use crate::thetafamily::tuple::TupleEntry;"
+  - "use crate::tuple::TupleEntry;"
+  - "use crate::{thetafamily::{aod::ArrayOfDoublesSketch}};"
+  - "use super::tuple::TupleEntry;"
 ---
 id: thetafamily-tuple-no-sibling-import
 valid:
   - "use crate::thetafamily::entry::tuple::TupleEntry;"
+  - "use crate::tuple::TupleEntry;"
 invalid:
   - "use crate::thetafamily::aos::ArrayOfStringsSketch;"
+  - "use crate::aos::ArrayOfStringsSketch;"
+  - "use crate::thetafamily::{theta::ThetaSketch};"
+  - "use super::aos::ArrayOfStringsSketch;"

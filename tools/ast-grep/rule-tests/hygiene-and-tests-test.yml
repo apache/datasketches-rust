@@ -18,9 +18,13 @@
 id: no-redundant-workspace-clippy-allow
 valid:
   - "#[allow(clippy::excessive_precision)]\nconst X: f64 = 1.0;"
+  - "#![allow(clippy::excessive_precision)]"
 invalid:
   - "#[allow(clippy::too_many_arguments)]\nfn foo() {}"
+  - "#![allow(clippy::too_many_arguments)]"
+  - "#[allow(\n    clippy::too_many_arguments,\n)]\nfn foo() {}"
   - "#[allow(clippy::needless_range_loop)]\nfn bar() {}"
+  - "#![allow(clippy::needless_range_loop)]"
 ---
 id: no-unwrap-chain-with-random-seed
 valid:
