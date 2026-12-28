@@ -20,6 +20,7 @@
 
 use crate::codec::BytesWriter;
 use crate::codec::family::Family;
+use crate::error::Error;
 use crate::hll::HllType;
 use crate::hll::estimator::Estimator;
 
@@ -34,6 +35,12 @@ pub const EMPTY_FLAG_MASK: u8 = 4;
 pub const COMPACT_FLAG_MASK: u8 = 8;
 /// Flag indicating that HIP history is unavailable and composite estimation is required.
 pub const OUT_OF_ORDER_FLAG_MASK: u8 = 16;
+/// Flag indicating that the stored KxQ sums, `cur_min`, and `num_at_cur_min` are out of date.
+///
+/// datasketches-java sets it in the image of a union that lives in a `MemorySegment`. Such a union
+/// is always HLL8, so like datasketches-java and datasketches-cpp, this crate ignores the flag for
+/// other target types. This crate never writes it.
+pub const REBUILD_FLAG_MASK: u8 = 32;
 
 pub const LIST_PREINTS: u8 = 2;
 pub const HASH_SET_PREINTS: u8 = 3;
@@ -77,6 +84,20 @@ pub const TGT_HLL6: u8 = 1;
 pub const TGT_HLL8: u8 = 2;
 
 pub const COUPON_SIZE_BYTES: usize = 4;
+
+/// Checks the stored count of an HLL6 or HLL8 image against its number of zero registers.
+///
+/// Older Java and C++ unions stored the actual minimum. Registers only increase, so a positive
+/// minimum rules out zeros even if its count is stale.
+pub fn ensure_zero_count(cur_min: u8, num_at_cur_min: u32, num_zeros: u32) -> Result<(), Error> {
+    let expected = if cur_min == 0 { num_at_cur_min } else { 0 };
+    if num_zeros != expected {
+        return Err(Error::deserial(format!(
+            "HLL header implies {expected} zero registers, found {num_zeros}"
+        )));
+    }
+    Ok(())
+}
 
 pub fn write_hll_preamble(
     bytes: &mut BytesWriter,

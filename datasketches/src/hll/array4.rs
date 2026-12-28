@@ -390,6 +390,16 @@ impl Array4 {
             .read_slice(required_bytes)
             .map_err(insufficient_data("HLL4 payload"))?;
         let (register_bytes, aux_bytes) = payload.split_at(num_bytes);
+        let num_zero_nibbles: usize = register_bytes
+            .iter()
+            .map(|&byte| usize::from(byte & 0x0F == 0) + usize::from(byte >> 4 == 0))
+            .sum();
+        // `cur_min` is the smallest register value, so at least one register holds it.
+        if num_zero_nibbles == 0 || num_zero_nibbles != num_at_cur_min as usize {
+            return Err(Error::deserial(format!(
+                "HLL4 stores {num_at_cur_min} registers at the minimum, found {num_zero_nibbles}"
+            )));
+        }
         let bytes = register_bytes.into();
 
         let mut aux_map = None;
