@@ -1,0 +1,170 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+name: Release
+
+on:
+  push:
+    tags: [ "*.*.*" ]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: always
+  RUSTUP_TOOLCHAIN: stable
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      publish-version: ${{ steps.tag.outputs.publish-version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install stable toolchain
+        run: rustup toolchain install stable --profile minimal --no-self-update
+      - id: package
+        name: Read package version
+        shell: bash
+        run: |
+          version="$(cargo metadata --no-deps --format-version 1 | jq --raw-output '.packages[] | select(.name == "datasketches") | .version')"
+          if [[ ! "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "The datasketches package version must be a stable X.Y.Z version, got: ${version}" >&2
+            exit 1
+          fi
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+      - id: tag
+        name: Check tag
+        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+        shell: bash
+        env:
+          PACKAGE_VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          case "${GITHUB_REF_NAME}" in
+            "${PACKAGE_VERSION}")
+              ;;
+            "${PACKAGE_VERSION}-rc."*)
+              rc="${GITHUB_REF_NAME#${PACKAGE_VERSION}-rc.}"
+              if [[ ! "${rc}" =~ ^[1-9][0-9]*$ ]]; then
+                echo "Invalid release candidate tag: ${GITHUB_REF_NAME}" >&2
+                exit 1
+              fi
+              ;;
+            *)
+              echo "Tag ${GITHUB_REF_NAME} does not match package version ${PACKAGE_VERSION}." >&2
+              exit 1
+              ;;
+          esac
+          test "$(git cat-file -t "${GITHUB_REF}")" = tag
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          tag_commit="$(git rev-parse "${GITHUB_REF}^{commit}")"
+          test "${tag_commit}" = "$(git rev-parse HEAD)"
+          if ! git merge-base --is-ancestor "${tag_commit}" origin/main; then
+            echo "Release tag ${GITHUB_REF_NAME} does not point to a commit on main." >&2
+            exit 1
+          fi
+          echo "publish-version=${GITHUB_REF_NAME}" >> "${GITHUB_OUTPUT}"
+      - name: Prepare release candidate
+        if: ${{ steps.tag.outputs.publish-version != '' && steps.tag.outputs.publish-version != steps.package.outputs.version }}
+        env:
+          PUBLISH_VERSION: ${{ steps.tag.outputs.publish-version }}
+        shell: bash
+        run: &prepare-rc |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import tomllib
+          from pathlib import Path
+
+          manifest = Path("datasketches/Cargo.toml")
+          text = manifest.read_text()
+          version = tomllib.loads(text)["package"]["version"]
+          candidate = os.environ["PUBLISH_VERSION"]
+          updated = text.replace(f'version = "{version}"', f'version = "{candidate}"', 1)
+          if tomllib.loads(updated)["package"]["version"] != candidate:
+              raise SystemExit("Failed to set the datasketches package version")
+          manifest.write_text(updated)
+          PY
+          version="$(cargo metadata --no-deps --format-version 1 | jq --raw-output '.packages[] | select(.name == "datasketches") | .version')"
+          test "${version}" = "${PUBLISH_VERSION}"
+          cargo update -p datasketches
+          test -z "$(git ls-files --others --exclude-standard)"
+          test "$(git diff --name-only | LC_ALL=C sort)" = $'Cargo.lock\ndatasketches/Cargo.toml'
+      - name: Check crates.io package
+        shell: bash
+        env:
+          IS_RC: ${{ steps.tag.outputs.publish-version != '' && steps.tag.outputs.publish-version != steps.package.outputs.version }}
+        run: |
+          if [[ "${IS_RC}" == true ]]; then
+            cargo publish --package datasketches --locked --allow-dirty --dry-run
+          else
+            test -z "$(git status --porcelain)"
+            cargo publish --package datasketches --locked --dry-run
+          fi
+
+  publish:
+    name: Publish to crates.io
+    if: ${{ needs.check.outputs.publish-version != '' && github.repository == 'apache/datasketches-rust' }}
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install stable toolchain
+        run: rustup toolchain install stable --profile minimal --no-self-update
+      - name: Prepare release candidate
+        if: ${{ needs.check.outputs.publish-version != needs.check.outputs.version }}
+        env:
+          PUBLISH_VERSION: ${{ needs.check.outputs.publish-version }}
+        shell: bash
+        run: *prepare-rc
+      - id: auth
+        name: Authenticate with crates.io
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: Publish datasketches
+        shell: bash
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          IS_RC: ${{ needs.check.outputs.publish-version != needs.check.outputs.version }}
+        run: |
+          if [[ "${IS_RC}" == true ]]; then
+            cargo publish --package datasketches --locked --allow-dirty
+          else
+            test -z "$(git status --porcelain)"
+            cargo publish --package datasketches --locked
+          fi
