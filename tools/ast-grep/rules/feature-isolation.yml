@@ -18,18 +18,18 @@
 id: no-feature-cfg-in-leaf-modules
 language: rust
 severity: error
-message: "Leaf sketch modules must stay pure single-feature modules without #[cfg(feature = ...)] or #[cfg_attr(..., feature = ...)]; move shared code to common/ or entry/ (#524)."
+message: "Leaf sketch modules must stay pure single-feature modules without #[cfg(feature = ...)] or #[cfg_attr(..., feature = ...)] so single-feature builds stay decoupled; move shared code to common/ or entry/ (#521, #524)."
 files:
   - "datasketches/src/**/*.rs"
 ignores:
-  - "datasketches/src/lib.rs"
-  - "datasketches/src/kolmogorov_smirnov.rs"
-  - "datasketches/src/codec/**/*.rs"
-  - "datasketches/src/common/**/*.rs"
-  - "datasketches/src/hash/**/*.rs"
-  - "datasketches/src/thetafamily/mod.rs"
-  - "datasketches/src/thetafamily/common/**/*.rs"
-  - "datasketches/src/thetafamily/entry/**/*.rs"
+  - "datasketches/src/lib.rs" # Reason: crate root declares feature-gated public modules and re-exports.
+  - "datasketches/src/kolmogorov_smirnov.rs" # Reason: shared statistical test helper gated on any(kll, quantiles).
+  - "datasketches/src/codec/**/*.rs" # Reason: shared codec layer may support feature-specific wire helpers.
+  - "datasketches/src/common/**/*.rs" # Reason: shared low-level utilities across multiple sketch features.
+  - "datasketches/src/hash/**/*.rs" # Reason: shared hashing primitives across multiple sketch features.
+  - "datasketches/src/thetafamily/mod.rs" # Reason: family umbrella module gates aod/aos/theta/tuple and shared entry submodules (#524).
+  - "datasketches/src/thetafamily/common/**/*.rs" # Reason: shared Theta-family primitives compiled for any enabled Theta-family feature.
+  - "datasketches/src/thetafamily/entry/**/*.rs" # Reason: shared entry/codec layer gated on any(aos, tuple) (#524).
 rule:
   any:
     - kind: attribute_item
@@ -39,15 +39,15 @@ rule:
 id: no-allow-dead-code-in-leaf-modules
 language: rust
 severity: error
-message: "Do not suppress dead_code warnings in leaf sketch modules; narrow feature boundaries or move shared helpers into shared layers (#524)."
+message: "Do not suppress dead_code warnings in leaf sketch modules; it hides unused coupling left behind by feature splits—narrow boundaries or move shared helpers into shared layers (#524)."
 files:
   - "datasketches/src/**/*.rs"
 ignores:
-  - "datasketches/src/codec/**/*.rs"
-  - "datasketches/src/common/**/*.rs"
-  - "datasketches/src/error.rs"
-  - "datasketches/src/hash/**/*.rs"
-  - "datasketches/src/thetafamily/common/**/*.rs"
+  - "datasketches/src/codec/**/*.rs" # Reason: shared codec helpers may be used only by a subset of enabled sketch features.
+  - "datasketches/src/common/**/*.rs" # Reason: shared common utilities may be used only by a subset of enabled sketch features.
+  - "datasketches/src/error.rs" # Reason: shared error constructors may be used only by specific features.
+  - "datasketches/src/hash/**/*.rs" # Reason: shared hash helpers may be used only by a subset of enabled sketch features.
+  - "datasketches/src/thetafamily/common/**/*.rs" # Reason: shared Theta-family internals may be used only by specific family features.
 rule:
   any:
     - kind: attribute_item

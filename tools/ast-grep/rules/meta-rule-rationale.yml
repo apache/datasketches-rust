@@ -1,0 +1,55 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+id: ast-grep-rule-message-requires-ref
+language: yaml
+severity: error
+message: "Rule `message:` must include a short commit hash (7-40 hex chars) or issue/PR reference (`#<num>`) explaining why the rule exists (#527)."
+files:
+  - "tools/ast-grep/rules/*.yml"
+rule:
+  kind: block_mapping_pair
+  all:
+    - has:
+        field: key
+        regex: '^message$'
+    - has:
+        field: value
+        not:
+          regex: '(#[0-9]+|\b[0-9a-f]{7,40}\b)'
+---
+id: ast-grep-ignore-requires-reason-comment
+language: yaml
+severity: error
+message: "Every entry under `ignores:` must have an inline `# Reason:` comment explaining why the exception is allowed (#527)."
+files:
+  - "tools/ast-grep/rules/*.yml"
+rule:
+  kind: block_sequence_item
+  inside:
+    kind: block_mapping_pair
+    stopBy: end
+    has:
+      field: key
+      regex: '^ignores$'
+  not:
+    precedes:
+      kind: comment
+      regex: '^#\s*Reason\b'
+      stopBy:
+        not:
+          kind: comment

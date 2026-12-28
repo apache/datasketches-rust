@@ -18,7 +18,7 @@
 id: no-redundant-workspace-clippy-allow
 language: rust
 severity: error
-message: "clippy::too_many_arguments and clippy::needless_range_loop are already allowed workspace-wide in Cargo.toml; remove the redundant #[allow(...)]."
+message: "clippy::too_many_arguments and clippy::needless_range_loop are already allowed workspace-wide in Cargo.toml; remove the redundant #[allow(...)] to keep local attributes meaningful (#393)."
 files:
   - "**/*.rs"
 rule:
@@ -30,7 +30,7 @@ rule:
 id: no-unwrap-chain-with-random-seed
 language: rust
 severity: error
-message: "Break method chains at .unwrap() before calling .with_random_seed(...) so fallible exits stay explicit (#456)."
+message: "Break method chains at .unwrap() before calling .with_random_seed(...) so fallible construction exits stay explicit and readable (#456)."
 files:
   - "**/*.rs"
 rule:
@@ -39,7 +39,7 @@ rule:
 id: no-error-message-substring-assert
 language: rust
 severity: error
-message: "Assert ErrorKind instead of matching non-contract error message substrings in integration tests (#449, AGENTS.md)."
+message: "Assert ErrorKind instead of matching non-contract error message substrings in integration tests so diagnostic copy can evolve without breaking tests (#449)."
 files:
   - "tests-integration/**/*.rs"
 rule:
@@ -49,7 +49,7 @@ rule:
 id: no-redundant-pub-super-in-private-module
 language: rust
 severity: warning
-message: "Inside a private module, prefer `pub` over `pub(super)` when it adds no narrower boundary (AGENTS.md Visibility)."
+message: "Inside a private module, prefer `pub` over `pub(super)` when it adds no narrower visibility boundary (AGENTS.md, #393)."
 files:
   - "datasketches/src/thetafamily/common/mod.rs"
   - "datasketches/src/thetafamily/theta/serialization.rs"

@@ -18,7 +18,7 @@
 id: no-partial-eq-on-probabilistic-types
 language: rust
 severity: error
-message: "Omit PartialEq/Eq on probabilistic sketches, filters, and set-operation types (AGENTS.md)."
+message: "Omit PartialEq/Eq on probabilistic sketches, filters, and set-operation types because equality would expose internal layout, history, seeds, or floating-point bounds instead of a domain contract (AGENTS.md, #393)."
 files:
   - "datasketches/src/**/*.rs"
 rule:
@@ -42,7 +42,7 @@ rule:
 id: must-use-requires-message
 language: rust
 severity: error
-message: "Use #[must_use = \"...\"] with an explicit rationale, reserved for lazy iterators or non-mutating imperative methods (AGENTS.md)."
+message: "Use #[must_use = \"...\"] with an explicit rationale, reserved for lazy iterators or non-mutating imperative methods that callers might mistake for in-place mutators (AGENTS.md, #393)."
 files:
   - "datasketches/src/**/*.rs"
 rule:
@@ -52,11 +52,11 @@ rule:
 id: no-banned-public-api-names
 language: rust
 severity: error
-message: "Use total_weight (not n), update_with_weight (not update_with_count), and compatibility error messages (not is_compatible) per AGENTS.md (#348, #373, #375)."
+message: "Use total_weight (not n), update_with_weight (not update_with_count), and compatibility error messages (not is_compatible) to keep public APIs consistent across sketches (#348, #373, #375)."
 files:
   - "datasketches/src/**/*.rs"
 ignores:
-  - "datasketches/src/ddsketch/mapping.rs"
+  - "datasketches/src/ddsketch/mapping.rs" # Reason: mapping parameter n() represents the logarithmic index mapping resolution, not total stream weight.
 rule:
   kind: function_item
   all:

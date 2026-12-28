@@ -18,7 +18,7 @@
 id: thetafamily-common-no-upward-import
 language: rust
 severity: error
-message: "thetafamily::common is the lowest shared layer and must not import entry or leaf modules (aod/aos/theta/tuple)."
+message: "thetafamily::common is the lowest shared layer and must not import entry or leaf modules (aod/aos/theta/tuple) to keep the family DAG unidirectional (#415, #524)."
 files:
   - "datasketches/src/thetafamily/common/**/*.rs"
 rule:
@@ -67,7 +67,7 @@ rule:
 id: thetafamily-entry-no-upward-import
 language: rust
 severity: error
-message: "thetafamily::entry must not depend upward on leaf modules (aod/aos/theta/tuple); move shared types into entry/ (#524)."
+message: "thetafamily::entry must not depend upward on leaf modules (aod/aos/theta/tuple); move shared types into entry/ to eliminate cross-feature coupling (#524)."
 files:
   - "datasketches/src/thetafamily/entry/**/*.rs"
 rule:
@@ -116,7 +116,7 @@ rule:
 id: thetafamily-aod-no-sibling-import
 language: rust
 severity: error
-message: "thetafamily::aod must not import sibling leaf modules (aos/theta/tuple); share via common/ or entry/ (#413, #524)."
+message: "thetafamily::aod must not import sibling leaf modules (aos/theta/tuple); keep leaf features independent by sharing via common/ or entry/ (#413, #524)."
 files:
   - "datasketches/src/thetafamily/aod/**/*.rs"
 rule:
@@ -165,7 +165,7 @@ rule:
 id: thetafamily-aos-no-sibling-import
 language: rust
 severity: error
-message: "thetafamily::aos must not import sibling leaf modules (aod/theta/tuple); share via common/ or entry/ (#524)."
+message: "thetafamily::aos must not import sibling leaf modules (aod/theta/tuple); keep leaf features independent by sharing via common/ or entry/ (#521, #524)."
 files:
   - "datasketches/src/thetafamily/aos/**/*.rs"
 rule:
@@ -209,12 +209,12 @@ rule:
                           field: list
                           kind: use_list
                           has:
-                            regex: '^(?:aod|aos|theta|tuple)(?:$|::|\s)'
+                            regex: '^(?:aod|theta|tuple)(?:$|::|\s)'
 ---
 id: thetafamily-theta-no-sibling-import
 language: rust
 severity: error
-message: "thetafamily::theta must not import sibling leaf modules (aod/aos/tuple); share via common/ or entry/."
+message: "thetafamily::theta must not import sibling leaf modules (aod/aos/tuple); keep leaf features independent by sharing via common/ or entry/ (#521, #524)."
 files:
   - "datasketches/src/thetafamily/theta/**/*.rs"
 rule:
@@ -263,7 +263,7 @@ rule:
 id: thetafamily-tuple-no-sibling-import
 language: rust
 severity: error
-message: "thetafamily::tuple must not import sibling leaf modules (aod/aos/theta); share via common/ or entry/ (#524)."
+message: "thetafamily::tuple must not import sibling leaf modules (aod/aos/theta); keep leaf features independent by sharing via common/ or entry/ (#524)."
 files:
   - "datasketches/src/thetafamily/tuple/**/*.rs"
 rule:

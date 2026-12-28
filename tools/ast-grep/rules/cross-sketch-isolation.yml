@@ -18,7 +18,7 @@
 id: no-cross-sketch-import-in-bloom
 language: rust
 severity: error
-message: "Sketch module `bloom` must not import another sketch family directly; share primitives via codec/, common/, or hash/."
+message: "Sketch module `bloom` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
 files:
   - "datasketches/src/bloom/**/*.rs"
 rule:
@@ -41,7 +41,7 @@ rule:
 id: no-cross-sketch-import-in-countmin
 language: rust
 severity: error
-message: "Sketch module `countmin` must not import another sketch family directly; share primitives via codec/, common/, or hash/."
+message: "Sketch module `countmin` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
 files:
   - "datasketches/src/countmin/**/*.rs"
 rule:
@@ -64,7 +64,7 @@ rule:
 id: no-cross-sketch-import-in-cpc
 language: rust
 severity: error
-message: "Sketch module `cpc` must not import another sketch family directly; share primitives via codec/, common/, or hash/."
+message: "Sketch module `cpc` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
 files:
   - "datasketches/src/cpc/**/*.rs"
 rule:
@@ -87,7 +87,7 @@ rule:
 id: no-cross-sketch-import-in-ddsketch
 language: rust
 severity: error
-message: "Sketch module `ddsketch` must not import another sketch family directly; share primitives via codec/, common/, or hash/."
+message: "Sketch module `ddsketch` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
 files:
   - "datasketches/src/ddsketch/**/*.rs"
 rule:
@@ -110,7 +110,7 @@ rule:
 id: no-cross-sketch-import-in-density
 language: rust
 severity: error
-message: "Sketch module `density` must not import another sketch family directly; share primitives via codec/, common/, or hash/."
+message: "Sketch module `density` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
 files:
   - "datasketches/src/density/**/*.rs"
 rule:
@@ -133,7 +133,7 @@ rule:
 id: no-cross-sketch-import-in-frequencies
 language: rust
 severity: error
-message: "Sketch module `frequencies` must not import another sketch family directly; share primitives via codec/, common/, or hash/."
+message: "Sketch module `frequencies` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
 files:
   - "datasketches/src/frequencies/**/*.rs"
 rule:
@@ -156,7 +156,7 @@ rule:
 id: no-cross-sketch-import-in-hll
 language: rust
 severity: error
-message: "Sketch module `hll` must not import another sketch family directly; share primitives via codec/, common/, or hash/."
+message: "Sketch module `hll` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
 files:
   - "datasketches/src/hll/**/*.rs"
 rule:
@@ -179,7 +179,7 @@ rule:
 id: no-cross-sketch-import-in-kll
 language: rust
 severity: error
-message: "Sketch module `kll` must not import another sketch family directly; share primitives via codec/, common/, or hash/."
+message: "Sketch module `kll` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
 files:
   - "datasketches/src/kll/**/*.rs"
 rule:
@@ -197,12 +197,12 @@ rule:
               field: list
               kind: use_list
               has:
-                regex: '^(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
+                regex: '^(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
 ---
 id: no-cross-sketch-import-in-quantiles
 language: rust
 severity: error
-message: "Sketch module `quantiles` must not import another sketch family directly; share primitives via codec/, common/, or hash/."
+message: "Sketch module `quantiles` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
 files:
   - "datasketches/src/quantiles/**/*.rs"
 rule:
@@ -225,7 +225,7 @@ rule:
 id: no-cross-sketch-import-in-req
 language: rust
 severity: error
-message: "Sketch module `req` must not import another sketch family directly; share primitives via codec/, common/, or hash/."
+message: "Sketch module `req` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
 files:
   - "datasketches/src/req/**/*.rs"
 rule:
@@ -248,7 +248,7 @@ rule:
 id: no-cross-sketch-import-in-tdigest
 language: rust
 severity: error
-message: "Sketch module `tdigest` must not import another sketch family directly; share primitives via codec/, common/, or hash/."
+message: "Sketch module `tdigest` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
 files:
   - "datasketches/src/tdigest/**/*.rs"
 rule:
@@ -271,7 +271,7 @@ rule:
 id: no-cross-sketch-import-in-thetafamily
 language: rust
 severity: error
-message: "Sketch module `thetafamily` must not import another sketch family directly; share primitives via codec/, common/, or hash/."
+message: "Sketch module `thetafamily` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
 files:
   - "datasketches/src/thetafamily/**/*.rs"
 rule:
@@ -294,7 +294,7 @@ rule:
 id: no-cross-sketch-import-in-uddsketch
 language: rust
 severity: error
-message: "Sketch module `uddsketch` must not import another sketch family directly; share primitives via codec/, common/, or hash/."
+message: "Sketch module `uddsketch` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
 files:
   - "datasketches/src/uddsketch/**/*.rs"
 rule:
@@ -317,7 +317,7 @@ rule:
 id: no-cross-sketch-import-in-xor
 language: rust
 severity: error
-message: "Sketch module `xor` must not import another sketch family directly; share primitives via codec/, common/, or hash/."
+message: "Sketch module `xor` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
 files:
   - "datasketches/src/xor/**/*.rs"
 rule:
