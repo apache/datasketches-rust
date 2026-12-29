@@ -187,14 +187,12 @@ impl std::error::Error for Error {}
 
 #[cfg(test)]
 mod tests {
-    use insta::assert_snapshot;
-
     use super::*;
 
     #[test]
     fn test_format_consistency() {
         let err = Error::new(ErrorKind::InvalidArgument, "something went wrong");
-        assert_snapshot!(err, @"InvalidArgument => something went wrong",);
+        assert_eq!(err.to_string(), "InvalidArgument => something went wrong");
     }
 
     #[test]
@@ -202,6 +200,9 @@ mod tests {
         let err = Error::new(ErrorKind::InvalidData, "parsing failed")
             .with_context("index", 42)
             .with_context("file", "foo");
-        assert_snapshot!(err, @"InvalidData, context: { index: 42, file: foo } => parsing failed");
+        assert_eq!(
+            err.to_string(),
+            "InvalidData, context: { index: 42, file: foo } => parsing failed"
+        );
     }
 }
