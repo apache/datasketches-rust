@@ -58,7 +58,6 @@ xor = []
 
 [dev-dependencies]
 googletest = { workspace = true }
-insta = { workspace = true }
 
 [lints]
 workspace = true
