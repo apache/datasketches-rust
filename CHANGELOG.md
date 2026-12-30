@@ -4,7 +4,7 @@ All significant changes to this project will be documented in this file.
 
 ## Unreleased
 
-## v0.8.0
+## v0.8.0 (2026-12-30)
 
 ### Breaking changes
 
