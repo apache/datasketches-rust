@@ -16,6 +16,7 @@
 // under the License.
 
 mod a_not_b;
+mod fdt;
 mod intersection;
 mod sketch;
 mod union;
