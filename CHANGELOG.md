@@ -8,7 +8,7 @@ All significant changes to this project will be documented in this file.
 
 * Add `aos::FdtSketch` and `aos::Group` for Frequent Distinct Tuples analysis over an `ArrayOfStringsSketch`, with `new`, `with_threshold_rse`, and `with_seed` constructors, `update(&[T])` ingesting a tuple as both key and summary, and `result` / `result_with_sep` returning per-primary-key distinct-count groups (count, estimate, upper/lower bounds, fraction, and relative standard error). `FdtSketch` reuses the compact ArrayOfStrings binary format and shares `aos` fixtures, so no new feature or wire format is introduced.
 
-## v0.8.0
+## v0.8.0 (2026-12-30)
 
 ### Breaking changes
 
