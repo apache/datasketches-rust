@@ -4,6 +4,10 @@ All significant changes to this project will be documented in this file.
 
 ## Unreleased
 
+### New features
+
+* Add `TupleJaccardSimilarity::compute_with_theta` and `TupleJaccardSimilarity::exactly_equal_with_theta` (behind the `theta` feature) to estimate Jaccard similarity and check exact sketch-state equality between a Tuple sketch and a Theta sketch while ignoring summary values.
+
 ## v0.8.0 (2026-12-30)
 
 ### Breaking changes
