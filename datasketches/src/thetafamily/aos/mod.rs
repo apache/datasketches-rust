@@ -65,9 +65,12 @@
 //! # Ok::<(), datasketches::error::Error>(())
 //! ```
 
+mod fdt;
 mod sketch;
 mod summary;
 
+pub use self::fdt::FdtSketch;
+pub use self::fdt::Group;
 pub use self::sketch::ArrayOfStringsANotB;
 pub use self::sketch::ArrayOfStringsEntry;
 pub use self::sketch::ArrayOfStringsIntersection;
