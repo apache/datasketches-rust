@@ -1,0 +1,42 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+id: no-partial-eq-on-probabilistic-types
+valid:
+  - "#[derive(Clone, Debug)]\npub struct HllSketch {}"
+  - "#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum XorFilterType { Xor8 }"
+  - "#[derive(Clone, Debug)]\npub struct FooIntersection {}\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\nenum FooIntersectionState { Empty }"
+invalid:
+  - "#[derive(Clone, Debug, PartialEq)]\npub struct HllSketch {}"
+  - "#[derive(PartialEq, Eq)]\npub struct BloomFilter {}"
+  - "#[derive(\n    Clone, // Snapshot support.\n    PartialEq,\n)]\npub struct HllSketch {}"
+---
+id: must-use-requires-message
+valid:
+  - "#[must_use = \"iterators are lazy\"]\npub struct Iter;"
+invalid:
+  - "#[must_use]\npub fn estimate(&self) -> f64 { 0.0 }"
+---
+id: no-banned-public-api-names
+valid:
+  - "pub fn total_weight(&self) -> u64 { 0 }"
+  - "pub fn update_with_weight(&mut self, item: u64, weight: u64) {}"
+  - "fn is_compatible(&self) -> bool { true }"
+invalid:
+  - "pub fn n(&self) -> u64 { 0 }"
+  - "pub fn update_with_count(&mut self, item: u64, count: u64) {}"
+  - "pub fn is_compatible(&self, other: &Self) -> bool { true }"

@@ -122,7 +122,6 @@ impl<S: TableSlots> RawHashTable<S> {
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn allocate_with_slots(
         lg_cur_size: u8,
         lg_nom_size: u8,

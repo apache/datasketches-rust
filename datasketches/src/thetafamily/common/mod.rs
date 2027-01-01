@@ -28,18 +28,18 @@ pub mod sort;
 use self::constants::MAX_THETA;
 use crate::common::NumStdDev;
 
-pub(super) fn theta_fraction(theta: u64) -> f64 {
+pub fn theta_fraction(theta: u64) -> f64 {
     theta as f64 / MAX_THETA as f64
 }
 
-pub(super) fn estimate(num_retained: usize, theta: u64) -> f64 {
+pub fn estimate(num_retained: usize, theta: u64) -> f64 {
     if theta == MAX_THETA {
         return num_retained as f64;
     }
     num_retained as f64 / theta_fraction(theta)
 }
 
-pub(super) fn lower_bound(num_retained: usize, theta: u64, num_std_dev: NumStdDev) -> f64 {
+pub fn lower_bound(num_retained: usize, theta: u64, num_std_dev: NumStdDev) -> f64 {
     if theta == MAX_THETA {
         return num_retained as f64;
     }
@@ -47,7 +47,7 @@ pub(super) fn lower_bound(num_retained: usize, theta: u64, num_std_dev: NumStdDe
         .expect("theta should always be valid")
 }
 
-pub(super) fn upper_bound(num_retained: usize, theta: u64, num_std_dev: NumStdDev) -> f64 {
+pub fn upper_bound(num_retained: usize, theta: u64, num_std_dev: NumStdDev) -> f64 {
     if theta == MAX_THETA {
         return num_retained as f64;
     }

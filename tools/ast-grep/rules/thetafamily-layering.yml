@@ -1,0 +1,310 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+id: thetafamily-common-no-upward-import
+language: rust
+severity: error
+message: "thetafamily::common is the lowest shared layer and must not import entry or leaf modules (aod/aos/theta/tuple) to keep the family DAG unidirectional (#415, #524)."
+files:
+  - "datasketches/src/thetafamily/common/**/*.rs"
+rule:
+  kind: use_declaration
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:(?:crate::thetafamily|super(?:::super)*)::(?:entry|aod|aos|theta|tuple)|crate::(?:aod|aos|theta|tuple))(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate::thetafamily|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:entry|aod|aos|theta|tuple)(?:$|::|\s)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              any:
+                - has:
+                    regex: '^(?:aod|aos|theta|tuple)(?:$|::|\s)'
+                - has:
+                    regex: '^thetafamily::(?:entry|aod|aos|theta|tuple)(?:$|::|\s)'
+                - has:
+                    kind: scoped_use_list
+                    all:
+                      - has:
+                          field: path
+                          regex: '^thetafamily$'
+                      - has:
+                          field: list
+                          kind: use_list
+                          has:
+                            regex: '^(?:entry|aod|aos|theta|tuple)(?:$|::|\s)'
+---
+id: thetafamily-entry-no-upward-import
+language: rust
+severity: error
+message: "thetafamily::entry must not depend upward on leaf modules (aod/aos/theta/tuple); move shared types into entry/ to eliminate cross-feature coupling (#524)."
+files:
+  - "datasketches/src/thetafamily/entry/**/*.rs"
+rule:
+  kind: use_declaration
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:(?:crate::thetafamily|super(?:::super)*)::(?:aod|aos|theta|tuple)|crate::(?:aod|aos|theta|tuple))(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate::thetafamily|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:aod|aos|theta|tuple)(?:$|::|\s)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              any:
+                - has:
+                    regex: '^(?:aod|aos|theta|tuple)(?:$|::|\s)'
+                - has:
+                    regex: '^thetafamily::(?:aod|aos|theta|tuple)(?:$|::|\s)'
+                - has:
+                    kind: scoped_use_list
+                    all:
+                      - has:
+                          field: path
+                          regex: '^thetafamily$'
+                      - has:
+                          field: list
+                          kind: use_list
+                          has:
+                            regex: '^(?:aod|aos|theta|tuple)(?:$|::|\s)'
+---
+id: thetafamily-aod-no-sibling-import
+language: rust
+severity: error
+message: "thetafamily::aod must not import sibling leaf modules (aos/theta/tuple); keep leaf features independent by sharing via common/ or entry/ (#413, #524)."
+files:
+  - "datasketches/src/thetafamily/aod/**/*.rs"
+rule:
+  kind: use_declaration
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:(?:crate::thetafamily|super(?:::super)*)::(?:aos|theta|tuple)|crate::(?:aos|theta|tuple))(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate::thetafamily|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:aos|theta|tuple)(?:$|::|\s)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              any:
+                - has:
+                    regex: '^(?:aos|theta|tuple)(?:$|::|\s)'
+                - has:
+                    regex: '^thetafamily::(?:aos|theta|tuple)(?:$|::|\s)'
+                - has:
+                    kind: scoped_use_list
+                    all:
+                      - has:
+                          field: path
+                          regex: '^thetafamily$'
+                      - has:
+                          field: list
+                          kind: use_list
+                          has:
+                            regex: '^(?:aos|theta|tuple)(?:$|::|\s)'
+---
+id: thetafamily-aos-no-sibling-import
+language: rust
+severity: error
+message: "thetafamily::aos must not import sibling leaf modules (aod/theta/tuple); keep leaf features independent by sharing via common/ or entry/ (#521, #524)."
+files:
+  - "datasketches/src/thetafamily/aos/**/*.rs"
+rule:
+  kind: use_declaration
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:(?:crate::thetafamily|super(?:::super)*)::(?:aod|theta|tuple)|crate::(?:aod|theta|tuple))(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate::thetafamily|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:aod|theta|tuple)(?:$|::|\s)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              any:
+                - has:
+                    regex: '^(?:aod|theta|tuple)(?:$|::|\s)'
+                - has:
+                    regex: '^thetafamily::(?:aod|theta|tuple)(?:$|::|\s)'
+                - has:
+                    kind: scoped_use_list
+                    all:
+                      - has:
+                          field: path
+                          regex: '^thetafamily$'
+                      - has:
+                          field: list
+                          kind: use_list
+                          has:
+                            regex: '^(?:aod|theta|tuple)(?:$|::|\s)'
+---
+id: thetafamily-theta-no-sibling-import
+language: rust
+severity: error
+message: "thetafamily::theta must not import sibling leaf modules (aod/aos/tuple); keep leaf features independent by sharing via common/ or entry/ (#521, #524)."
+files:
+  - "datasketches/src/thetafamily/theta/**/*.rs"
+rule:
+  kind: use_declaration
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:(?:crate::thetafamily|super(?:::super)*)::(?:aod|aos|tuple)|crate::(?:aod|aos|tuple))(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate::thetafamily|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:aod|aos|tuple)(?:$|::|\s)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              any:
+                - has:
+                    regex: '^(?:aod|aos|tuple)(?:$|::|\s)'
+                - has:
+                    regex: '^thetafamily::(?:aod|aos|tuple)(?:$|::|\s)'
+                - has:
+                    kind: scoped_use_list
+                    all:
+                      - has:
+                          field: path
+                          regex: '^thetafamily$'
+                      - has:
+                          field: list
+                          kind: use_list
+                          has:
+                            regex: '^(?:aod|aos|tuple)(?:$|::|\s)'
+---
+id: thetafamily-tuple-no-sibling-import
+language: rust
+severity: error
+message: "thetafamily::tuple must not import sibling leaf modules (aod/aos/theta); keep leaf features independent by sharing via common/ or entry/ (#524)."
+files:
+  - "datasketches/src/thetafamily/tuple/**/*.rs"
+rule:
+  kind: use_declaration
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:(?:crate::thetafamily|super(?:::super)*)::(?:aod|aos|theta)|crate::(?:aod|aos|theta))(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate::thetafamily|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:aod|aos|theta)(?:$|::|\s)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              any:
+                - has:
+                    regex: '^(?:aod|aos|theta)(?:$|::|\s)'
+                - has:
+                    regex: '^thetafamily::(?:aod|aos|theta)(?:$|::|\s)'
+                - has:
+                    kind: scoped_use_list
+                    all:
+                      - has:
+                          field: path
+                          regex: '^thetafamily$'
+                      - has:
+                          field: list
+                          kind: use_list
+                          has:
+                            regex: '^(?:aod|aos|theta)(?:$|::|\s)'

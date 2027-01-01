@@ -575,7 +575,6 @@ impl UddSketch {
         BytesReader::decode_frame(bytes, deserialize_sketch)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn from_parts(
         max_buckets: u32,
         mapping: Mapping,

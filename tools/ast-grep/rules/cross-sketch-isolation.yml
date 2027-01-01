@@ -1,0 +1,338 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+id: no-cross-sketch-import-in-bloom
+language: rust
+severity: error
+message: "Sketch module `bloom` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
+files:
+  - "datasketches/src/bloom/**/*.rs"
+rule:
+  kind: use_declaration
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
+---
+id: no-cross-sketch-import-in-countmin
+language: rust
+severity: error
+message: "Sketch module `countmin` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
+files:
+  - "datasketches/src/countmin/**/*.rs"
+rule:
+  kind: use_declaration
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
+---
+id: no-cross-sketch-import-in-cpc
+language: rust
+severity: error
+message: "Sketch module `cpc` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
+files:
+  - "datasketches/src/cpc/**/*.rs"
+rule:
+  kind: use_declaration
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
+---
+id: no-cross-sketch-import-in-ddsketch
+language: rust
+severity: error
+message: "Sketch module `ddsketch` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
+files:
+  - "datasketches/src/ddsketch/**/*.rs"
+rule:
+  kind: use_declaration
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|cpc|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|cpc|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
+---
+id: no-cross-sketch-import-in-density
+language: rust
+severity: error
+message: "Sketch module `density` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
+files:
+  - "datasketches/src/density/**/*.rs"
+rule:
+  kind: use_declaration
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|cpc|ddsketch|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|cpc|ddsketch|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
+---
+id: no-cross-sketch-import-in-frequencies
+language: rust
+severity: error
+message: "Sketch module `frequencies` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
+files:
+  - "datasketches/src/frequencies/**/*.rs"
+rule:
+  kind: use_declaration
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|cpc|ddsketch|density|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|cpc|ddsketch|density|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
+---
+id: no-cross-sketch-import-in-hll
+language: rust
+severity: error
+message: "Sketch module `hll` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
+files:
+  - "datasketches/src/hll/**/*.rs"
+rule:
+  kind: use_declaration
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|cpc|ddsketch|density|frequencies|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|cpc|ddsketch|density|frequencies|kll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
+---
+id: no-cross-sketch-import-in-kll
+language: rust
+severity: error
+message: "Sketch module `kll` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
+files:
+  - "datasketches/src/kll/**/*.rs"
+rule:
+  kind: use_declaration
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|quantiles|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
+---
+id: no-cross-sketch-import-in-quantiles
+language: rust
+severity: error
+message: "Sketch module `quantiles` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
+files:
+  - "datasketches/src/quantiles/**/*.rs"
+rule:
+  kind: use_declaration
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|req|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
+---
+id: no-cross-sketch-import-in-req
+language: rust
+severity: error
+message: "Sketch module `req` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
+files:
+  - "datasketches/src/req/**/*.rs"
+rule:
+  kind: use_declaration
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|tdigest|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
+---
+id: no-cross-sketch-import-in-tdigest
+language: rust
+severity: error
+message: "Sketch module `tdigest` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
+files:
+  - "datasketches/src/tdigest/**/*.rs"
+rule:
+  kind: use_declaration
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|thetafamily|uddsketch|xor|aod|aos|theta|tuple)(?:$|::|\s)'
+---
+id: no-cross-sketch-import-in-thetafamily
+language: rust
+severity: error
+message: "Sketch module `thetafamily` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
+files:
+  - "datasketches/src/thetafamily/**/*.rs"
+rule:
+  kind: use_declaration
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|uddsketch|xor)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|uddsketch|xor)(?:$|::|\s)'
+---
+id: no-cross-sketch-import-in-uddsketch
+language: rust
+severity: error
+message: "Sketch module `uddsketch` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
+files:
+  - "datasketches/src/uddsketch/**/*.rs"
+rule:
+  kind: use_declaration
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|xor|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|xor|aod|aos|theta|tuple)(?:$|::|\s)'
+---
+id: no-cross-sketch-import-in-xor
+language: rust
+severity: error
+message: "Sketch module `xor` must not import another sketch family directly so features stay independently compilable; share primitives via codec/, common/, or hash/ (#393, #521)."
+files:
+  - "datasketches/src/xor/**/*.rs"
+rule:
+  kind: use_declaration
+  any:
+    - regex: '^(pub(\([^)]*\))?\s+)?use\s+(?:crate|super(?:::super)*)::(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|aod|aos|theta|tuple)(?:$|::|\s|;)'
+    - has:
+        field: argument
+        kind: scoped_use_list
+        all:
+          - has:
+              field: path
+              regex: '^(crate|super(?:::super)*)$'
+          - has:
+              field: list
+              kind: use_list
+              has:
+                regex: '^(?:bloom|countmin|cpc|ddsketch|density|frequencies|hll|kll|quantiles|req|tdigest|thetafamily|uddsketch|aod|aos|theta|tuple)(?:$|::|\s)'

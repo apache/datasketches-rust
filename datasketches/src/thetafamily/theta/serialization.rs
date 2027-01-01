@@ -31,9 +31,7 @@ pub const COMPRESSED_SERIAL_VERSION: u8 = 4;
 /// Canonical empty compact image, independent of the configured seed.
 pub const EMPTY_SKETCH_BYTES: [u8; 8] = [1, 3, 3, 0, 0, 0x1e, 0, 0];
 
-pub(super) fn serialize_compact_uncompressed<E: SketchEntry>(
-    state: &CompactSketchState<E>,
-) -> Vec<u8> {
+pub fn serialize_compact_uncompressed<E: SketchEntry>(state: &CompactSketchState<E>) -> Vec<u8> {
     if state.is_empty() {
         return EMPTY_SKETCH_BYTES.to_vec();
     }
@@ -70,9 +68,7 @@ pub(super) fn serialize_compact_uncompressed<E: SketchEntry>(
     bytes.into_bytes()
 }
 
-pub(super) fn serialize_compact_compressed<E: SketchEntry>(
-    state: &CompactSketchState<E>,
-) -> Vec<u8> {
+pub fn serialize_compact_compressed<E: SketchEntry>(state: &CompactSketchState<E>) -> Vec<u8> {
     if is_suitable_for_compression(state) {
         serialize_v4(state)
     } else {
