@@ -91,21 +91,6 @@ fn partials(bencher: Bencher) {
     });
 }
 
-fn partials_from_iter(bencher: Bencher) {
-    let partials = partial_digests_with(DEFAULT_DIGEST_K, 64, ROWS_PER_PARTIAL)
-        .into_iter()
-        .map(|mut digest| {
-            black_box(digest.quantile(0.5).unwrap());
-            digest
-        })
-        .collect::<Vec<_>>();
-
-    bencher.bench_local(|| {
-        let partials = partials.clone();
-        black_box(partials).into_iter().collect::<TDigestMut>()
-    });
-}
-
 fn partials_from_iter_cloned(bencher: Bencher) {
     let partials = partial_digests_with(DEFAULT_DIGEST_K, 64, ROWS_PER_PARTIAL)
         .into_iter()
@@ -134,8 +119,8 @@ fn partials_from_iter_finalize(bencher: Bencher, additional_rows: usize) {
         .collect::<Vec<_>>();
 
     bencher.bench_local(|| {
-        let partials = partials.clone();
-        let mut merged = black_box(partials).into_iter().collect::<TDigestMut>();
+        // FromIterator<TDigestMut> consumes owned inputs, so cloning is part of the workload.
+        let mut merged = black_box(&partials).iter().cloned().collect::<TDigestMut>();
         for &value in black_box(&updates) {
             merged.update(value);
         }
@@ -150,10 +135,8 @@ fn uncompressed_partials_from_iter(bencher: Bencher) {
         .map(build_mut_digest)
         .collect::<Vec<_>>();
 
-    bencher.bench_local(|| {
-        let partials = partials.clone();
-        black_box(partials).into_iter().collect::<TDigestMut>()
-    });
+    // FromIterator<TDigestMut> consumes owned inputs, so clone them as the iterator advances.
+    bencher.bench_local(|| black_box(&partials).iter().cloned().collect::<TDigestMut>());
 }
 
 fn serialized_partials(bencher: Bencher, rows_per_partial: usize) {
@@ -236,19 +219,14 @@ pub fn register(runner: &mut Runner) {
             |b| unmerged(b, left_rows),
         );
     }
-    runner.case("tdigest::merge::small_partials", 10_000, small_partials);
+    runner.case("tdigest::merge::small_partials", 14_000, small_partials);
     runner.case("tdigest::merge::partials", 7_000, partials);
     runner.case(
-        "tdigest::merge::partials_from_iter",
-        20_000,
-        partials_from_iter,
-    );
-    runner.case(
         "tdigest::merge::partials_from_iter_cloned",
-        20_000,
+        15_000,
         partials_from_iter_cloned,
     );
-    for &(additional_rows, rounds) in &[(0, 10_000), (64, 10_000), (4_096, 3_000)] {
+    for &(additional_rows, rounds) in &[(0, 15_000), (64, 13_000), (4_096, 3_000)] {
         runner.case(
             format!("tdigest::merge::partials_from_iter_finalize/{additional_rows:?}"),
             rounds,

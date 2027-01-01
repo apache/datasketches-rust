@@ -22,7 +22,7 @@ use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::hash::DEFAULT_UPDATE_SEED;
 use crate::hash::compute_seed_hash;
-use crate::thetafamily::common::jaccard_similarity;
+use crate::thetafamily::entry::jaccard_similarity;
 use crate::tuple::TupleSketchView;
 
 /// Jaccard similarity operator for Tuple sketches.
@@ -34,13 +34,11 @@ use crate::tuple::TupleSketchView;
 /// # Examples
 ///
 /// ```
-/// use datasketches::tuple::DefaultUpdatePolicy;
 /// use datasketches::tuple::TupleJaccardSimilarity;
 /// use datasketches::tuple::TupleSketchBuilder;
 ///
-/// let policy = DefaultUpdatePolicy::<u64>::default();
-/// let mut a = TupleSketchBuilder::new(policy).build().unwrap();
-/// let mut b = TupleSketchBuilder::new(policy).build().unwrap();
+/// let mut a = TupleSketchBuilder::default().build::<u64>().unwrap();
+/// let mut b = TupleSketchBuilder::default().build::<u64>().unwrap();
 /// a.update("apple", 1);
 /// b.update("apple", 2);
 ///
@@ -54,11 +52,16 @@ pub struct TupleJaccardSimilarity {
 
 impl Default for TupleJaccardSimilarity {
     fn default() -> Self {
-        Self::with_seed(DEFAULT_UPDATE_SEED).unwrap()
+        Self::new()
     }
 }
 
 impl TupleJaccardSimilarity {
+    /// Creates a Jaccard similarity operator with the default seed.
+    pub fn new() -> Self {
+        Self::with_seed(DEFAULT_UPDATE_SEED).unwrap()
+    }
+
     /// Creates a Jaccard similarity operator for the given `seed`.
     ///
     /// # Errors
@@ -78,6 +81,7 @@ impl TupleJaccardSimilarity {
     /// Returns an error if both sketches are logically non-empty and either was built with a seed
     /// different from this operator's configured seed. Empty-input fast paths return an exact
     /// result without checking seed compatibility.
+    #[doc(alias = "jaccard")]
     pub fn compute<'a, 'b, S, T>(
         &self,
         sketch_a: impl Into<TupleSketchView<'a, S>>,

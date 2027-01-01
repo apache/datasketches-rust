@@ -19,16 +19,16 @@
 //!
 //! [`TupleANotB`] computes the set difference of two Tuple sketches: the keys retained in `A` that
 //! are not present in `B`. Surviving keys keep their summaries from `A` unchanged, so unlike the
-//! union and intersection this operation needs no combine policy. It shares its set-difference
+//! union and intersection this operation needs no combiner. It shares its set-difference
 //! implementation with Theta a-not-B.
 
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::hash::DEFAULT_UPDATE_SEED;
 use crate::hash::compute_seed_hash;
-use crate::thetafamily::common::a_not_b;
-use crate::tuple::sketch::CompactTupleSketch;
-use crate::tuple::sketch::TupleSketchView;
+use crate::thetafamily::entry::a_not_b;
+use crate::tuple::CompactTupleSketch;
+use crate::tuple::TupleSketchView;
 
 /// Set difference operator (`A and not B`) for Tuple sketches.
 ///
@@ -39,16 +39,14 @@ use crate::tuple::sketch::TupleSketchView;
 /// # Examples
 ///
 /// ```
-/// use datasketches::tuple::DefaultUpdatePolicy;
 /// use datasketches::tuple::TupleANotB;
 /// use datasketches::tuple::TupleSketchBuilder;
 ///
-/// let update_policy = DefaultUpdatePolicy::<u64>::default();
-/// let mut a = TupleSketchBuilder::new(update_policy).build().unwrap();
+/// let mut a = TupleSketchBuilder::default().build::<u64>().unwrap();
 /// a.update("apple", 1);
 /// a.update("banana", 1);
 ///
-/// let mut b = TupleSketchBuilder::new(update_policy).build().unwrap();
+/// let mut b = TupleSketchBuilder::default().build::<u64>().unwrap();
 /// b.update("banana", 1);
 ///
 /// let a_not_b = TupleANotB::default();
@@ -62,11 +60,16 @@ pub struct TupleANotB {
 
 impl Default for TupleANotB {
     fn default() -> Self {
-        Self::with_seed(DEFAULT_UPDATE_SEED).unwrap()
+        Self::new()
     }
 }
 
 impl TupleANotB {
+    /// Creates a set difference operator with the default seed.
+    pub fn new() -> Self {
+        Self::with_seed(DEFAULT_UPDATE_SEED).unwrap()
+    }
+
     /// Creates a new set difference operator for the given `seed`.
     ///
     /// # Errors
@@ -81,13 +84,14 @@ impl TupleANotB {
     /// Computes `a and not b`.
     ///
     /// The result retains every key of `a` (below the combined theta) that is not present in `b`,
-    /// keeping the summaries from `a`. Summary values in `b` are ignored and need not be
-    /// cloneable. If `ordered` is `true`, the retained entries are sorted ascending by hash.
+    /// keeping the summaries from `a`. Summary values in `b` are ignored and need not be cloneable.
+    /// If `ordered` is `true`, the retained entries are sorted ascending by hash.
     ///
     /// # Errors
     ///
     /// Returns an error if either non-trivial input has a seed hash that differs from this
     /// operator's seed.
+    #[doc(alias = "aNotB")]
     pub fn compute<'a, 'b, S, T>(
         &self,
         a: impl Into<TupleSketchView<'a, S>>,

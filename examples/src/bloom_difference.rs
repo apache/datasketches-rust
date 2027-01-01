@@ -16,17 +16,17 @@
 // under the License.
 
 //! An edge node folds the origin's purge list into its cache picture with
-//! `BloomFilter::difference`, producing one "everything it still serves" filter to ship to
-//! sibling nodes. Purged objects are excluded exactly — a takedown is never served again —
-//! while a few still-valid objects drop out of the filter and become origin refetches.
+//! `BloomFilter::difference`, producing one "everything it still serves" filter to ship to sibling
+//! nodes. Purged objects are excluded exactly — a takedown is never served again — while a few
+//! still-valid objects drop out of the filter and become origin refetches.
 
 use datasketches::bloom::BloomFilter;
 use datasketches::bloom::BloomFilterBuilder;
 
 /// Returns an empty filter using the shared configuration published by the origin.
 ///
-/// Both sides of a difference must use identical capacity, hash count, and seed, so the
-/// parameters are distributed rather than chosen independently by each node.
+/// Both sides of a difference must use identical capacity, hash count, and seed, so the parameters
+/// are distributed rather than chosen independently by each node.
 fn published_filter() -> BloomFilter {
     BloomFilterBuilder::with_accuracy(CACHED_OBJECTS, 0.01)
         .build()
@@ -54,11 +54,9 @@ fn main() {
         purged.insert(object);
     }
 
-    // Fold the purge list into the cache picture once, producing one artifact to store or
-    // ship instead of keeping both filters and querying both per lookup. A cached object
-    // survives only while none of its hash positions is occupied in the purge filter, so
-    // difference suits a subtracted set that is sparse in the shared shape — a purge list
-    // is naturally tiny next to a whole cache.
+    // Subtract the purge list once so each lookup needs only the resulting filter. A cached
+    // object survives only if none of its hash positions is set in the purge filter. A small
+    // purge list leaves most positions clear and limits the number of unnecessary refetches.
     cached.difference(&purged).unwrap();
 
     // The guarantee that matters for takedowns: a purged object is never served again.

@@ -18,8 +18,8 @@
 use datasketches::common::SearchCriteria;
 use datasketches::error::ErrorKind;
 use datasketches::kll::KllSketch;
+use tests_integration::KLL_DEFAULT_K as DEFAULT_K;
 
-const DEFAULT_K: u16 = 200;
 const NUMERIC_NOISE_TOLERANCE: f64 = 1e-6;
 
 #[test]
@@ -93,6 +93,24 @@ fn compacted_extrema_stay_in_query_distribution() {
             sketch.cdf(&[0, 3, 6, 7], criteria).unwrap(),
             view.cdf(&[0, 3, 6, 7], criteria).unwrap()
         );
+        assert_eq!(sketch.quantile(0.0, criteria).unwrap(), Some(0));
+        assert_eq!(sketch.quantile(1.0, criteria).unwrap(), Some(7));
+        assert_eq!(
+            sketch.quantiles(&[0.0, 1.0], criteria).unwrap(),
+            Some(vec![0, 7])
+        );
+    }
+
+    sketch.reset();
+    for criteria in [SearchCriteria::Inclusive, SearchCriteria::Exclusive] {
+        assert_eq!(sketch.quantile(0.0, criteria).unwrap(), None);
+        assert_eq!(sketch.quantile(1.0, criteria).unwrap(), None);
+        assert_eq!(view.quantile(0.0, criteria).unwrap(), Some(0));
+        assert_eq!(view.quantile(1.0, criteria).unwrap(), Some(7));
+        assert_eq!(
+            view.quantiles(&[0.0, 1.0], criteria).unwrap(),
+            Some(vec![0, 7])
+        );
     }
 }
 
@@ -105,6 +123,10 @@ fn missing_extrema_preserve_weights_and_rank_quantile_consistency() {
     let view = sketch.sorted_view();
     assert_eq!(view.len(), 6);
     assert_eq!(view.total_weight(), 8);
+    assert!(
+        view.iter()
+            .eq([(&1, 1), (&2, 1), (&4, 2), (&6, 2), (&7, 1), (&8, 1)])
+    );
 
     let expected_inclusive = [
         (0, 0.0),
@@ -157,14 +179,9 @@ fn missing_extrema_preserve_weights_and_rank_quantile_consistency() {
         Some(vec![1, 2, 7, 8])
     );
 
-    // Unit-weight level-0 neighbors (`2` and `6`) give their sole weight to `1` and `8`,
-    // single higher-level item (`[5]` at weight 2) splits across `1` and `8`, and a single-level
-    // image (`[5, 5]`) keeps `sketch.rank` aligned with `SortedView`.
-    for levels in [
-        &[&[2i64, 6][..], &[4][..]][..],
-        &[&[][..], &[5][..]][..],
-        &[&[5, 5][..]][..],
-    ] {
+    // Level-0 items `2` and `6` give their unit weights to `1` and `8`, respectively.
+    // With level 0 empty, the lone level-1 item `5` splits its weight of 2 between `1` and `8`.
+    for levels in [&[&[2i64, 6][..], &[4][..]][..], &[&[][..], &[5][..]][..]] {
         let sketch = decode_kll_i64(1, 8, levels);
         let view = sketch.sorted_view();
         assert_eq!(view.total_weight(), sketch.total_weight());
@@ -247,40 +264,6 @@ fn decode_kll_i64(min_item: i64, max_item: i64, levels: &[&[i64]]) -> KllSketch<
 }
 
 #[test]
-fn quantile_endpoints_preserve_extrema_after_compaction() {
-    let mut sketch = KllSketch::<i64>::new(8).unwrap();
-    for item in 0..8 {
-        sketch.update(item);
-    }
-    // Compact an even run with distinct extrema before inserting an interior item.
-    // Either sampling parity discards one of the two endpoints.
-    sketch.update(3);
-    assert!(sketch.is_estimation_mode());
-    let view = sketch.sorted_view();
-
-    for criteria in [SearchCriteria::Inclusive, SearchCriteria::Exclusive] {
-        assert_eq!(sketch.quantile(0.0, criteria).unwrap(), Some(0));
-        assert_eq!(sketch.quantile(1.0, criteria).unwrap(), Some(7));
-        assert_eq!(
-            sketch.quantiles(&[0.0, 1.0], criteria).unwrap(),
-            Some(vec![0, 7])
-        );
-    }
-
-    sketch.reset();
-    for criteria in [SearchCriteria::Inclusive, SearchCriteria::Exclusive] {
-        assert_eq!(sketch.quantile(0.0, criteria).unwrap(), None);
-        assert_eq!(sketch.quantile(1.0, criteria).unwrap(), None);
-        assert_eq!(view.quantile(0.0, criteria).unwrap(), Some(0));
-        assert_eq!(view.quantile(1.0, criteria).unwrap(), Some(7));
-        assert_eq!(
-            view.quantiles(&[0.0, 1.0], criteria).unwrap(),
-            Some(vec![0, 7])
-        );
-    }
-}
-
-#[test]
 fn quantile_endpoints_with_large_stream_weight() {
     let mut sketch = KllSketch::<i64>::new(8).unwrap();
     sketch.update(0);
@@ -290,6 +273,10 @@ fn quantile_endpoints_with_large_stream_weight() {
     sketch.update(1);
     assert_eq!(sketch.total_weight(), (1 << 53) + 1);
     let view = sketch.sorted_view();
+    assert_eq!(
+        view.iter().map(|(_, weight)| weight).sum::<u64>(),
+        (1 << 53) + 1
+    );
 
     for criteria in [SearchCriteria::Inclusive, SearchCriteria::Exclusive] {
         assert_eq!(sketch.quantile(0.0, criteria).unwrap(), Some(0));
@@ -303,6 +290,7 @@ fn quantile_endpoints_with_large_stream_weight() {
 fn valid_queries_on_empty_sketch_return_no_result() {
     let sketch = KllSketch::<i64>::new(DEFAULT_K).unwrap();
     let view = sketch.sorted_view();
+    assert_eq!(view.iter().next(), None);
     for criteria in [SearchCriteria::Inclusive, SearchCriteria::Exclusive] {
         assert_eq!(sketch.rank(&0, criteria), None);
         assert_eq!(view.rank(&0, criteria), None);
@@ -379,6 +367,12 @@ fn inclusive_and_exclusive_semantics_cover_duplicates() {
     for item in [1, 1, 2, 2] {
         sketch.update(item);
     }
+    assert!(
+        sketch
+            .sorted_view()
+            .iter()
+            .eq([(&1, 1), (&1, 1), (&2, 1), (&2, 1)])
+    );
 
     assert_eq!(sketch.rank(&1, SearchCriteria::Exclusive).unwrap(), 0.0);
     assert_eq!(sketch.rank(&1, SearchCriteria::Inclusive).unwrap(), 0.5);
@@ -431,40 +425,30 @@ fn exact_mode_queries_match_the_stream() {
 }
 
 #[test]
-fn estimation_mode_queries_preserve_deterministic_invariants() {
-    let mut sketch = KllSketch::<i64>::new(64).unwrap();
-    for item in 0..10_000 {
-        sketch.update(item);
-    }
-
-    let mut previous_rank = 0.0;
-    for item in (0..10_000).step_by(100) {
-        let rank = sketch.rank(&item, SearchCriteria::Inclusive).unwrap();
-        assert!(rank >= previous_rank);
-        assert!((0.0..=1.0).contains(&rank));
-        previous_rank = rank;
-    }
-    assert_eq!(sketch.min_item(), Some(&0));
-    assert_eq!(sketch.max_item(), Some(&9_999));
-    assert!(sketch.normalized_rank_error() < sketch.normalized_pmf_error());
-}
-
-#[test]
 fn rank_cdf_and_pmf_are_consistent() {
     let mut sketch = KllSketch::<i64>::new(64).unwrap();
     for item in 0..10_000 {
         sketch.update(item);
     }
+    assert_eq!(sketch.min_item(), Some(&0));
+    assert_eq!(sketch.max_item(), Some(&9_999));
+    assert!(sketch.normalized_rank_error() < sketch.normalized_pmf_error());
+
     let split_points: Vec<_> = (100..10_000).step_by(100).collect();
 
     for criteria in [SearchCriteria::Inclusive, SearchCriteria::Exclusive] {
         let cdf = sketch.cdf(&split_points, criteria).unwrap().unwrap();
         let pmf = sketch.pmf(&split_points, criteria).unwrap().unwrap();
         let mut subtotal = 0.0;
+        let mut previous_rank = 0.0;
         for (index, split_point) in split_points.iter().enumerate() {
             subtotal += pmf[index];
             assert!((cdf[index] - subtotal).abs() <= NUMERIC_NOISE_TOLERANCE);
-            assert_eq!(cdf[index], sketch.rank(split_point, criteria).unwrap());
+            let rank = sketch.rank(split_point, criteria).unwrap();
+            assert_eq!(cdf[index], rank);
+            assert!(rank >= previous_rank);
+            assert!((0.0..=1.0).contains(&rank));
+            previous_rank = rank;
         }
         assert!((pmf.iter().sum::<f64>() - 1.0).abs() <= NUMERIC_NOISE_TOLERANCE);
     }

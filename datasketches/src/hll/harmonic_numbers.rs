@@ -91,68 +91,32 @@ pub fn bitmap_estimate(bit_vector_length: u32, num_bits_set: u32) -> f64 {
 #[cfg(test)]
 mod tests {
     use googletest::assert_that;
-    use googletest::prelude::gt;
-    use googletest::prelude::lt;
     use googletest::prelude::near;
 
     use super::*;
 
     #[test]
-    fn test_exact_harmonic_numbers() {
-        assert_that!(harmonic_number(1), near(1.0, 1e-10));
-
-        assert_that!(harmonic_number(2), near(1.5, 1e-10));
-
-        assert_that!(harmonic_number(3), near(11.0 / 6.0, 1e-10));
-
-        let expected = 1.0
-            + 1.0 / 2.0
-            + 1.0 / 3.0
-            + 1.0 / 4.0
-            + 1.0 / 5.0
-            + 1.0 / 6.0
-            + 1.0 / 7.0
-            + 1.0 / 8.0
-            + 1.0 / 9.0
-            + 1.0 / 10.0;
-        assert_that!(harmonic_number(10), near(expected, 1e-10));
+    fn harmonic_number_satisfies_recurrence_across_cutoff() {
+        assert_eq!(harmonic_number(0), 0.0);
+        for n in (1..=30).chain([1000]) {
+            let increment = harmonic_number(n) - harmonic_number(n - 1);
+            assert_that!(increment, near(1.0 / n as f64, 1e-13));
+        }
     }
 
     #[test]
-    fn test_asymptotic_harmonic() {
-        // For large n, H(n) ≈ ln(n) + γ + 1/(2n)
-        let n = 1000usize;
-        let h_n = harmonic_number(n);
-        let approx = (n as f64).ln() + EULER_MASCHERONI + 1.0 / (2.0 * n as f64);
-
-        assert_that!(h_n, near(approx, h_n * 0.001));
-    }
-
-    #[test]
-    fn test_bitmap_estimate_empty() {
-        let est = bitmap_estimate(1024, 0);
-        assert_that!(est, near(0.0, 1e-6));
-    }
-
-    #[test]
-    fn test_bitmap_estimate_full() {
+    fn bitmap_estimate_matches_coupon_collector_recurrence() {
         let k = 1024;
-        let est = bitmap_estimate(k, k);
+        assert_eq!(bitmap_estimate(k, 0), 0.0);
+        assert_that!(bitmap_estimate(k, 1), near(1.0, 1e-10));
 
-        // With all slots hit, estimate should be >> k
-        assert_that!(est, gt(k as f64));
-
-        // H(k) - H(0) = H(k), so estimate = k * H(k)
-        let expected = k as f64 * harmonic_number(k as usize);
-        assert_that!(est, near(expected, 1e-6));
-    }
-
-    #[test]
-    fn test_bitmap_estimate_half() {
-        let k = 1024;
-        let est = bitmap_estimate(k, k / 2);
-
-        assert_that!(est, gt(0.0));
-        assert_that!(est, lt(k as f64 * harmonic_number(k as usize)));
+        for c in [1, 25, 26, 512, k] {
+            let estimate = bitmap_estimate(k, c);
+            let previous = bitmap_estimate(k, c - 1);
+            assert!(estimate > 0.0);
+            assert!(estimate > previous);
+            let expected = k as f64 / (k - c + 1) as f64;
+            assert_that!(estimate - previous, near(expected, 1e-10));
+        }
     }
 }

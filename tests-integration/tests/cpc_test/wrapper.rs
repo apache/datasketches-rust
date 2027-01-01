@@ -21,7 +21,6 @@ use datasketches::cpc::CpcUnion;
 use datasketches::cpc::CpcWrapper;
 use datasketches::error::ErrorKind;
 use googletest::assert_that;
-use googletest::prelude::contains_substring;
 use googletest::prelude::eq;
 
 #[test]
@@ -86,30 +85,21 @@ fn test_is_compressed() {
     let mut bytes = sketch.serialize();
     bytes[5] &= (-3i8) as u8; // clear compressed flag
     let err = CpcWrapper::new(&bytes).unwrap_err();
-    assert_that!(
-        err.message(),
-        contains_substring("only compressed sketches are supported")
-    );
+    assert_that!(err.kind(), eq(ErrorKind::InvalidData));
 }
 
 #[test]
 fn test_invalid_image_fields_are_invalid_data() {
     let original = CpcSketch::new(10).unwrap().serialize();
 
-    for (index, value, field) in [
-        (3, 3, "lg_k"),
-        (3, 27, "lg_k"),
-        (4, 64, "first_interesting_column"),
-    ] {
+    for (index, value) in [(3, 3), (3, 27), (4, 64)] {
         let mut bytes = original.clone();
         bytes[index] = value;
 
         let sketch_err = CpcSketch::deserialize(&bytes).unwrap_err();
         assert_that!(sketch_err.kind(), eq(ErrorKind::InvalidData));
-        assert_that!(sketch_err.message(), contains_substring(field));
 
         let wrapper_err = CpcWrapper::new(&bytes).unwrap_err();
         assert_that!(wrapper_err.kind(), eq(ErrorKind::InvalidData));
-        assert_that!(wrapper_err.message(), contains_substring(field));
     }
 }

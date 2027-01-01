@@ -1,0 +1,135 @@
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+use std::borrow::Borrow;
+use std::collections::HashSet;
+
+use crate::error::Error;
+use crate::thetafamily::common::constants::MAX_THETA;
+use crate::thetafamily::common::fold_hash::FoldHashState;
+use crate::thetafamily::entry::SketchEntry;
+use crate::thetafamily::entry::SketchView;
+use crate::thetafamily::entry::sketch_state::CompactSketchState;
+use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
+
+/// Computes `a and not b` for Theta-family sketch views.
+///
+/// Only surviving entries from `a` need to be cloned. The second sketch contributes hashes only.
+pub fn compute<A, B>(
+    seed_hash: u16,
+    a: A,
+    b: B,
+    ordered: bool,
+) -> Result<CompactSketchState<A::Entry>, Error>
+where
+    A: SketchView,
+    B: SketchView,
+    A::Entry: Clone,
+{
+    let a_metadata = a.checked_metadata(seed_hash, "A")?;
+    let b_metadata = b.checked_metadata(seed_hash, "B")?;
+    let ThetaFamilySketchMetadata::NonEmpty {
+        theta: a_theta,
+        ordered: a_ordered,
+        ..
+    } = a_metadata
+    else {
+        return Ok(CompactSketchState::empty(seed_hash));
+    };
+    let ThetaFamilySketchMetadata::NonEmpty {
+        theta: b_theta,
+        ordered: b_ordered,
+        num_retained: b_num_retained,
+        ..
+    } = b_metadata
+    else {
+        return Ok(CompactSketchState::compact(
+            a.entries().map(|entry| entry.borrow().clone()).collect(),
+            a_theta,
+            seed_hash,
+            a_ordered,
+            ordered,
+        ));
+    };
+
+    let theta = a_theta.min(b_theta);
+
+    let entries = if b_num_retained == 0 {
+        retain_not_in_b(a, theta, a_ordered, |_| false)
+    } else if let Some(b_table) = b.hash_table() {
+        // A is screened by theta before lookup, so B's table needs no filtering.
+        retain_not_in_b(a, theta, a_ordered, |hash| b_table.entry(hash).is_some())
+    } else if a_ordered && b_ordered {
+        let mut b_hashes = b.hashes();
+        let mut current = b_hashes.next();
+        retain_not_in_b(a, theta, a_ordered, |hash| {
+            if current.is_some_and(|other| other < hash) {
+                current = b_hashes.find(|&other| other >= hash);
+            }
+            current == Some(hash)
+        })
+    } else {
+        let mut b_keys: HashSet<u64, FoldHashState> =
+            HashSet::with_capacity_and_hasher(b_num_retained, FoldHashState::new());
+        let hashes = b.hashes();
+        // B already excludes hashes at or above its own theta.
+        if b_theta == theta {
+            b_keys.extend(hashes);
+        } else if b_ordered {
+            b_keys.extend(hashes.take_while(|&hash| hash < theta));
+        } else {
+            b_keys.extend(hashes.filter(|&hash| hash < theta));
+        }
+        retain_not_in_b(a, theta, a_ordered, |hash| b_keys.contains(&hash))
+    };
+
+    if entries.is_empty() && theta == MAX_THETA {
+        return Ok(CompactSketchState::empty(seed_hash));
+    }
+
+    Ok(CompactSketchState::compact(
+        entries, theta, seed_hash, a_ordered, ordered,
+    ))
+}
+
+// Each predicate has a single call site. Inlining keeps the ordered B cursor local to the scan.
+#[inline(always)]
+fn retain_not_in_b<A, Contains>(
+    a: A,
+    theta: u64,
+    a_ordered: bool,
+    mut b_contains: Contains,
+) -> Vec<A::Entry>
+where
+    A: SketchView,
+    A::Entry: Clone,
+    Contains: FnMut(u64) -> bool,
+{
+    let mut entries = vec![];
+    for entry in a.entries() {
+        let entry = entry.borrow();
+        let hash = entry.hash();
+        if hash < theta {
+            if !b_contains(hash) {
+                entries.push(entry.clone());
+            }
+        } else if a_ordered {
+            break;
+        }
+    }
+    entries
+}

@@ -21,190 +21,65 @@ use benchmarks::Bencher;
 use benchmarks::Runner;
 use datasketches::xor::XorFilter;
 use datasketches::xor::XorFilterType;
-use xorf::Filter as _;
+use xorf::Filter;
 
 use crate::xor::hashes;
 
-fn datasketches_8_present(bencher: Bencher, cardinality: usize) {
+fn query<F>(
+    bencher: Bencher,
+    cardinality: usize,
+    present: bool,
+    build: impl FnOnce(&[u64]) -> F,
+    contains: impl Fn(&F, &u64) -> bool,
+) {
     let keys = hashes(cardinality * 2);
-    let filter = XorFilter::from_hashes(&keys[..cardinality], XorFilterType::Xor8).unwrap();
+    let (inserted, absent) = keys.split_at(cardinality);
+    let filter = build(inserted);
+    let queries = if present { inserted } else { absent };
     bencher.bench_local(|| {
-        for key in &keys[..cardinality] {
-            black_box(filter.contains_hash(black_box(*key)));
+        for key in queries {
+            black_box(contains(&filter, key));
         }
     });
 }
 
-fn datasketches_8_absent(bencher: Bencher, cardinality: usize) {
-    let keys = hashes(cardinality * 2);
-    let filter = XorFilter::from_hashes(&keys[..cardinality], XorFilterType::Xor8).unwrap();
-    bencher.bench_local(|| {
-        for key in &keys[cardinality..] {
-            black_box(filter.contains_hash(black_box(*key)));
+fn register_width<F: Filter<u64> + for<'a> From<&'a [u64]>>(
+    runner: &mut Runner,
+    bits: u8,
+    kind: XorFilterType,
+) {
+    for (name, present) in [("present", true), ("absent", false)] {
+        for (size, rounds) in [(16_384, 10_000), (50_000, 3_000)] {
+            runner.compare_peers(
+                &format!("xor::query::{bits}_{name}/{size}"),
+                rounds,
+                &[
+                    ("DataSketches", &|b| {
+                        query(
+                            b,
+                            size,
+                            present,
+                            |keys| XorFilter::from_hashes(keys, kind).unwrap(),
+                            |filter, key| filter.contains_hash(black_box(*key)),
+                        )
+                    }),
+                    ("xorf", &|b| {
+                        query(
+                            b,
+                            size,
+                            present,
+                            |keys| F::from(keys),
+                            |filter, key| filter.contains(black_box(key)),
+                        )
+                    }),
+                ],
+            );
         }
-    });
-}
-
-fn xorf_8_present(bencher: Bencher, cardinality: usize) {
-    let keys = hashes(cardinality * 2);
-    let filter = xorf::Xor8::from(&keys[..cardinality]);
-    bencher.bench_local(|| {
-        for key in &keys[..cardinality] {
-            black_box(filter.contains(black_box(key)));
-        }
-    });
-}
-
-fn xorf_8_absent(bencher: Bencher, cardinality: usize) {
-    let keys = hashes(cardinality * 2);
-    let filter = xorf::Xor8::from(&keys[..cardinality]);
-    bencher.bench_local(|| {
-        for key in &keys[cardinality..] {
-            black_box(filter.contains(black_box(key)));
-        }
-    });
-}
-
-fn datasketches_16_present(bencher: Bencher, cardinality: usize) {
-    let keys = hashes(cardinality * 2);
-    let filter = XorFilter::from_hashes(&keys[..cardinality], XorFilterType::Xor16).unwrap();
-    bencher.bench_local(|| {
-        for key in &keys[..cardinality] {
-            black_box(filter.contains_hash(black_box(*key)));
-        }
-    });
-}
-
-fn datasketches_16_absent(bencher: Bencher, cardinality: usize) {
-    let keys = hashes(cardinality * 2);
-    let filter = XorFilter::from_hashes(&keys[..cardinality], XorFilterType::Xor16).unwrap();
-    bencher.bench_local(|| {
-        for key in &keys[cardinality..] {
-            black_box(filter.contains_hash(black_box(*key)));
-        }
-    });
-}
-
-fn xorf_16_present(bencher: Bencher, cardinality: usize) {
-    let keys = hashes(cardinality * 2);
-    let filter = xorf::Xor16::from(&keys[..cardinality]);
-    bencher.bench_local(|| {
-        for key in &keys[..cardinality] {
-            black_box(filter.contains(black_box(key)));
-        }
-    });
-}
-
-fn xorf_16_absent(bencher: Bencher, cardinality: usize) {
-    let keys = hashes(cardinality * 2);
-    let filter = xorf::Xor16::from(&keys[..cardinality]);
-    bencher.bench_local(|| {
-        for key in &keys[cardinality..] {
-            black_box(filter.contains(black_box(key)));
-        }
-    });
-}
-
-fn datasketches_32_present(bencher: Bencher, cardinality: usize) {
-    let keys = hashes(cardinality * 2);
-    let filter = XorFilter::from_hashes(&keys[..cardinality], XorFilterType::Xor32).unwrap();
-    bencher.bench_local(|| {
-        for key in &keys[..cardinality] {
-            black_box(filter.contains_hash(black_box(*key)));
-        }
-    });
-}
-
-fn datasketches_32_absent(bencher: Bencher, cardinality: usize) {
-    let keys = hashes(cardinality * 2);
-    let filter = XorFilter::from_hashes(&keys[..cardinality], XorFilterType::Xor32).unwrap();
-    bencher.bench_local(|| {
-        for key in &keys[cardinality..] {
-            black_box(filter.contains_hash(black_box(*key)));
-        }
-    });
-}
-
-fn xorf_32_present(bencher: Bencher, cardinality: usize) {
-    let keys = hashes(cardinality * 2);
-    let filter = xorf::Xor32::from(&keys[..cardinality]);
-    bencher.bench_local(|| {
-        for key in &keys[..cardinality] {
-            black_box(filter.contains(black_box(key)));
-        }
-    });
-}
-
-fn xorf_32_absent(bencher: Bencher, cardinality: usize) {
-    let keys = hashes(cardinality * 2);
-    let filter = xorf::Xor32::from(&keys[..cardinality]);
-    bencher.bench_local(|| {
-        for key in &keys[cardinality..] {
-            black_box(filter.contains(black_box(key)));
-        }
-    });
+    }
 }
 
 pub fn register(runner: &mut Runner) {
-    let cases = &[(16_384, 10_000), (50_000, 3_000)];
-    for &(cardinality, rounds) in cases {
-        runner.compare(
-            &format!("xor::query::8_present/{cardinality}"),
-            rounds,
-            &[
-                ("DataSketches", &|b| datasketches_8_present(b, cardinality)),
-                ("xorf", &|b| xorf_8_present(b, cardinality)),
-            ],
-        );
-    }
-    for &(cardinality, rounds) in cases {
-        runner.compare(
-            &format!("xor::query::8_absent/{cardinality}"),
-            rounds,
-            &[
-                ("DataSketches", &|b| datasketches_8_absent(b, cardinality)),
-                ("xorf", &|b| xorf_8_absent(b, cardinality)),
-            ],
-        );
-    }
-    for &(cardinality, rounds) in cases {
-        runner.compare(
-            &format!("xor::query::16_present/{cardinality}"),
-            rounds,
-            &[
-                ("DataSketches", &|b| datasketches_16_present(b, cardinality)),
-                ("xorf", &|b| xorf_16_present(b, cardinality)),
-            ],
-        );
-    }
-    for &(cardinality, rounds) in cases {
-        runner.compare(
-            &format!("xor::query::16_absent/{cardinality}"),
-            rounds,
-            &[
-                ("DataSketches", &|b| datasketches_16_absent(b, cardinality)),
-                ("xorf", &|b| xorf_16_absent(b, cardinality)),
-            ],
-        );
-    }
-    for &(cardinality, rounds) in cases {
-        runner.compare(
-            &format!("xor::query::32_present/{cardinality}"),
-            rounds,
-            &[
-                ("DataSketches", &|b| datasketches_32_present(b, cardinality)),
-                ("xorf", &|b| xorf_32_present(b, cardinality)),
-            ],
-        );
-    }
-    for &(cardinality, rounds) in cases {
-        runner.compare(
-            &format!("xor::query::32_absent/{cardinality}"),
-            rounds,
-            &[
-                ("DataSketches", &|b| datasketches_32_absent(b, cardinality)),
-                ("xorf", &|b| xorf_32_absent(b, cardinality)),
-            ],
-        );
-    }
+    register_width::<xorf::Xor8>(runner, 8, XorFilterType::Xor8);
+    register_width::<xorf::Xor16>(runner, 16, XorFilterType::Xor16);
+    register_width::<xorf::Xor32>(runner, 32, XorFilterType::Xor32);
 }

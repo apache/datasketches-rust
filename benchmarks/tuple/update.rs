@@ -20,7 +20,6 @@ use std::hint::black_box;
 use benchmarks::Bencher;
 use benchmarks::Runner;
 use datasketches::hash::value::raw_bytes;
-use datasketches::tuple::DefaultUpdatePolicy;
 use datasketches::tuple::TupleSketchBuilder;
 
 use crate::hash_inputs::ITEMS;
@@ -30,8 +29,10 @@ use crate::hash_inputs::variable_byte_slices;
 
 fn u64(bencher: Bencher) {
     bencher.bench_local(|| {
-        let policy = DefaultUpdatePolicy::<u64>::default();
-        let mut sketch = TupleSketchBuilder::new(policy).lg_k(14).build().unwrap();
+        let mut sketch = TupleSketchBuilder::default()
+            .lg_k(14)
+            .build::<u64>()
+            .unwrap();
         for value in 0..ITEMS as u64 {
             sketch.update(black_box(value), 1);
         }
@@ -43,8 +44,10 @@ fn bytes_32(bencher: Bencher) {
     let values = bytes_32_values();
 
     bencher.bench_local(|| {
-        let policy = DefaultUpdatePolicy::<u64>::default();
-        let mut sketch = TupleSketchBuilder::new(policy).lg_k(14).build().unwrap();
+        let mut sketch = TupleSketchBuilder::default()
+            .lg_k(14)
+            .build::<u64>()
+            .unwrap();
         for value in &values {
             sketch.update(raw_bytes::from_slice(black_box(value)), 1);
         }
@@ -57,8 +60,10 @@ fn variable_bytes(bencher: Bencher) {
     let keys = variable_byte_slices(&values);
 
     bencher.bench_local(|| {
-        let policy = DefaultUpdatePolicy::<u64>::default();
-        let mut sketch = TupleSketchBuilder::new(policy).lg_k(14).build().unwrap();
+        let mut sketch = TupleSketchBuilder::default()
+            .lg_k(14)
+            .build::<u64>()
+            .unwrap();
         for &key in &keys {
             sketch.update(raw_bytes::from_slice(black_box(key)), 1);
         }

@@ -30,8 +30,8 @@ rust-version.workspace = true
 release = false
 
 [dependencies]
-clap = { workspace = true }
 cargo_metadata = { workspace = true }
+clap = { workspace = true }
 flate2 = { workspace = true }
 tar = { workspace = true }
 ureq = { workspace = true }

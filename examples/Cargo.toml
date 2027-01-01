@@ -24,6 +24,7 @@ rust-version.workspace = true
 
 [dependencies]
 datasketches = { workspace = true, features = [
+  "aod",
   "bloom",
   "countmin",
   "cpc",
@@ -43,6 +44,10 @@ datasketches = { workspace = true, features = [
 [[example]]
 name = "bloom_difference"
 path = "src/bloom_difference.rs"
+
+[[example]]
+name = "custom_tuple_summary"
+path = "src/custom_tuple_summary.rs"
 
 [[example]]
 name = "ddsketch_tail_latency"

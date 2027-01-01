@@ -15,59 +15,51 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Data structures and functions that may be used across all the Theta sketch family.
+//! Layout-agnostic primitives shared by Theta-family sketches.
 
-pub(super) mod a_not_b;
-pub(super) mod binomial_bounds;
+#[allow(dead_code)] // proportion bounds are only used by Theta and Tuple Jaccard similarity
+pub mod binomial_bounds;
 #[cfg(feature = "theta")]
-pub(super) mod bounds_on_ratios;
-pub(super) mod constants;
-pub(super) mod hash_table;
-pub(super) mod intersection;
-pub(super) mod jaccard_similarity;
-pub(super) mod sketch_state;
-pub(super) mod union;
+pub mod bounds_on_ratios;
+#[allow(dead_code)] // compact and read-only flags are only used by Theta and Tuple codecs
+pub mod constants;
+pub mod fold_hash;
+pub mod hash_table;
+pub mod sort;
 
-/// Minimal entry behavior required by the shared hash table, compaction, and set operations.
-pub(super) trait SketchEntry: Sized {
-    fn hash(&self) -> u64;
+use self::constants::MAX_THETA;
+use crate::common::NumStdDev;
 
-    fn sort_by_hash(entries: &mut Vec<Self>);
+pub(super) fn theta_fraction(theta: u64) -> f64 {
+    theta as f64 / MAX_THETA as f64
 }
 
-impl SketchEntry for u64 {
-    #[inline]
-    fn hash(&self) -> u64 {
-        *self
+pub(super) fn estimate(num_retained: usize, theta: u64) -> f64 {
+    if theta == MAX_THETA {
+        return num_retained as f64;
     }
-
-    fn sort_by_hash(entries: &mut Vec<Self>) {
-        sketch_state::sort_copy_by_hash(entries);
-    }
+    num_retained as f64 / theta_fraction(theta)
 }
 
-impl<E: SketchEntry> SketchEntry for &E {
-    #[inline]
-    fn hash(&self) -> u64 {
-        E::hash(self)
+pub(super) fn lower_bound(num_retained: usize, theta: u64, num_std_dev: NumStdDev) -> f64 {
+    if theta == MAX_THETA {
+        return num_retained as f64;
     }
-
-    fn sort_by_hash(entries: &mut Vec<Self>) {
-        sketch_state::sort_copy_by_hash(entries);
-    }
+    binomial_bounds::lower_bound(num_retained as u64, theta_fraction(theta), num_std_dev)
+        .expect("theta should always be valid")
 }
 
-pub(super) trait KeySketch: Copy {
-    fn metadata(self) -> sketch_state::ThetaFamilySketchMetadata;
-
-    fn hashes(self) -> impl Iterator<Item = u64>;
-
-    /// Returns the backing hash table when this sketch stores entries in one.
-    fn hash_table(&self) -> Option<&hash_table::SketchHashTable<impl SketchEntry>>;
-}
-
-pub(super) trait EntrySketch: KeySketch {
-    type Entry: SketchEntry;
-
-    fn entries(self) -> impl Iterator<Item = Self::Entry>;
+pub(super) fn upper_bound(num_retained: usize, theta: u64, num_std_dev: NumStdDev) -> f64 {
+    if theta == MAX_THETA {
+        return num_retained as f64;
+    }
+    // Empty sketches report MAX_THETA. A sampled stream can retain zero entries
+    // and still have a positive upper bound.
+    binomial_bounds::upper_bound(
+        num_retained as u64,
+        theta_fraction(theta),
+        num_std_dev,
+        false,
+    )
+    .expect("theta should always be valid")
 }

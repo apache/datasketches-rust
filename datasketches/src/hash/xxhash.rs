@@ -17,8 +17,8 @@
 
 use std::hash::Hasher;
 
-use crate::hash::read_u32_le;
 use crate::hash::read_u64_le;
+use crate::hash::read_u128_le_partial;
 
 const DEFAULT_SEED: u64 = 0;
 
@@ -29,8 +29,8 @@ const P3: u64 = 0x165667B19E3779F9;
 const P4: u64 = 0x85EBCA77C2B2AE63;
 const P5: u64 = 0x27D4EB2F165667C5;
 
-/// The XxHash64 is a fast, non-cryptographic, 64-bit hash function that has
-/// excellent avalanche and 2-way bit independence properties.
+/// The XxHash64 is a fast, non-cryptographic, 64-bit hash function that has excellent avalanche and
+/// 2-way bit independence properties.
 #[derive(Debug)]
 pub struct XxHash64 {
     seed: u64,
@@ -173,11 +173,7 @@ impl XxHash64 {
     fn write_fixed<const N: usize>(&mut self, bytes: [u8; N]) {
         debug_assert!(N <= 16);
         self.total_len = self.total_len.wrapping_add(N as u64);
-        let val = if N == 16 {
-            u128::from(read_u64_le(&bytes[..8])) | (u128::from(read_u64_le(&bytes[8..])) << 64)
-        } else {
-            read_u128_le_partial(&bytes)
-        };
+        let val = read_u128_le_partial(&bytes);
 
         if self.buffer_len == 0 {
             self.lo = val;
@@ -325,44 +321,11 @@ impl Hasher for XxHash64 {
 fn read_u256_le_partial(bytes: &[u8]) -> (u128, u128) {
     debug_assert!(bytes.len() < 32);
     if bytes.len() >= 16 {
-        let lo =
-            u128::from(read_u64_le(&bytes[..8])) | (u128::from(read_u64_le(&bytes[8..16])) << 64);
+        let lo = read_u128_le_partial(&bytes[..16]);
         let hi = read_u128_le_partial(&bytes[16..]);
         (lo, hi)
     } else {
         (read_u128_le_partial(bytes), 0)
-    }
-}
-
-#[inline(always)]
-fn read_u128_le_partial(bytes: &[u8]) -> u128 {
-    debug_assert!(bytes.len() < 16);
-    if bytes.len() > 8 {
-        let low = u128::from(read_u64_le(&bytes[..8]));
-        let high = u128::from(read_u64_le_partial(&bytes[8..]));
-        low | (high << 64)
-    } else {
-        u128::from(read_u64_le_partial(bytes))
-    }
-}
-
-#[inline(always)]
-fn read_u64_le_partial(bytes: &[u8]) -> u64 {
-    let len = bytes.len();
-    debug_assert!(len <= 8);
-    // Overlapping endpoint loads avoid both a byte loop and copying the tail onto the stack.
-    if len == 8 {
-        read_u64_le(bytes)
-    } else if len >= 4 {
-        let low = u64::from(read_u32_le(&bytes[..4]));
-        let high = u64::from(read_u32_le(&bytes[len - 4..]));
-        low | (high << ((len - 4) * 8))
-    } else if len >= 2 {
-        let low = u64::from(u16::from_le_bytes([bytes[0], bytes[1]]));
-        let high = u64::from(u16::from_le_bytes([bytes[len - 2], bytes[len - 1]]));
-        low | (high << ((len - 2) * 8))
-    } else {
-        bytes.first().map_or(0, |&byte| u64::from(byte))
     }
 }
 

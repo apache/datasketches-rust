@@ -19,11 +19,11 @@
 ///
 /// For Theta sketches, the resize factor provides a dynamic trade-off between update speed and
 /// memory use. Sketches configured with a resize factor greater than `X1` start with an internal
-/// hash table size that is the smallest submultiple of the target nominal entries
-/// and larger than the minimum required hash table size for that sketch.
+/// hash table size that is the smallest submultiple of the target nominal entries and larger than
+/// the minimum required hash table size for that sketch.
 ///
-/// When the sketch needs to grow, the resize factor is used as a multiplier for
-/// the current sketch cache array size.
+/// When the sketch needs to grow, the resize factor is used as a multiplier for the current sketch
+/// cache array size.
 ///
 /// `X1` means no resizing is allowed and the sketch will be initialized at full size.
 ///

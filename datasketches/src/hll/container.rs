@@ -68,7 +68,8 @@ impl<S> Container<S> {
 
 impl<S: AsRef<[Coupon]>> Container<S> {
     pub fn lg_size(&self) -> usize {
-        usize::try_from(self.coupons.as_ref().len().ilog2()).unwrap()
+        debug_assert!(self.coupons.as_ref().len().is_power_of_two());
+        self.coupons.as_ref().len().trailing_zeros() as usize
     }
 
     pub fn is_full(&self) -> bool {

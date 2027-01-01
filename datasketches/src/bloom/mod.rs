@@ -21,9 +21,9 @@
 //! tunable false-positive probability. Unlike resizing sketches, its capacity is fixed at
 //! construction.
 //!
-//! Construct a filter via [`BloomFilterBuilder`], using [`BloomFilterBuilder::with_accuracy`]
-//! from a target distinct-item count and false-positive probability, or
-//! [`BloomFilterBuilder::with_size`] to specify bit count and hash count directly. Both modes
+//! Construct a filter via [`BloomFilterBuilder`], using [`BloomFilterBuilder::with_accuracy`] from
+//! a target distinct-item count and false-positive probability, or
+//! [`BloomFilterBuilder::with_size`] to specify the number of bits and hashes directly. Both modes
 //! accept an optional [`BloomFilterBuilder::seed`].
 //!
 //! # Cross-language hashing
@@ -35,8 +35,8 @@
 //! * Use [`canonical_float`](crate::hash::value::canonical_float) for floating-point values.
 //! * Use [`raw_bytes`](crate::hash::value::raw_bytes) for UTF-8 strings and byte slices.
 //!
-//! Skip empty strings and byte slices before inserting into the filter. For these inputs,
-//! return `false` without querying the filter, including for queries combined with insertion.
+//! Skip empty strings and byte slices before inserting into the filter. For these inputs, return
+//! `false` without querying the filter, including for queries combined with insertion.
 //!
 //! # Examples
 //!

@@ -15,14 +15,25 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Codec utilities for datasketches crate.
+//! Serialization and deserialization utilities for sketches.
 
-mod decode;
-mod encode;
-pub use self::decode::SketchSlice;
-pub use self::encode::SketchBytes;
+mod deserializer;
+pub use self::deserializer::Deserializer;
+pub use self::deserializer::FrameDeserializer;
+pub use self::deserializer::SeededDeserializer;
+
+mod reader;
+pub use self::reader::BytesReader;
+
+mod value;
+pub use self::value::Value;
+
+mod writer;
+pub use self::writer::BytesWriter;
 
 #[cfg(any(
+    feature = "aod",
+    feature = "aos",
     feature = "bloom",
     feature = "countmin",
     feature = "cpc",
@@ -31,6 +42,7 @@ pub use self::encode::SketchBytes;
     feature = "frequencies",
     feature = "hll",
     feature = "kll",
+    feature = "quantiles",
     feature = "req",
     feature = "tdigest",
     feature = "theta",
@@ -42,6 +54,8 @@ pub use self::encode::SketchBytes;
 pub(crate) mod assert;
 
 #[cfg(any(
+    feature = "aod",
+    feature = "aos",
     feature = "bloom",
     feature = "countmin",
     feature = "cpc",
@@ -50,6 +64,7 @@ pub(crate) mod assert;
     feature = "frequencies",
     feature = "hll",
     feature = "kll",
+    feature = "quantiles",
     feature = "req",
     feature = "tdigest",
     feature = "theta",
@@ -58,3 +73,7 @@ pub(crate) mod assert;
     feature = "xor",
 ))]
 pub(crate) mod family;
+
+#[cfg(any(feature = "ddsketch", feature = "uddsketch"))]
+#[allow(dead_code)] // shared varint helpers are selectively used across ddsketch and uddsketch
+pub(crate) mod varint;

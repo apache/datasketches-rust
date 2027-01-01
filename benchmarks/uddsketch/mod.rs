@@ -15,6 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
+mod aggregation;
 mod merge;
 mod query;
 mod serde;
@@ -22,6 +23,7 @@ mod support;
 mod update;
 
 pub fn register(runner: &mut benchmarks::Runner) {
+    aggregation::register(runner);
     merge::register(runner);
     query::register(runner);
     serde::register(runner);

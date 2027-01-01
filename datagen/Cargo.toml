@@ -25,6 +25,8 @@ rust-version.workspace = true
 [dependencies]
 clap = { workspace = true }
 datasketches = { workspace = true, features = [
+  "aod",
+  "aos",
   "bloom",
   "countmin",
   "cpc",
@@ -33,6 +35,7 @@ datasketches = { workspace = true, features = [
   "frequencies",
   "hll",
   "kll",
+  "quantiles",
   "req",
   "tdigest",
   "theta",

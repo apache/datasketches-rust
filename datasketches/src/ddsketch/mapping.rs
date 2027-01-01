@@ -44,8 +44,8 @@ const MAX_COMPAT_VALUE_DRIFT: f64 = 1e-10;
 
 /// Index mapping curve used by a [`DdSketch`](super::DdSketch) to map positive magnitudes to
 /// integer bucket indices.
-#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
 pub enum MappingKind {
     /// Exact logarithmic mapping (`floor(ln(x) / ln(gamma))`).
     ///

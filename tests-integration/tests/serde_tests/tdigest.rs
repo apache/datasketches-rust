@@ -19,6 +19,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use datasketches::tdigest::TDigest;
+use datasketches::tdigest::TDigestDeserializer;
 use datasketches::tdigest::TDigestMut;
 use googletest::assert_that;
 use googletest::prelude::all;
@@ -28,6 +29,7 @@ use googletest::prelude::is_finite;
 use googletest::prelude::le;
 use googletest::prelude::near;
 
+use crate::assert_deserialize_frames;
 use crate::serialization_test_data;
 
 fn patterned_digest(k: u16, len: usize, salt: usize) -> TDigestMut {
@@ -42,7 +44,7 @@ fn patterned_digest(k: u16, len: usize, salt: usize) -> TDigestMut {
 fn test_sketch_file(path: PathBuf, n: u64, with_buffer: bool, is_f32: bool) {
     let bytes = fs::read(&path).unwrap();
     let td = if is_f32 {
-        TDigestMut::deserialize_f32(&bytes)
+        TDigestMut::deserialize_with(&bytes, TDigestDeserializer::f32())
     } else {
         TDigestMut::deserialize(&bytes)
     }
@@ -372,7 +374,7 @@ fn test_deserialize_single_sample_requires_equal_extrema() {
                     }
                 }
                 let result = if is_f32 {
-                    TDigestMut::deserialize_f32(&bytes)
+                    TDigestMut::deserialize_with(&bytes, TDigestDeserializer::f32())
                 } else {
                     TDigestMut::deserialize(&bytes)
                 };
@@ -497,4 +499,73 @@ fn test_large_weights_produce_finite_extreme_quantile() {
     let mut tdigest = TDigestMut::deserialize(&bytes).unwrap();
     let quantile = tdigest.quantile(0.25).unwrap().unwrap();
     assert_that!(quantile, all!(is_finite(), ge(lower), le(f64::MAX)));
+}
+
+#[test]
+fn trailing_bytes_and_oversized_reference_counts_are_rejected() {
+    let mut digest = TDigestMut::new(100).unwrap();
+    let empty = digest.serialize();
+    digest.update(1.0);
+    let single = digest.serialize();
+    digest.update(2.0);
+    for mut image in [empty, single, digest.serialize()] {
+        image.push(0);
+        assert_invalid_tdigest(&image);
+    }
+
+    // Both reference layouts store the count at offset 28, with different widths.
+    for (encoding, count_width) in [("double", 4), ("float", 2)] {
+        let filename = format!("tdigest_ref_k100_n10000_{encoding}.sk");
+        let mut image = fs::read(serialization_test_data("reference_files", &filename)).unwrap();
+        image.push(0);
+        assert_invalid_tdigest(&image);
+        image.truncate(28 + count_width);
+        image[28..].fill(0xff);
+        assert_invalid_tdigest(&image);
+    }
+}
+
+#[test]
+fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
+    use datasketches::error::ErrorKind;
+
+    let reference = fs::read(serialization_test_data(
+        "reference_files",
+        "tdigest_ref_k100_n10000_double.sk",
+    ))
+    .unwrap();
+    let single = fs::read(serialization_test_data(
+        "cpp_generated_files",
+        "tdigest_float_n10_cpp.sk",
+    ))
+    .unwrap();
+    let bytes = [single.as_slice(), reference.as_slice()].concat();
+    assert_eq!(
+        TDigest::deserialize_with(&bytes, TDigestDeserializer::f32())
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidData
+    );
+
+    type Decoder = fn(&[u8]) -> Result<(TDigest, &[u8]), datasketches::error::Error>;
+    let decoders: [(Decoder, Decoder); 2] = [
+        (TDigest::deserialize_frame, |input| {
+            TDigest::deserialize_frame_with(input, TDigestDeserializer::f32())
+        }),
+        (
+            |input| {
+                TDigestMut::deserialize_frame(input).map(|(digest, rest)| (digest.freeze(), rest))
+            },
+            |input| {
+                TDigestMut::deserialize_frame_with(input, TDigestDeserializer::f32())
+                    .map(|(digest, rest)| (digest.freeze(), rest))
+            },
+        ),
+    ];
+    for (decode, decode_f32) in decoders {
+        let (short, long) = assert_deserialize_frames(&single, &reference, decode_f32, decode);
+        assert_eq!(short.total_weight(), 10);
+        assert_eq!(long.total_weight(), 10_000);
+        assert_deserialize_frames(&reference, &single, decode, decode_f32);
+    }
 }

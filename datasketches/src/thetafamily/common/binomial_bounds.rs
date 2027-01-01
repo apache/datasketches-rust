@@ -304,10 +304,8 @@ pub fn lower_bound(num_samples: u64, theta: f64, num_std_dev: NumStdDev) -> Resu
 /// * `num_samples`: The number of samples in the sample set.
 /// * `theta`: The sampling probability. Must be in the range `(0.0, 1.0]`.
 /// * `num_std_dev`: The number of standard deviations for confidence bounds.
-/// * `no_data_seen`: This is normally false. However, in the case where you have zero samples and a
-///   theta < 1.0, this flag enables the distinction between a virgin case when no actual data has
-///   been seen and the case where the estimate may be zero but an upper error bound may still
-///   exist.
+/// * `no_data_seen`: Set to `true` if the stream was empty. When `theta < 1.0`, a non-empty stream
+///   can yield zero samples and still have a positive upper bound.
 ///
 /// # Returns
 ///
@@ -343,15 +341,11 @@ pub fn approximate_lower_bound_on_p(n: u64, k: u64, num_std_devs: f64) -> Result
     if n == 0 || k == 0 {
         Ok(0.0)
     } else if k == 1 {
-        Ok(exact_lower_bound_on_p_k_eq_1(
-            n,
-            delta_of_num_stdevs(num_std_devs),
-        ))
+        let delta = delta_of_num_stdevs(num_std_devs);
+        Ok(1.0 - (1.0 - delta).powf(1.0 / n as f64))
     } else if k == n {
-        Ok(exact_lower_bound_on_p_k_eq_n(
-            n,
-            delta_of_num_stdevs(num_std_devs),
-        ))
+        let delta = delta_of_num_stdevs(num_std_devs);
+        Ok(delta.powf(1.0 / n as f64))
     } else {
         let x = abramowitz_stegun_formula_26p5p22((n - k) as f64 + 1.0, k as f64, -num_std_devs);
         Ok(1.0 - x)
@@ -364,15 +358,11 @@ pub fn approximate_upper_bound_on_p(n: u64, k: u64, num_std_devs: f64) -> Result
     if n == 0 || k == n {
         Ok(1.0)
     } else if k == n - 1 {
-        Ok(exact_upper_bound_on_p_k_eq_minusone(
-            n,
-            delta_of_num_stdevs(num_std_devs),
-        ))
+        let delta = delta_of_num_stdevs(num_std_devs);
+        Ok((1.0 - delta).powf(1.0 / n as f64))
     } else if k == 0 {
-        Ok(exact_upper_bound_on_p_k_eq_zero(
-            n,
-            delta_of_num_stdevs(num_std_devs),
-        ))
+        let delta = delta_of_num_stdevs(num_std_devs);
+        Ok(1.0 - delta.powf(1.0 / n as f64))
     } else {
         let x = abramowitz_stegun_formula_26p5p22((n - k) as f64, k as f64 + 1.0, num_std_devs);
         Ok(1.0 - x)
@@ -437,22 +427,6 @@ fn abramowitz_stegun_formula_26p5p22(a: f64, b: f64, yp: f64) -> f64 {
     a / (a + (b * (2.0 * w).exp()))
 }
 
-fn exact_upper_bound_on_p_k_eq_zero(n: u64, delta: f64) -> f64 {
-    1.0 - delta.powf(1.0 / n as f64)
-}
-
-fn exact_lower_bound_on_p_k_eq_n(n: u64, delta: f64) -> f64 {
-    delta.powf(1.0 / n as f64)
-}
-
-fn exact_lower_bound_on_p_k_eq_1(n: u64, delta: f64) -> f64 {
-    1.0 - (1.0 - delta).powf(1.0 / n as f64)
-}
-
-fn exact_upper_bound_on_p_k_eq_minusone(n: u64, delta: f64) -> f64 {
-    (1.0 - delta).powf(1.0 / n as f64)
-}
-
 /// Computes the lower bound using a Gaussian approximation with continuity correction.
 fn cont_classic_lb(num_samples: u64, theta: f64, num_std_devs: f64) -> f64 {
     let n_hat = (num_samples as f64 - 0.5) / theta;
@@ -471,21 +445,18 @@ fn cont_classic_ub(num_samples: u64, theta: f64, num_std_devs: f64) -> f64 {
     center + d
 }
 
-/// This is a special purpose calculator for NStar, using a computational strategy inspired
-/// by its Bayesian definition.
+/// This is a special purpose calculator for NStar, using a computational strategy inspired by its
+/// Bayesian definition.
 ///
 /// This function is only appropriate for a very limited set of inputs. The procedure
-/// `compute_approx_binomial_lower_bound()` below does in fact only call it for suitably
-/// limited inputs.
+/// `compute_approx_binomial_lower_bound()` below does in fact only call it for suitably limited
+/// inputs.
 ///
 /// # Limitations
 ///
-/// Outside of the valid input range, two different bad things will happen:
-///
-/// 1. Because we are not using logarithms, the values of intermediate quantities will exceed the
-///    dynamic range of doubles.
-/// 2. Even if that problem were fixed, the running time of this procedure is essentially linear in
-///    `est = (num_samples / p)`, and that can be Very, Very Big.
+/// Outside the valid input range, intermediate values can exceed the range of `f64` because
+/// the calculation does not use logarithms. The running time also grows linearly with
+/// `num_samples / p`, which can be very large.
 ///
 /// # Arguments
 ///
@@ -530,8 +501,8 @@ fn special_n_star(num_samples: u64, p: f64, delta: f64) -> Result<u64, Error> {
     Ok(m - 1)
 }
 
-/// The following procedure has very limited applicability.
-/// The above remarks about `special_n_star()` also apply here.
+/// The following procedure has very limited applicability. The above remarks about
+/// `special_n_star()` also apply here.
 ///
 /// # Arguments
 ///
@@ -591,8 +562,8 @@ fn special_n_prime_f(num_samples: u64, p: f64, delta: f64) -> Result<u64, Error>
     special_n_prime_b(num_samples + 1, p, delta)
 }
 
-/// Computes an approximation to the lower bound of a Frequentist confidence interval
-/// based on the tails of the Binomial distribution.
+/// Computes an approximation to the lower bound of a Frequentist confidence interval based on the
+/// tails of the Binomial distribution.
 fn compute_approx_binomial_lower_bound(
     num_samples: u64,
     theta: f64,
@@ -606,7 +577,7 @@ fn compute_approx_binomial_lower_bound(
     }
     if num_samples == 1 {
         let delta = num_std_dev.tail_probability();
-        let raw_lb = (1.0 - delta).ln() / (1.0 - theta).ln();
+        let raw_lb = (-delta).ln_1p() / (-theta).ln_1p();
         return raw_lb.floor(); // round down
     }
     if num_samples > 120 {
@@ -632,8 +603,8 @@ fn compute_approx_binomial_lower_bound(
     special_n_star(num_samples, theta, delta).unwrap_or(num_samples) as f64 // no need to round
 }
 
-/// Computes an approximation to the upper bound of a Frequentist confidence interval based
-/// on the tails of the Binomial distribution.
+/// Computes an approximation to the upper bound of a Frequentist confidence interval based on the
+/// tails of the Binomial distribution.
 fn compute_approx_binomial_upper_bound(
     num_samples: u64,
     theta: f64,
@@ -644,7 +615,7 @@ fn compute_approx_binomial_upper_bound(
     }
     if num_samples == 0 {
         let delta = num_std_dev.tail_probability();
-        let raw_ub = delta.ln() / (1.0 - theta).ln();
+        let raw_ub = delta.ln() / (-theta).ln_1p();
         return raw_ub.ceil(); // round up
     }
     if num_samples > 120 {
@@ -850,6 +821,14 @@ mod tests {
 
         let result = upper_bound(n, theta, NumStdDev::One, false).unwrap();
         assert_eq!(result, (n + 1) as f64);
+
+        // At this scale (1 - theta)^n is indistinguishable from exp(-n * theta).
+        let theta = 2.0_f64.powi(-60);
+        let delta = NumStdDev::One.tail_probability();
+        let upper = upper_bound(0, theta, NumStdDev::One, false).unwrap();
+        let lower = lower_bound(1, theta, NumStdDev::One).unwrap();
+        assert_that!((-upper * theta).exp(), near(delta, TOL));
+        assert_that!((-lower * theta).exp(), near(1.0 - delta, TOL));
     }
 
     #[test]

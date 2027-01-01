@@ -39,25 +39,31 @@
 //!   multidimensional numeric vectors.
 //! * Use `hll` for fast distinct counts, `cpc` for compact serialized distinct counts, or `theta`
 //!   when set operations are required.
-//! * Use `ddsketch`, `kll`, `req`, `tdigest`, or `uddsketch` for ranks and quantiles. DDSketch
-//!   bounds relative value error across wide dynamic ranges, KLL provides strong general-purpose
-//!   rank accuracy, REQ targets configurable high- or low-rank accuracy, T-Digest emphasizes
-//!   distribution tails, and UDDSketch bounds relative value error reproducibly via uniform bucket
-//!   collapsing.
-//! * Use `tuple` when retained Theta keys need application-defined summaries.
+//! * For quantiles and ranks, choose a sketch by its accuracy across the distribution.
+//!   * `ddsketch` bounds relative value error across wide dynamic ranges.
+//!   * `kll` and `quantiles` (Classic Quantiles) both provide uniform rank accuracy.
+//!
+//!     Choose Classic Quantiles when you need to read or write the Classic Quantiles format.
+//!   * `req` targets configurable high- or low-rank accuracy.
+//!   * `tdigest` emphasizes the tails.
+//!   * `uddsketch` bounds relative value error reproducibly via uniform bucket collapsing.
+//! * Use `aod` when retained Theta keys need fixed-size `f32` or `f64` vector summaries (known as
+//!   `ArrayOfDoubles` in other DataSketches implementations when using `f64`), `tuple` for
+//!   application-defined summaries and merge functions, or `aos` when retained keys carry
+//!   variable-size arrays of UTF-8 strings.
 //!
 //! See each module's documentation for accuracy, memory, serialization, and update examples.
 //!
 //! ## Cross-language hashing
 //!
-//! Compatible serialization does not by itself make ordinary Rust [`Hash`](std::hash::Hash)
-//! input compatible across languages. Rust strings and slices include type-specific framing,
-//! and short integers require different widening rules for different sketch families. When
-//! sketches must represent the same updates across languages, use the wrappers in [`hash::value`]:
+//! Compatible serialization does not by itself make ordinary Rust [`Hash`](std::hash::Hash) input
+//! compatible across languages. Rust strings and slices include type-specific framing, and short
+//! integers require different widening rules for different sketch families. When sketches must
+//! represent the same updates across languages, use the wrappers in [`hash::value`]:
 //!
 //! * `raw_bytes` for byte and string contents;
 //! * `canonical_float` for floating-point values;
-//! * `sign_extend` for short integers used with HLL and CPC;
+//! * `sign_extend` for short integers used with HLL, CPC, Theta, Tuple, and ArrayOfNumbers;
 //! * `natural_extend` for short integers used with Bloom filters and Count-Min sketches.
 //!
 //! When interoperating with an implementation that skips empty strings, check for empty input
@@ -87,12 +93,20 @@ pub mod frequencies;
 pub mod hll;
 #[cfg(feature = "kll")]
 pub mod kll;
+#[cfg(any(feature = "kll", feature = "quantiles"))]
+pub mod kolmogorov_smirnov;
+#[cfg(feature = "quantiles")]
+pub mod quantiles;
 #[cfg(feature = "req")]
 pub mod req;
 #[cfg(feature = "tdigest")]
 pub mod tdigest;
-#[cfg(any(feature = "theta", feature = "tuple"))]
+#[cfg(any(feature = "aod", feature = "aos", feature = "theta", feature = "tuple"))]
 mod thetafamily;
+#[cfg(feature = "aod")]
+pub use self::thetafamily::aod;
+#[cfg(feature = "aos")]
+pub use self::thetafamily::aos;
 #[cfg(feature = "theta")]
 pub use self::thetafamily::theta;
 #[cfg(feature = "tuple")]

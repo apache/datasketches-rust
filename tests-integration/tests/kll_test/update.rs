@@ -20,8 +20,8 @@ use std::panic::catch_unwind;
 
 use datasketches::common::SearchCriteria;
 use datasketches::kll::KllSketch;
+use tests_integration::KLL_DEFAULT_K as DEFAULT_K;
 
-const DEFAULT_K: u16 = 200;
 const MIN_K: u16 = 8;
 const NUMERIC_NOISE_TOLERANCE: f64 = 1e-6;
 
@@ -319,4 +319,39 @@ fn weighted_update_overflow_preserves_state() {
         );
         assert_eq!(sketch.serialize(), at_max, "overflow changed the sketch");
     }
+}
+
+#[test]
+fn with_random_seed_makes_estimation_mode_builds_and_merges_reproducible() {
+    let new = |seed| {
+        let sketch = KllSketch::<i64>::new(DEFAULT_K).unwrap();
+        sketch.with_random_seed(seed)
+    };
+    let build = |seed, n| {
+        let mut sketch = new(seed);
+        for i in 0..n {
+            sketch.update(i);
+        }
+        sketch
+    };
+
+    let left = build(42, 100_000);
+    let right = build(43, 100_000);
+    assert_eq!(left.serialize(), build(42, 100_000).serialize());
+    assert_ne!(left.serialize(), right.serialize());
+
+    let mut a = new(42);
+    let mut b = new(99);
+    for i in 0..2_000 {
+        a.update(i);
+        b.update(i);
+    }
+    assert_eq!(a.serialize(), build(42, 2_000).serialize());
+
+    let merge = || {
+        let mut dst = left.clone().with_random_seed(7);
+        dst.merge(&right);
+        dst.serialize()
+    };
+    assert_eq!(merge(), merge());
 }

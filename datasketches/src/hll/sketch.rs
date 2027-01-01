@@ -18,7 +18,7 @@
 use std::fmt;
 use std::hash::Hash;
 
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
 use crate::codec::assert::ensure_serial_version_is;
 use crate::codec::assert::insufficient_data;
 use crate::codec::family::Family;
@@ -122,8 +122,7 @@ impl HllSketch {
     /// Returns the target HLL type for this sketch.
     pub fn target_type(&self) -> HllType {
         match &self.mode {
-            Mode::List { hll_type, .. } => *hll_type,
-            Mode::Set { hll_type, .. } => *hll_type,
+            Mode::List { hll_type, .. } | Mode::Set { hll_type, .. } => *hll_type,
             Mode::Array4(_) => HllType::Hll4,
             Mode::Array6(_) => HllType::Hll6,
             Mode::Array8(_) => HllType::Hll8,
@@ -174,6 +173,7 @@ impl HllSketch {
     /// sketch.update_with_coupon(coupon);
     /// assert!(sketch.estimate() >= 1.0);
     /// ```
+    #[inline(always)]
     pub fn update_with_coupon(&mut self, coupon: Coupon) {
         match &mut self.mode {
             Mode::List { list, hll_type } => {
@@ -209,6 +209,10 @@ impl HllSketch {
     ///
     /// This has the same effect on the sketch and its estimates as calling
     /// [`update_with_coupon`](Self::update_with_coupon) for each coupon.
+    ///
+    /// For values that cost more to hash, such as strings, computing coupons into a small reusable
+    /// buffer before calling `update_with_coupons` keeps hashing separate from register updates.
+    /// See [`raw_bytes`](crate::hash::value::raw_bytes) for string and byte-slice inputs.
     ///
     /// # Examples
     ///
@@ -262,8 +266,8 @@ impl HllSketch {
         }
     }
 
-    /// Returns the current cardinality estimate that never depends on
-    /// the order in which values were inserted.
+    /// Returns the current cardinality estimate that never depends on the order in which values
+    /// were inserted.
     ///
     /// This can be less accurate than [`estimate`](Self::estimate).
     ///
@@ -344,12 +348,16 @@ impl HllSketch {
 
     /// Deserializes an HLL sketch from bytes.
     ///
+    /// The input slice must contain exactly one serialized image. Use [`Self::deserialize_frame`]
+    /// to decode a single frame from a concatenated or padded buffer.
+    ///
     /// Also accepts data serialized by other DataSketches implementations.
     ///
     /// # Errors
     ///
-    /// Returns `InvalidData` if the image is truncated or contains an invalid preamble,
-    /// configuration, or payload.
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the image is
+    /// truncated, malformed, violates the sketch's invariants, or contains trailing bytes. The
+    /// preamble, configuration, and payload must be valid.
     ///
     /// # Examples
     ///
@@ -364,9 +372,22 @@ impl HllSketch {
     /// let decoded = HllSketch::deserialize(&bytes).unwrap();
     /// assert_eq!(decoded.estimate(), sketch.estimate());
     /// ```
-    pub fn deserialize(bytes: &[u8]) -> Result<HllSketch, Error> {
-        let mut cursor = SketchSlice::new(bytes);
+    pub fn deserialize(bytes: &[u8]) -> Result<Self, Error> {
+        BytesReader::decode_complete(bytes, "HLL", Self::deserialize_inner)
+    }
 
+    /// Deserializes one self-delimiting sketch frame from the front of `bytes`, returning the
+    /// decoded sketch and the remaining unread bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ErrorKind::InvalidData`](crate::error::ErrorKind::InvalidData) if the leading
+    /// frame is truncated, malformed, or violates the sketch's invariants.
+    pub fn deserialize_frame(bytes: &[u8]) -> Result<(Self, &[u8]), Error> {
+        BytesReader::decode_frame(bytes, Self::deserialize_inner)
+    }
+
+    fn deserialize_inner(cursor: &mut BytesReader<'_>) -> Result<Self, Error> {
         let preamble_ints = cursor
             .read_u8()
             .map_err(insufficient_data("preamble_ints"))?;
@@ -391,7 +412,7 @@ impl HllSketch {
 
         if !(4..=21).contains(&lg_config_k) {
             return Err(Error::deserial(format!(
-                "lg_k must be in [4; 21], got {lg_config_k}",
+                "lg_k must be in [4, 21], got {lg_config_k}",
             )));
         }
 
@@ -409,65 +430,68 @@ impl HllSketch {
         let ooo = (flags & OUT_OF_ORDER_FLAG_MASK) != 0;
 
         // Each mode reader starts after the shared eight-byte header.
-        let mode =
-            match extract_cur_mode(mode_byte) {
-                CUR_MODE_LIST => {
-                    if preamble_ints != LIST_PREINTS {
-                        return Err(Error::deserial(format!(
-                            "LIST mode preamble: expected {}, got {}",
-                            LIST_PREINTS, preamble_ints,
-                        )));
-                    }
-
-                    let coupon_count = state as usize;
-                    let list = List::deserialize(cursor, lg_arr, coupon_count, empty, compact)?;
-                    Mode::List { list, hll_type }
+        let mode = match extract_cur_mode(mode_byte) {
+            CUR_MODE_LIST => {
+                if preamble_ints != LIST_PREINTS {
+                    return Err(Error::deserial(format!(
+                        "LIST mode preamble: expected {}, got {}",
+                        LIST_PREINTS, preamble_ints,
+                    )));
                 }
-                CUR_MODE_SET => {
-                    if preamble_ints != HASH_SET_PREINTS {
-                        return Err(Error::deserial(format!(
-                            "SET mode preamble: expected {}, got {}",
-                            HASH_SET_PREINTS, preamble_ints
-                        )));
-                    }
 
-                    let max_lg_arr = lg_config_k.saturating_sub(3);
-                    if !(5..=max_lg_arr).contains(&lg_arr) {
-                        return Err(Error::deserial(format!(
-                            "SET mode lg_arr must be in [5, {max_lg_arr}], got {lg_arr}"
-                        )));
-                    }
-                    let lg_arr = lg_arr as usize;
-                    let set = HashSet::deserialize(cursor, lg_arr, compact)?;
-                    Mode::Set { set, hll_type }
+                let coupon_count = state as usize;
+                let list = List::deserialize(cursor, lg_arr, coupon_count, empty, compact)?;
+                Mode::List { list, hll_type }
+            }
+            CUR_MODE_SET => {
+                if preamble_ints != HASH_SET_PREINTS {
+                    return Err(Error::deserial(format!(
+                        "SET mode preamble: expected {}, got {}",
+                        HASH_SET_PREINTS, preamble_ints
+                    )));
                 }
-                CUR_MODE_HLL => {
-                    if preamble_ints != HLL_PREINTS {
-                        return Err(Error::deserial(format!(
-                            "HLL mode preamble: expected {}, got {}",
-                            HLL_PREINTS, preamble_ints
-                        )));
-                    }
 
-                    match hll_type {
-                        HllType::Hll4 => {
-                            let aux = AuxFormat::from_header(compact, lg_arr);
-                            Array4::deserialize(cursor, state, lg_config_k, aux, ooo)
-                                .map(Mode::Array4)?
-                        }
-                        HllType::Hll6 => Array6::deserialize_registers(cursor, lg_config_k, ooo)
-                            .map(Mode::Array6)?,
-                        HllType::Hll8 => Array8::deserialize_registers(cursor, lg_config_k, ooo)
-                            .map(Mode::Array8)?,
+                let max_lg_arr = lg_config_k.saturating_sub(3);
+                if !(5..=max_lg_arr).contains(&lg_arr) {
+                    return Err(Error::deserial(format!(
+                        "SET mode lg_arr must be in [5, {max_lg_arr}], got {lg_arr}"
+                    )));
+                }
+                let lg_arr = lg_arr as usize;
+                let set = HashSet::deserialize(cursor, lg_arr, compact)?;
+                Mode::Set { set, hll_type }
+            }
+            CUR_MODE_HLL => {
+                if preamble_ints != HLL_PREINTS {
+                    return Err(Error::deserial(format!(
+                        "HLL mode preamble: expected {}, got {}",
+                        HLL_PREINTS, preamble_ints
+                    )));
+                }
+
+                match hll_type {
+                    HllType::Hll4 => {
+                        let aux = AuxFormat::from_header(compact, lg_arr);
+                        let array = Array4::deserialize(cursor, state, lg_config_k, aux, ooo)?;
+                        Mode::Array4(array)
+                    }
+                    HllType::Hll6 => {
+                        let array = Array6::deserialize_registers(cursor, lg_config_k, ooo)?;
+                        Mode::Array6(array)
+                    }
+                    HllType::Hll8 => {
+                        let array = Array8::deserialize_registers(cursor, state, lg_config_k, ooo)?;
+                        Mode::Array8(array)
                     }
                 }
-                mode => return Err(Error::deserial(format!("invalid mode: {mode}"))),
-            };
+            }
+            mode => return Err(Error::deserial(format!("invalid mode: {mode}"))),
+        };
 
         Ok(HllSketch { lg_config_k, mode })
     }
 
-    /// Serializes the HLL sketch to bytes.
+    /// Serializes this sketch into bytes.
     ///
     /// The serialized data can be read by other DataSketches implementations.
     ///
@@ -488,9 +512,9 @@ impl HllSketch {
         match &self.mode {
             Mode::List { list, hll_type } => list.serialize(self.lg_config_k, *hll_type),
             Mode::Set { set, hll_type } => set.serialize(self.lg_config_k, *hll_type),
-            Mode::Array4(arr) => arr.serialize(self.lg_config_k),
-            Mode::Array6(arr) => arr.serialize(self.lg_config_k),
-            Mode::Array8(arr) => arr.serialize(self.lg_config_k),
+            Mode::Array4(arr) => arr.serialize(),
+            Mode::Array6(arr) => arr.serialize(),
+            Mode::Array8(arr) => arr.serialize(),
         }
     }
 
@@ -574,9 +598,11 @@ fn promote_container_to_array<S: AsRef<[Coupon]>>(
     hll_type: HllType,
     lg_config_k: u8,
 ) -> Mode {
+    // Replay coupons without computing a HIP accumulator that is overwritten below.
     match hll_type {
         HllType::Hll4 => {
             let mut array = Array4::new(lg_config_k);
+            array.restore_estimate_state(EstimateState::Composite);
             for coupon in container.iter() {
                 array.update(coupon);
             }
@@ -585,6 +611,7 @@ fn promote_container_to_array<S: AsRef<[Coupon]>>(
         }
         HllType::Hll6 => {
             let mut array = Array6::new(lg_config_k);
+            array.restore_estimate_state(EstimateState::Composite);
             for coupon in container.iter() {
                 array.update(coupon);
             }
@@ -593,6 +620,7 @@ fn promote_container_to_array<S: AsRef<[Coupon]>>(
         }
         HllType::Hll8 => {
             let mut array = Array8::new(lg_config_k);
+            array.restore_estimate_state(EstimateState::Composite);
             for coupon in container.iter() {
                 array.update(coupon);
             }

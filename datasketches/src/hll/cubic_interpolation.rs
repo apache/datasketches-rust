@@ -15,44 +15,30 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Four-point Lagrange interpolation for the HLL correction tables.
-//! The X coordinates must be strictly increasing.
+//! Four-point Lagrange interpolation for the HLL correction tables. The X coordinates must be
+//! strictly increasing.
 
 pub fn using_x_and_y_tables(x_arr: &[f64], y_arr: &[f64], x: f64) -> f64 {
     debug_assert!(x_arr.len() >= 4 && x_arr.len() == y_arr.len());
 
     let last_idx = x_arr.len() - 1;
-    debug_assert!(x >= x_arr[0] && x < x_arr[last_idx]);
+    debug_assert!(x >= x_arr[0] && x <= x_arr[last_idx]);
 
     if x == x_arr[last_idx] {
         return y_arr[last_idx];
     }
 
     let offset = find_straddle(x_arr, x);
-    debug_assert!(offset < last_idx);
-
-    // Keep the four-point window inside the table at either end.
-    if offset == 0 {
-        return interpolate_using_x_and_y_tables(x_arr, y_arr, offset, x);
-    }
-
-    if offset == last_idx - 1 {
-        return interpolate_using_x_and_y_tables(x_arr, y_arr, offset - 2, x);
-    }
-
-    interpolate_using_x_and_y_tables(x_arr, y_arr, offset - 1, x)
-}
-
-fn interpolate_using_x_and_y_tables(x_arr: &[f64], y_arr: &[f64], offset: usize, x: f64) -> f64 {
+    let start = offset.saturating_sub(1).min(x_arr.len() - 4);
     cubic_interpolate(
-        x_arr[offset],
-        y_arr[offset],
-        x_arr[offset + 1],
-        y_arr[offset + 1],
-        x_arr[offset + 2],
-        y_arr[offset + 2],
-        x_arr[offset + 3],
-        y_arr[offset + 3],
+        x_arr[start],
+        y_arr[start],
+        x_arr[start + 1],
+        y_arr[start + 1],
+        x_arr[start + 2],
+        y_arr[start + 2],
+        x_arr[start + 3],
+        y_arr[start + 3],
         x,
     )
 }
@@ -69,33 +55,16 @@ pub fn using_x_arr_and_y_stride(x_arr: &[f64], y_stride: f64, x: f64) -> f64 {
     }
 
     let offset = find_straddle(x_arr, x);
-    let len_m2 = len - 2;
-    debug_assert!(offset <= len_m2);
-
-    if offset == 0 {
-        return interpolate_using_x_arr_and_y_stride(x_arr, y_stride, offset, x);
-    } else if offset == len_m2 {
-        return interpolate_using_x_arr_and_y_stride(x_arr, y_stride, offset - 2, x);
-    }
-
-    interpolate_using_x_arr_and_y_stride(x_arr, y_stride, offset - 1, x)
-}
-
-fn interpolate_using_x_arr_and_y_stride(
-    x_arr: &[f64],
-    y_stride: f64,
-    offset: usize,
-    x: f64,
-) -> f64 {
+    let start = offset.saturating_sub(1).min(x_arr.len() - 4);
     cubic_interpolate(
-        x_arr[offset],
-        y_stride * offset as f64,
-        x_arr[offset + 1],
-        y_stride * (offset + 1) as f64,
-        x_arr[offset + 2],
-        y_stride * (offset + 2) as f64,
-        x_arr[offset + 3],
-        y_stride * (offset + 3) as f64,
+        x_arr[start],
+        y_stride * start as f64,
+        x_arr[start + 1],
+        y_stride * (start + 1) as f64,
+        x_arr[start + 2],
+        y_stride * (start + 2) as f64,
+        x_arr[start + 3],
+        y_stride * (start + 3) as f64,
         x,
     )
 }
@@ -133,24 +102,7 @@ fn cubic_interpolate(
 fn find_straddle(x_arr: &[f64], x: f64) -> usize {
     debug_assert!(x_arr.len() >= 2);
     let last_idx = x_arr.len() - 1;
-    debug_assert!(x >= x_arr[0] && x <= x_arr[last_idx]);
+    debug_assert!(x >= x_arr[0] && x < x_arr[last_idx]);
 
-    recursive_find_straddle(x_arr, 0, last_idx, x)
-}
-
-fn recursive_find_straddle(x_arr: &[f64], left: usize, right: usize, x: f64) -> usize {
-    debug_assert!(left < right);
-    debug_assert!(x_arr[left] <= x && x < x_arr[right]);
-
-    if left + 1 == right {
-        return left;
-    }
-
-    let middle = left + (right - left) / 2;
-
-    if x_arr[middle] <= x {
-        recursive_find_straddle(x_arr, middle, right, x)
-    } else {
-        recursive_find_straddle(x_arr, left, middle, x)
-    }
+    x_arr[1..].partition_point(|&v| v <= x)
 }

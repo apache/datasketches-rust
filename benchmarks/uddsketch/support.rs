@@ -21,6 +21,8 @@ use rand::SeedableRng;
 use rand::rngs::StdRng;
 
 pub(super) const DEFAULT_ALPHA: f64 = 0.01;
+pub(super) const FINE_ALPHA: f64 = 1e-4;
+pub(super) const FINE_MAX_BUCKETS: u32 = 16_384;
 
 /// Generates a signed heavy-tailed lognormal-like stream spanning multiple orders of magnitude so
 /// bucket indexing and uniform collapse are both exercised.

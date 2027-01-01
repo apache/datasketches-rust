@@ -1,0 +1,204 @@
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+use crate::thetafamily::common::constants::MAX_THETA;
+use crate::thetafamily::common::sort::sort_by_hash_key;
+#[cfg(any(feature = "aos", feature = "tuple"))]
+use crate::thetafamily::common::sort::with_bucket_starts;
+use crate::thetafamily::entry::SketchEntry;
+#[cfg(any(feature = "aos", feature = "tuple"))]
+use crate::thetafamily::entry::tuple::TupleEntry;
+
+/// Observable metadata consumed by shared Theta-family set operations.
+///
+/// Empty sketches carry neither a seed hash, retained count, theta, nor ordering claim in this
+/// representation. A non-empty sketch may retain zero entries when theta screened every input.
+#[derive(Clone, Copy, Debug)]
+pub enum ThetaFamilySketchMetadata {
+    Empty,
+    NonEmpty {
+        seed_hash: u16,
+        theta: u64,
+        ordered: bool,
+        num_retained: usize,
+    },
+}
+
+/// Canonical in-memory state for a compact Theta-family sketch.
+///
+/// The empty variant deliberately has neither retained entries nor theta. This makes the only
+/// representable empty state use `MAX_THETA`, report exact mode, and serialize through the
+/// canonical empty-image path. The non-empty variant may contain no retained entries after theta
+/// screening.
+#[derive(Clone, Debug)]
+pub enum CompactSketchState<E> {
+    Empty {
+        seed_hash: u16,
+    },
+    NonEmpty {
+        retained_entries: Vec<E>,
+        theta: u64,
+        seed_hash: u16,
+        ordered: bool,
+    },
+}
+
+impl<E> CompactSketchState<E> {
+    pub fn empty(seed_hash: u16) -> Self {
+        Self::Empty { seed_hash }
+    }
+
+    pub fn non_empty(retained_entries: Vec<E>, theta: u64, seed_hash: u16, ordered: bool) -> Self {
+        Self::NonEmpty {
+            retained_entries,
+            theta,
+            seed_hash,
+            ordered,
+        }
+    }
+
+    /// Canonicalizes and optionally sorts retained entries for a non-empty compact sketch.
+    ///
+    /// Exact singletons (`len == 1` at `MAX_THETA`) are always marked ordered to match their
+    /// single-word canonical encoding. When ordering is requested and `retained_entries` are not
+    /// already ordered, entries are sorted ascending by hash.
+    pub fn compact(
+        mut retained_entries: Vec<E>,
+        theta: u64,
+        seed_hash: u16,
+        already_ordered: bool,
+        ordered: bool,
+    ) -> Self
+    where
+        E: SketchEntry,
+    {
+        let ordered =
+            ordered || already_ordered || (retained_entries.len() == 1 && theta == MAX_THETA);
+        if ordered && !already_ordered && retained_entries.len() > 1 {
+            E::sort_by_hash(&mut retained_entries);
+        }
+        Self::NonEmpty {
+            retained_entries,
+            theta,
+            seed_hash,
+            ordered,
+        }
+    }
+
+    pub fn theta(&self) -> u64 {
+        match self {
+            Self::Empty { .. } => MAX_THETA,
+            Self::NonEmpty { theta, .. } => *theta,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        matches!(self, Self::Empty { .. })
+    }
+
+    pub fn is_estimation_mode(&self) -> bool {
+        matches!(self, Self::NonEmpty { theta, .. } if *theta < MAX_THETA)
+    }
+
+    /// Returns the preamble size in 8-byte words for uncompressed compact Theta and Tuple images.
+    pub fn uncompressed_preamble_longs(&self) -> u8 {
+        if self.is_empty() {
+            1
+        } else if self.is_estimation_mode() {
+            3
+        } else if self.retained_entries().len() == 1 {
+            1
+        } else {
+            2
+        }
+    }
+
+    pub fn seed_hash(&self) -> u16 {
+        match self {
+            Self::Empty { seed_hash } | Self::NonEmpty { seed_hash, .. } => *seed_hash,
+        }
+    }
+
+    pub fn retained_entries(&self) -> &[E] {
+        match self {
+            Self::Empty { .. } => &[],
+            Self::NonEmpty {
+                retained_entries, ..
+            } => retained_entries,
+        }
+    }
+
+    pub fn retained_entries_capacity(&self) -> usize {
+        match self {
+            Self::Empty { .. } => 0,
+            Self::NonEmpty {
+                retained_entries, ..
+            } => retained_entries.capacity(),
+        }
+    }
+
+    pub fn is_ordered(&self) -> bool {
+        match self {
+            Self::Empty { .. } => true,
+            Self::NonEmpty { ordered, .. } => *ordered,
+        }
+    }
+}
+
+pub fn sort_copy_by_hash<E: SketchEntry + Copy>(entries: &mut Vec<E>) {
+    sort_by_hash_key(entries, SketchEntry::hash);
+}
+
+#[cfg(any(feature = "aos", feature = "tuple"))]
+pub fn sort_niche_by_hash<S>(entries: &mut Vec<TupleEntry<S>>) {
+    const {
+        if size_of::<TupleEntry<S>>() != size_of::<Option<TupleEntry<S>>>() {
+            panic!("niche sort requires Option<TupleEntry> to match TupleEntry in size");
+        }
+        if align_of::<TupleEntry<S>>() != align_of::<Option<TupleEntry<S>>>() {
+            panic!("niche sort requires Option<TupleEntry> to match TupleEntry in alignment");
+        }
+    }
+
+    with_bucket_starts(
+        entries,
+        SketchEntry::hash,
+        |entries, starts, shift, mask| {
+            let len = entries.len();
+            let mut sorted = std::iter::repeat_with(|| None)
+                .take(len)
+                .collect::<Vec<_>>();
+            for entry in std::mem::take(entries) {
+                let next = &mut starts[(entry.hash() >> shift) as usize & mask];
+                sorted[*next as usize] = Some(entry);
+                *next += 1;
+            }
+            let mut sorted = sorted
+                .into_iter()
+                .map(|ent| ent.unwrap())
+                .collect::<Vec<_>>();
+            for i in 1..len {
+                let mut j = i;
+                while j > 0 && sorted[j - 1].hash() > sorted[j].hash() {
+                    sorted.swap(j - 1, j);
+                    j -= 1;
+                }
+            }
+            *entries = sorted;
+        },
+    );
+}

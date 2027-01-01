@@ -19,30 +19,25 @@ use std::hint::black_box;
 
 use benchmarks::Bencher;
 use benchmarks::Runner;
-use datasketches::codec::SketchBytes;
-use datasketches::codec::SketchSlice;
+use datasketches::codec::BytesReader;
+use datasketches::codec::BytesWriter;
+use datasketches::codec::Value;
 use datasketches::error::Error;
-use datasketches::tuple::DefaultUnionPolicy;
-use datasketches::tuple::DefaultUpdatePolicy;
-use datasketches::tuple::SummaryCombinePolicy;
-use datasketches::tuple::SummaryPolicy;
-use datasketches::tuple::SummaryUpdatePolicy;
 use datasketches::tuple::TupleSketchBuilder;
-use datasketches::tuple::TupleSummaryValue;
 use datasketches::tuple::TupleUnion;
 use datasketches::tuple::TupleUnionBuilder;
 
-fn u64_union(rows: u64, lg_k: u8) -> TupleUnion<DefaultUnionPolicy<u64>> {
-    let mut sketch = TupleSketchBuilder::new(DefaultUpdatePolicy::<u64>::default())
+fn u64_union(rows: u64, lg_k: u8) -> TupleUnion<u64> {
+    let mut sketch = TupleSketchBuilder::default()
         .lg_k(lg_k)
-        .build()
+        .build::<u64>()
         .unwrap();
     for value in 0..rows {
         sketch.update(value, 1);
     }
-    let mut union = TupleUnionBuilder::new(DefaultUnionPolicy::<u64>::default())
+    let mut union = TupleUnionBuilder::default()
         .lg_k(lg_k)
-        .build()
+        .build::<u64>()
         .unwrap();
     union.update(&sketch).unwrap();
     union
@@ -62,60 +57,38 @@ fn serialize_union_via_sketch<const ORDERED: bool>(bencher: Bencher, rows: u64, 
 #[derive(Clone, Default)]
 struct Labels(Vec<String>);
 
-impl TupleSummaryValue for Labels {
-    fn serialize_size(&self) -> usize {
-        4 + self.0.iter().map(|label| 4 + label.len()).sum::<usize>()
-    }
-
-    fn serialize_value(&self, bytes: &mut SketchBytes) {
-        bytes.write_u32_le(self.0.len() as u32);
+impl Value for Labels {
+    fn encode(&self, writer: &mut BytesWriter) {
+        writer.write_u32_le(u32::try_from(self.0.len()).unwrap());
         for label in &self.0 {
-            bytes.write_u32_le(label.len() as u32);
-            bytes.write(label.as_bytes());
+            label.encode(writer);
         }
     }
 
-    fn deserialize_value(_cursor: &mut SketchSlice<'_>) -> Result<Self, Error> {
+    fn decode(_reader: &mut BytesReader<'_>) -> Result<Self, Error> {
         unimplemented!("only serialization is benchmarked")
     }
 }
 
-#[derive(Clone, Copy)]
-struct LabelsPolicy;
-
-impl SummaryPolicy for LabelsPolicy {
-    type Summary = Labels;
-
-    fn create(&self) -> Self::Summary {
-        Labels::default()
+fn add_labels(summary: &mut Labels, value: u64) {
+    for i in 0..4 {
+        summary.0.push(format!("label-{value:08}-{i}"));
     }
 }
 
-impl SummaryUpdatePolicy<u64> for LabelsPolicy {
-    fn update(&self, summary: &mut Self::Summary, value: u64) {
-        for i in 0..4 {
-            summary.0.push(format!("label-{value:08}-{i}"));
-        }
-    }
-}
-
-impl SummaryCombinePolicy for LabelsPolicy {
-    fn combine(&self, summary: &mut Self::Summary, other: &Self::Summary) {
-        summary.0.extend(other.0.iter().cloned());
-    }
-}
-
-fn labels_union(rows: u64, lg_k: u8) -> TupleUnion<LabelsPolicy> {
-    let mut sketch = TupleSketchBuilder::new(LabelsPolicy)
+fn labels_union(rows: u64, lg_k: u8) -> TupleUnion<Labels, impl Fn(&mut Labels, &Labels)> {
+    let mut sketch = TupleSketchBuilder::default()
         .lg_k(lg_k)
-        .build()
+        .build_with(Labels::default, add_labels)
         .unwrap();
     for value in 0..rows {
         sketch.update(value, value);
     }
-    let mut union = TupleUnionBuilder::new(LabelsPolicy)
+    let mut union = TupleUnionBuilder::default()
         .lg_k(lg_k)
-        .build()
+        .build_with(|existing: &mut Labels, incoming| {
+            existing.0.extend(incoming.0.iter().cloned());
+        })
         .unwrap();
     union.update(&sketch).unwrap();
     union
@@ -135,13 +108,13 @@ pub fn register(runner: &mut Runner) {
     // Reuse each union for repeated serialization, including fixture construction in timing.
     // Cover exact results and estimation results with different retained sizes.
     for (rows, lg_k, u64_rounds, labels_rounds) in [
-        (0, 12, 10_000_000, 10_000_000),
-        (4, 12, 2_000_000, 500_000),
-        (100, 12, 300_000, 20_000),
-        (1_000, 12, 30_000, 2_000),
-        (80_000, 8, 100_000, 6_000),
-        (80_000, 12, 5_000, 500),
-        (80_000, 16, 250, 20),
+        (0, 12, 20_000_000, 20_000_000),
+        (4, 12, 4_000_000, 600_000),
+        (100, 12, 400_000, 30_000),
+        (1_000, 12, 35_000, 3_000),
+        (80_000, 8, 150_000, 6_000),
+        (80_000, 12, 10_000, 500),
+        (80_000, 16, 500, 100),
     ] {
         register_order::<false>(runner, rows, lg_k, u64_rounds, labels_rounds);
         register_order::<true>(runner, rows, lg_k, u64_rounds, labels_rounds);

@@ -15,13 +15,13 @@
 // specific language governing permissions and limitations
 // under the License.
 
+use datasketches::error::ErrorKind;
 use datasketches::theta::CompactThetaSketch;
 use datasketches::theta::ThetaIntersection;
 use datasketches::theta::ThetaSketch;
 use datasketches::theta::ThetaSketchBuilder;
+use datasketches::theta::ThetaSketchView;
 use googletest::assert_that;
-use googletest::prelude::anything;
-use googletest::prelude::err;
 use googletest::prelude::ge;
 use googletest::prelude::near;
 use googletest::prelude::none;
@@ -84,7 +84,7 @@ fn test_update_accepts_compact_sketch() {
 }
 
 #[test]
-fn test_seed_mismatch_behaviour_for_empty_sketch() {
+fn test_seed_mismatch_behavior_for_empty_sketch() {
     let empty_other_seed = ThetaSketchBuilder::default().seed(2).build().unwrap();
     let mut i = ThetaIntersection::with_seed(1).unwrap();
 
@@ -95,27 +95,23 @@ fn test_seed_mismatch_behaviour_for_empty_sketch() {
 }
 
 #[test]
-fn test_seed_mismatch_behaviour() {
-    let mut one_other_seed = ThetaSketchBuilder::default().seed(2).build().unwrap();
-    one_other_seed.update("value");
-    let mut i = ThetaIntersection::with_seed(1).unwrap();
+fn non_empty_inputs_require_matching_seeds_even_after_disjoint_updates() {
+    let mut wrong_seed = ThetaSketchBuilder::default().seed(2).build().unwrap();
+    wrong_seed.update("value");
+    let mut intersection = ThetaIntersection::default();
 
-    assert_that!(i.update(&one_other_seed), err(anything()));
-}
+    let err = intersection.update(&wrong_seed).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidArgument);
+    assert!(!intersection.has_result());
 
-#[test]
-fn test_terminal_empty_state_ignores_future_updates() {
-    let empty = ThetaSketchBuilder::default().build().unwrap();
+    let a = sketch_with_range(0, 10);
+    intersection.update(&a).unwrap();
+    intersection.update(&sketch_with_range(10, 10)).unwrap();
+    let err = intersection.update(&wrong_seed).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidArgument);
 
-    let mut non_empty = ThetaSketchBuilder::default().build().unwrap();
-    non_empty.update("x");
-
-    let mut i = ThetaIntersection::default();
-    i.update(&empty).unwrap();
-    i.update(&non_empty).unwrap();
-
-    let r = i.to_sketch(true).unwrap();
-    assert!(r.is_empty());
+    intersection.update(&a).unwrap();
+    assert!(intersection.to_sketch(true).unwrap().is_empty());
 }
 
 #[test]
@@ -182,93 +178,69 @@ fn test_non_empty_no_retained_keys() {
 }
 
 #[test]
-fn test_exact_half_overlap_unordered() {
+fn test_exact_half_overlap() {
     let s1 = sketch_with_range(0, 1000);
     let s2 = sketch_with_range(500, 1000);
+    let c1 = s1.compact(true);
+    let c2 = s2.compact(true);
 
-    let mut i = ThetaIntersection::default();
-    i.update(&s1).unwrap();
-    i.update(&s2).unwrap();
-    let r = i.to_sketch(true).unwrap();
+    for (left, right) in [
+        (ThetaSketchView::from(&s1), ThetaSketchView::from(&s2)),
+        ((&c1).into(), (&c2).into()),
+    ] {
+        let mut i = ThetaIntersection::default();
+        i.update(left).unwrap();
+        i.update(right).unwrap();
+        let r = i.to_sketch(true).unwrap();
 
-    assert!(!r.is_empty());
-    assert!(!r.is_estimation_mode());
-    assert_eq!(r.estimate(), 500.0);
+        assert!(!r.is_empty());
+        assert!(!r.is_estimation_mode());
+        assert_eq!(r.estimate(), 500.0);
+    }
 }
 
 #[test]
-fn test_exact_half_overlap_ordered() {
-    let s1 = sketch_with_range(0, 1000);
-    let s2 = sketch_with_range(500, 1000);
-
-    let mut i = ThetaIntersection::default();
-    i.update(&s1.compact(true)).unwrap();
-    i.update(&s2.compact(true)).unwrap();
-    let r = i.to_sketch(true).unwrap();
-
-    assert!(!r.is_empty());
-    assert!(!r.is_estimation_mode());
-    assert_eq!(r.estimate(), 500.0);
-}
-
-#[test]
-fn test_exact_disjoint_unordered() {
+fn test_exact_disjoint() {
     let s1 = sketch_with_range(0, 1000);
     let s2 = sketch_with_range(1000, 1000);
+    let c1 = s1.compact(true);
+    let c2 = s2.compact(true);
 
-    let mut i = ThetaIntersection::default();
-    i.update(&s1).unwrap();
-    i.update(&s2).unwrap();
-    let r = i.to_sketch(true).unwrap();
+    for (left, right) in [
+        (ThetaSketchView::from(&s1), ThetaSketchView::from(&s2)),
+        ((&c1).into(), (&c2).into()),
+    ] {
+        let mut i = ThetaIntersection::default();
+        i.update(left).unwrap();
+        i.update(right).unwrap();
+        let r = i.to_sketch(true).unwrap();
 
-    assert!(r.is_empty());
-    assert!(!r.is_estimation_mode());
-    assert_eq!(r.estimate(), 0.0);
+        assert!(r.is_empty());
+        assert!(!r.is_estimation_mode());
+        assert_eq!(r.estimate(), 0.0);
+    }
 }
 
 #[test]
-fn test_exact_disjoint_ordered() {
-    let s1 = sketch_with_range(0, 1000);
-    let s2 = sketch_with_range(1000, 1000);
-
-    let mut i = ThetaIntersection::default();
-    i.update(&s1.compact(true)).unwrap();
-    i.update(&s2.compact(true)).unwrap();
-    let r = i.to_sketch(true).unwrap();
-
-    assert!(r.is_empty());
-    assert!(!r.is_estimation_mode());
-    assert_eq!(r.estimate(), 0.0);
-}
-
-#[test]
-fn test_estimation_half_overlap_unordered() {
+fn test_estimation_half_overlap() {
     let s1 = sketch_with_range(0, 10000);
     let s2 = sketch_with_range(5000, 10000);
+    let c1 = s1.compact(true);
+    let c2 = s2.compact(true);
 
-    let mut i = ThetaIntersection::default();
-    i.update(&s1).unwrap();
-    i.update(&s2).unwrap();
-    let r = i.to_sketch(true).unwrap();
+    for (left, right) in [
+        (ThetaSketchView::from(&s1), ThetaSketchView::from(&s2)),
+        ((&c1).into(), (&c2).into()),
+    ] {
+        let mut i = ThetaIntersection::default();
+        i.update(left).unwrap();
+        i.update(right).unwrap();
+        let r = i.to_sketch(true).unwrap();
 
-    assert!(!r.is_empty());
-    assert!(r.is_estimation_mode());
-    assert_that!(r.estimate(), near(5000.0, 5000.0 * 0.02));
-}
-
-#[test]
-fn test_estimation_half_overlap_ordered() {
-    let s1 = sketch_with_range(0, 10000);
-    let s2 = sketch_with_range(5000, 10000);
-
-    let mut i = ThetaIntersection::default();
-    i.update(&s1.compact(true)).unwrap();
-    i.update(&s2.compact(true)).unwrap();
-    let r = i.to_sketch(true).unwrap();
-
-    assert!(!r.is_empty());
-    assert!(r.is_estimation_mode());
-    assert_that!(r.estimate(), near(5000.0, 5000.0 * 0.02));
+        assert!(!r.is_empty());
+        assert!(r.is_estimation_mode());
+        assert_that!(r.estimate(), near(5000.0, 5000.0 * 0.02));
+    }
 }
 
 #[test]
@@ -289,40 +261,23 @@ fn test_estimation_half_overlap_ordered_deserialized_compact() {
 }
 
 #[test]
-fn test_estimation_disjoint_unordered() {
+fn test_estimation_disjoint() {
     let s1 = sketch_with_range(0, 10000);
     let s2 = sketch_with_range(10000, 10000);
+    let c1 = s1.compact(true);
+    let c2 = s2.compact(true);
 
-    let mut i = ThetaIntersection::default();
-    i.update(&s1).unwrap();
-    i.update(&s2).unwrap();
-    let r = i.to_sketch(true).unwrap();
+    for (left, right) in [
+        (ThetaSketchView::from(&s1), ThetaSketchView::from(&s2)),
+        ((&c1).into(), (&c2).into()),
+    ] {
+        let mut i = ThetaIntersection::default();
+        i.update(left).unwrap();
+        i.update(right).unwrap();
+        let r = i.to_sketch(true).unwrap();
 
-    assert!(!r.is_empty());
-    assert!(r.is_estimation_mode());
-    assert_eq!(r.estimate(), 0.0);
-}
-
-#[test]
-fn test_estimation_disjoint_ordered() {
-    let s1 = sketch_with_range(0, 10000);
-    let s2 = sketch_with_range(10000, 10000);
-
-    let mut i = ThetaIntersection::default();
-    i.update(&s1.compact(true)).unwrap();
-    i.update(&s2.compact(true)).unwrap();
-    let r = i.to_sketch(true).unwrap();
-
-    assert!(!r.is_empty());
-    assert!(r.is_estimation_mode());
-    assert_eq!(r.estimate(), 0.0);
-}
-
-#[test]
-fn test_seed_mismatch_non_empty_returns_error() {
-    let mut s = ThetaSketchBuilder::default().build().unwrap();
-    s.update(1u64);
-
-    let mut i = ThetaIntersection::with_seed(123).unwrap();
-    assert_that!(i.update(&s), err(anything()));
+        assert!(!r.is_empty());
+        assert!(r.is_estimation_mode());
+        assert_eq!(r.estimate(), 0.0);
+    }
 }

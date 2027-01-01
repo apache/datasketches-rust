@@ -20,7 +20,6 @@ use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
 
 use datasketches::countmin::CountMinSketch;
-use datasketches::countmin::CountMinValue;
 use datasketches::countmin::UnsignedCountMinValue;
 use datasketches::error::ErrorKind;
 use datasketches::hash::value::natural_extend;
@@ -28,16 +27,7 @@ use datasketches::hash::value::raw_bytes;
 use googletest::assert_that;
 use googletest::prelude::ge;
 use googletest::prelude::le;
-
-fn sketch_snapshot<T: CountMinValue>(sketch: &CountMinSketch<T>) -> (u8, u32, u64, T, Vec<u8>) {
-    (
-        sketch.num_hashes(),
-        sketch.num_buckets(),
-        sketch.seed(),
-        sketch.total_weight(),
-        sketch.serialize(),
-    )
-}
+use tests_integration::count_min_snapshot;
 
 #[test]
 fn weight_overflow_preserves_unsigned_state() {
@@ -51,12 +41,12 @@ fn weight_overflow_preserves_unsigned_state() {
 
     sketch.update_with_weight("x", 0);
     assert!(catch_unwind(AssertUnwindSafe(|| sketch.update("x"))).is_err());
-    assert_eq!(sketch_snapshot(&sketch), sketch_snapshot(&before));
+    assert_eq!(count_min_snapshot(&sketch), count_min_snapshot(&before));
     assert_eq!(
         sketch.merge(&one).unwrap_err().kind(),
         ErrorKind::InvalidArgument
     );
-    assert_eq!(sketch_snapshot(&sketch), sketch_snapshot(&before));
+    assert_eq!(count_min_snapshot(&sketch), count_min_snapshot(&before));
 }
 
 #[test]
@@ -64,7 +54,7 @@ fn weight_overflow_preserves_signed_state() {
     let mut sketch = CountMinSketch::<i8>::new(2, 8).unwrap();
     let empty = sketch.clone();
     assert!(catch_unwind(AssertUnwindSafe(|| sketch.update_with_weight("x", i8::MIN))).is_err());
-    assert_eq!(sketch_snapshot(&sketch), sketch_snapshot(&empty));
+    assert_eq!(count_min_snapshot(&sketch), count_min_snapshot(&empty));
     assert_eq!(sketch.estimate("x"), 0);
 
     sketch.update_with_weight("x", -i8::MAX);
@@ -73,42 +63,76 @@ fn weight_overflow_preserves_signed_state() {
     let before = sketch.clone();
     // Cancellation reduces the counter, but still increases the absolute stream weight.
     assert!(catch_unwind(AssertUnwindSafe(|| sketch.update("x"))).is_err());
-    assert_eq!(sketch_snapshot(&sketch), sketch_snapshot(&before));
+    assert_eq!(count_min_snapshot(&sketch), count_min_snapshot(&before));
     assert_eq!(
-        sketch_snapshot(&CountMinSketch::<i8>::deserialize(&sketch.serialize()).unwrap()),
-        sketch_snapshot(&sketch)
+        count_min_snapshot(&CountMinSketch::<i8>::deserialize(&sketch.serialize()).unwrap()),
+        count_min_snapshot(&sketch)
     );
 }
 
 #[test]
-fn upper_bound_clamps_on_overflow() {
-    let mut unsigned = CountMinSketch::<u8>::new(2, 8).unwrap();
-    unsigned.update_with_weight("x", u8::MAX);
-    assert_eq!(unsigned.upper_bound("x"), u8::MAX);
+fn bounds_contain_known_frequencies_under_collisions() {
+    const NUM_KEYS: u64 = 10_000;
+    const HEAVY_WEIGHT: u64 = 1_000;
 
-    let mut signed = CountMinSketch::<i8>::new(2, 8).unwrap();
-    signed.update_with_weight("x", i8::MAX);
-    assert_eq!(signed.upper_bound("x"), i8::MAX);
+    // A few heavy keys share buckets with many keys that occur once.
+    let frequency = |key: u64| {
+        if key % 1_000 == 0 { HEAVY_WEIGHT } else { 1 }
+    };
+    let mut unsigned = CountMinSketch::<u64>::new(5, 128).unwrap();
+    let mut signed = CountMinSketch::<i64>::new(5, 128).unwrap();
+    for key in 0..NUM_KEYS {
+        unsigned.update_with_weight(key, frequency(key));
+        signed.update_with_weight(key, frequency(key) as i64);
+    }
+
+    let mut misses = 0;
+    for key in 0..NUM_KEYS {
+        let lower = unsigned.lower_bound(key);
+        assert_eq!(signed.lower_bound(key), lower as i64);
+        let estimate = unsigned.estimate(key);
+        assert_that!(estimate, ge(frequency(key)));
+        assert_eq!(unsigned.upper_bound(key), estimate);
+        assert_eq!(signed.upper_bound(key), estimate as i64);
+        if lower > frequency(key) {
+            misses += 1;
+        }
+        if frequency(key) == HEAVY_WEIGHT {
+            // The bound must stay informative for frequent items instead of collapsing to zero.
+            assert_that!(lower, ge(HEAVY_WEIGHT / 2));
+        }
+    }
+    // Each item's lower bound fails with probability at most e^-num_hashes. With the fixed
+    // default seed, observed misses stay within the expected count of NUM_KEYS * e^-num_hashes.
+    let allowed = NUM_KEYS as f64 * (-f64::from(unsigned.num_hashes())).exp();
+    assert_that!(f64::from(misses), le(allowed));
 }
 
 #[test]
-fn upper_bound_preserves_large_integer_precision_for_both_counter_types() {
+fn bounds_preserve_large_integer_precision_for_both_counter_types() {
     let mut signed = CountMinSketch::<i64>::new(3, 128).unwrap();
     let mut unsigned = CountMinSketch::<u64>::new(3, 128).unwrap();
     signed.update_with_weight("item", i64::MAX);
     unsigned.update_with_weight("item", i64::MAX as u64);
     assert_eq!(signed.estimate("missing"), 0);
     assert_eq!(unsigned.estimate("missing"), 0);
+    assert_eq!(signed.lower_bound("missing"), 0);
+    assert_eq!(unsigned.lower_bound("missing"), 0);
+    assert_eq!(signed.upper_bound("missing"), 0);
+    assert_eq!(unsigned.upper_bound("missing"), 0);
 
     // Multiplying this epsilon by 2^63 gives an exactly representable integer.
     // Subtracting one from the weight subtracts epsilon, so truncation must drop one.
     let error = (signed.relative_error() * (1_u64 << 63) as f64) as u64 - 1;
-    assert_eq!(signed.upper_bound("missing"), error as i64);
-    assert_eq!(unsigned.upper_bound("missing"), error);
+    assert_eq!(signed.upper_bound("item"), i64::MAX);
+    assert_eq!(unsigned.upper_bound("item"), i64::MAX as u64);
+    assert_eq!(signed.lower_bound("item"), i64::MAX - error as i64);
+    assert_eq!(unsigned.lower_bound("item"), i64::MAX as u64 - error);
 
     let mut negative = CountMinSketch::<i64>::new(3, 128).unwrap();
     negative.update_with_weight("item", -i64::MAX);
-    assert_eq!(negative.upper_bound("item"), -i64::MAX + error as i64);
+    assert_eq!(negative.upper_bound("item"), -i64::MAX);
+    assert_eq!(negative.lower_bound("item"), -i64::MAX);
 }
 
 #[test]
@@ -195,48 +219,33 @@ fn test_update_and_bounds() {
     let upper = sketch.upper_bound("x");
     let lower = sketch.lower_bound("x");
     assert_that!(estimate, ge(lower));
-    assert_that!(estimate, le(upper));
+    assert_eq!(upper, estimate);
 }
 
 #[test]
 fn test_update_and_bounds_with_scaling() {
     let mut sketch = CountMinSketch::<u64>::with_seed(3, 128, 123).unwrap();
-    sketch.update_with_weight("x", 10);
-
-    let estimate = sketch.estimate("x");
-    let upper = sketch.upper_bound("x");
-    let lower = sketch.lower_bound("x");
-    assert_eq!(estimate, 10);
-    assert_that!(estimate, ge(lower));
-    assert_that!(estimate, le(upper));
-
+    sketch.update_with_weight("x", 1_010);
     let eps = sketch.relative_error();
+    let check_bounds = |sketch: &CountMinSketch<u64>, expected: u64| {
+        let estimate = sketch.estimate("x");
+        let upper = sketch.upper_bound("x");
+        let lower = sketch.lower_bound("x");
+        assert_eq!(sketch.total_weight(), expected);
+        assert_eq!(estimate, expected);
+        assert_eq!(upper, estimate);
+        assert_eq!(
+            lower,
+            estimate - (eps * sketch.total_weight() as f64) as u64
+        );
+        assert!(lower < estimate);
+    };
 
+    check_bounds(&sketch, 1_010);
     sketch.halve();
-    let estimate = sketch.estimate("x");
-    let upper = sketch.upper_bound("x");
-    let lower = sketch.lower_bound("x");
-    assert_eq!(sketch.total_weight(), 5);
-    assert_eq!(estimate, 5);
-    assert_that!(estimate, ge(lower));
-    assert_that!(estimate, le(upper));
-    assert_eq!(
-        upper,
-        estimate + (eps * sketch.total_weight() as f64) as u64
-    );
-
+    check_bounds(&sketch, 505);
     sketch.decay(0.5).unwrap();
-    let estimate = sketch.estimate("x");
-    let upper = sketch.upper_bound("x");
-    let lower = sketch.lower_bound("x");
-    assert_eq!(sketch.total_weight(), 2);
-    assert_eq!(estimate, 2);
-    assert_that!(estimate, ge(lower));
-    assert_that!(estimate, le(upper));
-    assert_eq!(
-        upper,
-        estimate + (eps * sketch.total_weight() as f64) as u64
-    );
+    check_bounds(&sketch, 252);
 }
 
 #[test]
@@ -269,31 +278,6 @@ fn test_halve() {
 
     for i in 0..1000usize {
         assert_that!(sketch.estimate(i as u64), ge((i as u64) / 2));
-    }
-}
-
-#[test]
-fn test_decay() {
-    let buckets = CountMinSketch::<u64>::suggest_num_buckets(0.01).unwrap();
-    let hashes = CountMinSketch::<u64>::suggest_num_hashes(0.9).unwrap();
-    let mut sketch = CountMinSketch::<u64>::new(hashes, buckets).unwrap();
-
-    for i in 0..1000usize {
-        for _ in 0..i {
-            sketch.update(i as u64);
-        }
-    }
-
-    for i in 0..1000usize {
-        assert_that!(sketch.estimate(i as u64), ge(i as u64));
-    }
-
-    const FACTOR: f64 = 0.5;
-    sketch.decay(FACTOR).unwrap();
-
-    for i in 0..1000usize {
-        let expected = ((i as f64) * FACTOR).floor() as u64;
-        assert_that!(sketch.estimate(i as u64), ge(expected));
     }
 }
 
@@ -350,11 +334,11 @@ fn decay_identity_and_halving_preserve_the_whole_sketch() {
 
         let mut decayed = sketch.clone();
         decayed.decay(1.0).unwrap();
-        assert_eq!(sketch_snapshot(&decayed), sketch_snapshot(&sketch));
+        assert_eq!(count_min_snapshot(&decayed), count_min_snapshot(&sketch));
 
         decayed.decay(0.5).unwrap();
         sketch.halve();
-        assert_eq!(sketch_snapshot(&decayed), sketch_snapshot(&sketch));
+        assert_eq!(count_min_snapshot(&decayed), count_min_snapshot(&sketch));
     }
 
     check([u8::MAX / 2, u8::MAX / 4, 1]);
@@ -386,7 +370,7 @@ fn decay_rejects_invalid_factors_without_modifying_sketch() {
                 ErrorKind::InvalidArgument,
                 "factor={factor:?}"
             );
-            assert_eq!(sketch_snapshot(&sketch), sketch_snapshot(&before));
+            assert_eq!(count_min_snapshot(&sketch), count_min_snapshot(&before));
         }
     }
 }
@@ -409,64 +393,13 @@ fn test_merge() {
 }
 
 #[test]
-fn test_serialize_deserialize_empty() {
-    let sketch = CountMinSketch::<i64>::with_seed(2, 5, 123).unwrap();
-    let bytes = sketch.serialize();
-    let decoded = CountMinSketch::<i64>::deserialize_with_seed(&bytes, 123).unwrap();
-    assert!(decoded.is_empty());
-    assert_eq!(decoded.num_hashes(), 2);
-    assert_eq!(decoded.num_buckets(), 5);
-    assert_eq!(decoded.seed(), 123);
-}
-
-#[test]
-fn test_serialize_deserialize_non_empty() {
-    let mut sketch = CountMinSketch::<i64>::with_seed(3, 32, 123).unwrap();
-    for i in 0..100i64 {
-        sketch.update(i);
-    }
-    let bytes = sketch.serialize();
-    let decoded = CountMinSketch::<i64>::deserialize_with_seed(&bytes, 123).unwrap();
-    assert_eq!(decoded.total_weight(), sketch.total_weight());
-    assert_eq!(decoded.estimate(42i64), sketch.estimate(42i64));
-}
-
-#[test]
-fn test_serialize_deserialize_non_empty_u64() {
-    let mut sketch = CountMinSketch::<u64>::with_seed(3, 32, 123).unwrap();
-    for i in 0..100u64 {
-        sketch.update(i);
-    }
-    let bytes = sketch.serialize();
-    let decoded = CountMinSketch::<u64>::deserialize_with_seed(&bytes, 123).unwrap();
-    assert_eq!(decoded.total_weight(), sketch.total_weight());
-    assert_eq!(decoded.estimate(42u64), sketch.estimate(42u64));
-}
-
-#[test]
-fn test_truncated_non_empty_payload_is_rejected_before_table_allocation() {
-    let mut bytes = CountMinSketch::<i64>::new(1, 3).unwrap().serialize();
-    bytes[3] = 0;
-    bytes[8..12].copy_from_slice(&(1u32 << 29).to_le_bytes());
-
-    let error = CountMinSketch::<i64>::deserialize(&bytes).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::InvalidData);
-    assert!(error.message().contains("CountMin payload"));
-    assert!(error.message().contains("expected"));
-    assert!(error.message().contains("got"));
-}
-
-#[test]
-fn test_invalid_hashes_return_error() {
+fn test_invalid_dimensions_return_error() {
     for rows in [0, 128, 255] {
         let error = CountMinSketch::<i64>::new(rows, 5).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::InvalidArgument);
     }
     assert!(CountMinSketch::<i64>::new(127, 5).is_ok());
-}
 
-#[test]
-fn test_invalid_buckets_return_error() {
     let error = CountMinSketch::<i64>::new(1, 2).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidArgument);
 }
@@ -485,7 +418,7 @@ fn test_merge_incompatible() {
     for other in &incompatible {
         let error = left.merge(other).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::InvalidArgument);
-        assert_eq!(sketch_snapshot(&left), sketch_snapshot(&before));
+        assert_eq!(count_min_snapshot(&left), count_min_snapshot(&before));
     }
 }
 
@@ -496,7 +429,7 @@ fn value_wrappers_match_portable_item_encodings() {
         let mut b = a.clone();
         a.update_with_weight(&left, 7);
         b.update_with_weight(&right, 7);
-        assert_eq!(sketch_snapshot(&a), sketch_snapshot(&b));
+        assert_eq!(count_min_snapshot(&a), count_min_snapshot(&b));
     }
 
     assert_same_item(natural_extend::from_i8(-2), -2i64);

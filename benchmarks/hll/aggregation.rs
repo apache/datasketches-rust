@@ -20,10 +20,12 @@ use std::hint::black_box;
 use benchmarks::Bencher;
 use benchmarks::Runner;
 use datasketches::hll::HllSketch;
-use datasketches::hll::HllType;
 use rand::RngExt;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
+
+use super::bench_estimate;
+use super::hll8;
 
 fn many_small_groups(bencher: Bencher) {
     const GROUPS: usize = 50_000;
@@ -31,18 +33,15 @@ fn many_small_groups(bencher: Bencher) {
     let inputs: Vec<_> = (0..400_000_u64)
         .map(|value| (value, rng.random_range(0..GROUPS)))
         .collect();
-    bencher.bench_local(|| {
-        let mut groups = vec![HllSketch::new(14, HllType::Hll8).unwrap(); GROUPS];
+    bench_estimate(bencher, inputs.len(), || {
+        let mut groups = vec![hll8(); GROUPS];
         for &(value, group) in black_box(&inputs) {
             groups[group].update(value);
         }
-        groups
-            .iter()
-            .map(HllSketch::composite_estimate)
-            .collect::<Vec<_>>()
+        groups.iter().map(HllSketch::estimate).sum()
     });
 }
 
 pub fn register(runner: &mut Runner) {
-    runner.case("hll::aggregation::many_small/50000", 25, many_small_groups);
+    runner.case("hll::aggregation::many_small/50000", 45, many_small_groups);
 }

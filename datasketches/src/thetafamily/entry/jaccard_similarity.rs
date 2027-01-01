@@ -1,0 +1,185 @@
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+use crate::common::JaccardSimilarity;
+use crate::common::ResizeFactor;
+use crate::error::Error;
+use crate::error::ErrorKind;
+use crate::hash::check_seed_hash;
+use crate::hash::compute_seed_hash;
+use crate::thetafamily::common::binomial_bounds;
+use crate::thetafamily::common::constants::MAX_LG_K;
+use crate::thetafamily::common::constants::MAX_THETA;
+use crate::thetafamily::common::constants::MIN_LG_K;
+use crate::thetafamily::entry::HashView;
+use crate::thetafamily::entry::SketchView;
+use crate::thetafamily::entry::intersection::IntersectionState;
+use crate::thetafamily::entry::sketch_state::CompactSketchState;
+use crate::thetafamily::entry::sketch_state::ThetaFamilySketchMetadata;
+use crate::thetafamily::entry::union::UnionState;
+
+const NUM_STD_DEVS: f64 = 2.0;
+
+pub fn compute<A, B>(seed: u64, sketch_a: A, sketch_b: B) -> Result<JaccardSimilarity, Error>
+where
+    A: SketchView,
+    B: SketchView,
+{
+    let seed_hash = compute_seed_hash(seed, ErrorKind::InvalidArgument)?;
+    let (sketch_a_state, sketch_b_state) = match (
+        non_empty_count_and_theta(sketch_a.metadata()),
+        non_empty_count_and_theta(sketch_b.metadata()),
+    ) {
+        (None, None) => return Ok(JaccardSimilarity::exact(1.0)),
+        (None, _) | (_, None) => return Ok(JaccardSimilarity::exact(0.0)),
+        (Some(a), Some(b)) => (a, b),
+    };
+    let union = compute_union(seed, seed_hash, sketch_a, sketch_b)?;
+    if identical_sets(sketch_a_state, sketch_b_state, &union) {
+        return Ok(JaccardSimilarity::exact(1.0));
+    }
+
+    let union_count = union.retained_entries().len() as u64;
+    if union_count == 0 {
+        return Ok(JaccardSimilarity::new(0.0, 0.5, 1.0));
+    }
+
+    let mut intersection = IntersectionState::new(seed)?;
+    intersection.update(HashView(sketch_a), |_, _| {})?;
+    intersection.update(HashView(sketch_b), |_, _| {})?;
+    let intersection = intersection
+        .to_compact_sketch_state(false)
+        .expect("two intersection updates must produce a result");
+    let union_theta = union.theta();
+    let intersection_count = intersection
+        .retained_entries()
+        .iter()
+        .filter(|&&hash| hash < union_theta)
+        .count() as u64;
+
+    let estimate = intersection_count as f64 / union_count as f64;
+    if union_theta == MAX_THETA {
+        return Ok(JaccardSimilarity::exact(estimate));
+    }
+
+    let sampling_probability = union_theta as f64 / MAX_THETA as f64;
+    let adjustment = NUM_STD_DEVS * sampling_adjuster(sampling_probability);
+    Ok(JaccardSimilarity::new(
+        binomial_bounds::approximate_lower_bound_on_p(union_count, intersection_count, adjustment)?,
+        estimate,
+        binomial_bounds::approximate_upper_bound_on_p(union_count, intersection_count, adjustment)?,
+    ))
+}
+
+pub fn exactly_equal<A, B>(seed: u64, sketch_a: A, sketch_b: B) -> Result<bool, Error>
+where
+    A: SketchView,
+    B: SketchView,
+{
+    let seed_hash = compute_seed_hash(seed, ErrorKind::InvalidArgument)?;
+    let (sketch_a_state, sketch_b_state) = match (
+        non_empty_count_and_theta(sketch_a.metadata()),
+        non_empty_count_and_theta(sketch_b.metadata()),
+    ) {
+        (None, None) => return Ok(true),
+        (None, _) | (_, None) => return Ok(false),
+        (Some(a), Some(b)) => (a, b),
+    };
+    let union = compute_union(seed, seed_hash, sketch_a, sketch_b)?;
+    Ok(identical_sets(sketch_a_state, sketch_b_state, &union))
+}
+
+fn compute_union<A, B>(
+    seed: u64,
+    seed_hash: u16,
+    sketch_a: A,
+    sketch_b: B,
+) -> Result<CompactSketchState<u64>, Error>
+where
+    A: SketchView,
+    B: SketchView,
+{
+    let ThetaFamilySketchMetadata::NonEmpty {
+        seed_hash: a_seed_hash,
+        num_retained: a_num_retained,
+        ..
+    } = sketch_a.metadata()
+    else {
+        unreachable!("Jaccard union inputs are known to be non-empty")
+    };
+    let ThetaFamilySketchMetadata::NonEmpty {
+        seed_hash: b_seed_hash,
+        num_retained: b_num_retained,
+        ..
+    } = sketch_b.metadata()
+    else {
+        unreachable!("Jaccard union inputs are known to be non-empty")
+    };
+    check_seed_hash(seed_hash, a_seed_hash, "A", ErrorKind::InvalidArgument)?;
+    check_seed_hash(seed_hash, b_seed_hash, "B", ErrorKind::InvalidArgument)?;
+
+    let mut union = UnionState::new(
+        union_lg_k(a_num_retained, b_num_retained),
+        ResizeFactor::X8,
+        1.0,
+        seed,
+    )?;
+    union.update(HashView(sketch_a), |_, _| {})?;
+    union.update(HashView(sketch_b), |_, _| {})?;
+    Ok(union.to_compact_sketch_state(false))
+}
+
+/// Returns whether both sketches have the same retained keys and theta.
+///
+/// When the union retains no additional keys and preserves both input theta values, each input
+/// contains exactly the same retained key set represented by the union.
+fn identical_sets(
+    sketch_a: (usize, u64),
+    sketch_b: (usize, u64),
+    union: &CompactSketchState<u64>,
+) -> bool {
+    union.retained_entries().len() == sketch_a.0
+        && union.retained_entries().len() == sketch_b.0
+        && union.theta() == sketch_a.1
+        && union.theta() == sketch_b.1
+}
+
+fn non_empty_count_and_theta(metadata: ThetaFamilySketchMetadata) -> Option<(usize, u64)> {
+    match metadata {
+        ThetaFamilySketchMetadata::Empty => None,
+        ThetaFamilySketchMetadata::NonEmpty {
+            theta,
+            num_retained,
+            ..
+        } => Some((num_retained, theta)),
+    }
+}
+
+fn sampling_adjuster(sampling_probability: f64) -> f64 {
+    let adjustment = (1.0 - sampling_probability).sqrt();
+    if sampling_probability <= 0.5 {
+        adjustment
+    } else {
+        adjustment + (0.01 * (sampling_probability - 0.5))
+    }
+}
+
+fn union_lg_k(left_count: usize, right_count: usize) -> u8 {
+    let required_capacity = left_count.saturating_add(right_count).max(1);
+    let lg_k = usize::BITS - (required_capacity - 1).leading_zeros();
+    (lg_k as u8).clamp(MIN_LG_K, MAX_LG_K)
+}

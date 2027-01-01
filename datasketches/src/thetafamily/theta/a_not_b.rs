@@ -17,9 +17,9 @@
 
 //! Theta sketch set difference (`A and not B`).
 //!
-//! [`ThetaANotB`] computes the set difference of two Theta sketches: the keys retained in `A`
-//! that are not present in `B`. It shares its set-difference implementation with Tuple a-not-B;
-//! Theta entries carry no summary, so nothing needs to be combined.
+//! [`ThetaANotB`] computes the set difference of two Theta sketches: the keys retained in `A` that
+//! are not present in `B`. It shares its set-difference implementation with Tuple a-not-B; Theta
+//! entries carry no summary, so nothing needs to be combined.
 
 use crate::error::Error;
 use crate::error::ErrorKind;
@@ -27,7 +27,8 @@ use crate::hash::DEFAULT_UPDATE_SEED;
 use crate::hash::compute_seed_hash;
 use crate::theta::CompactThetaSketch;
 use crate::theta::ThetaSketchView;
-use crate::thetafamily::common::a_not_b;
+use crate::thetafamily::entry::HashView;
+use crate::thetafamily::entry::a_not_b;
 
 /// Set difference operator (`A and not B`) for Theta sketches.
 ///
@@ -58,11 +59,16 @@ pub struct ThetaANotB {
 
 impl Default for ThetaANotB {
     fn default() -> Self {
-        Self::with_seed(DEFAULT_UPDATE_SEED).unwrap()
+        Self::new()
     }
 }
 
 impl ThetaANotB {
+    /// Creates a set difference operator with the default seed.
+    pub fn new() -> Self {
+        Self::with_seed(DEFAULT_UPDATE_SEED).unwrap()
+    }
+
     /// Creates a new set difference operator for the given `seed`.
     ///
     /// # Errors
@@ -83,6 +89,7 @@ impl ThetaANotB {
     ///
     /// Returns an error if either non-trivial input has a seed hash that differs from this
     /// operator's seed.
+    #[doc(alias = "aNotB")]
     pub fn compute<'a, 'b>(
         &self,
         a: impl Into<ThetaSketchView<'a>>,
@@ -91,8 +98,7 @@ impl ThetaANotB {
     ) -> Result<CompactThetaSketch, Error> {
         let a = a.into();
         let b = b.into();
-        let compact_state = a_not_b::compute(self.seed_hash, a, b, ordered)?
-            .map_retained_entries(|entry| entry.hash());
+        let compact_state = a_not_b::compute(self.seed_hash, HashView(a), b, ordered)?;
         Ok(CompactThetaSketch::from_compact_state(compact_state))
     }
 }

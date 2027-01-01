@@ -30,7 +30,7 @@ pub struct AuxMap {
 
 /// Initial table sizes from datasketches-cpp:
 /// <https://github.com/apache/datasketches-cpp/blob/5a055521/hll/include/HllUtil.hpp>
-fn lg_aux_arr_ints(lg_config_k: u8) -> u8 {
+pub fn lg_aux_arr_ints(lg_config_k: u8) -> u8 {
     static LG_AUX_ARR_INTS: &[u8] = &[
         0, 2, 2, 2, 2, 2, 2, 3, 3, 3, // 0-9
         4, 4, 5, 5, 6, 7, 8, 9, 10, 11, // 10-19
@@ -49,6 +49,10 @@ impl AuxMap {
             entries: vec![Coupon::EMPTY; 1 << lg_size].into_boxed_slice(),
             count: 0,
         }
+    }
+
+    pub fn len(&self) -> usize {
+        self.count as usize
     }
 
     pub fn insert(&mut self, slot: u32, value: u8) {
@@ -124,34 +128,20 @@ impl AuxMap {
     fn grow(&mut self) {
         let new_lg_size = self.lg_size + 1;
         let new_size = 1 << new_lg_size;
-        let new_mask = (1 << new_lg_size) - 1;
-        let mut new_entries = vec![Coupon::EMPTY; new_size].into_boxed_slice();
-
-        for &entry in self.entries.iter() {
-            if !entry.is_empty() {
-                let slot = entry.slot();
-
-                let mut probe = slot & new_mask;
-                let start_position = probe;
-
-                loop {
-                    if new_entries[probe as usize].is_empty() {
-                        new_entries[probe as usize] = entry;
-                        break;
-                    }
-
-                    let stride = (slot >> new_lg_size) | 1;
-                    probe = (probe + stride) & new_mask;
-                    if probe == start_position {
-                        // Doubling capacity leaves room for every existing entry.
-                        unreachable!("AuxMap full; no empty slots");
-                    }
-                }
-            }
-        }
-
-        self.entries = new_entries;
+        let new_entries = vec![Coupon::EMPTY; new_size].into_boxed_slice();
+        let old_entries = std::mem::replace(&mut self.entries, new_entries);
         self.lg_size = new_lg_size;
+
+        let config_k_mask = (1 << self.lg_config_k) - 1;
+        for entry in old_entries {
+            if entry.is_empty() {
+                continue;
+            }
+            let FindResult::Empty(idx) = self.find(entry.slot() & config_k_mask) else {
+                unreachable!("duplicate slot in aux map");
+            };
+            self.entries[idx] = entry;
+        }
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (u32, u8)> + '_ {
@@ -171,94 +161,7 @@ impl AuxMap {
     }
 }
 
-pub struct AuxMapIter {
-    entries: std::vec::IntoIter<Coupon>,
-    config_k_mask: u32,
-}
-
-impl Iterator for AuxMapIter {
-    type Item = (u32, u8);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            match self.entries.next() {
-                Some(entry) if !entry.is_empty() => {
-                    let slot = entry.slot() & self.config_k_mask;
-                    let value = entry.value();
-                    return Some((slot, value));
-                }
-                Some(_) => continue,
-                None => return None,
-            }
-        }
-    }
-}
-
-impl IntoIterator for AuxMap {
-    type Item = (u32, u8);
-    type IntoIter = AuxMapIter;
-
-    fn into_iter(self) -> Self::IntoIter {
-        AuxMapIter {
-            entries: self.entries.into_vec().into_iter(),
-            config_k_mask: (1 << self.lg_config_k) - 1,
-        }
-    }
-}
-
 enum FindResult {
     Found(usize),
     Empty(usize),
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_aux_map_basic_operations() {
-        let mut map = AuxMap::new(10);
-
-        map.insert(10, 20);
-        map.insert(50, 30);
-        map.insert(100, 40);
-
-        assert_eq!(map.get(10), Some(20));
-        assert_eq!(map.get(50), Some(30));
-        assert_eq!(map.get(100), Some(40));
-        assert_eq!(map.get(999), None);
-
-        map.replace(50, 35);
-        assert_eq!(map.get(50), Some(35));
-    }
-
-    #[test]
-    fn test_aux_map_growth() {
-        let mut map = AuxMap::new(8);
-
-        map.insert(1, 15);
-        map.insert(2, 16);
-        map.insert(3, 17);
-        map.insert(4, 18);
-
-        assert_eq!(map.get(1), Some(15));
-        assert_eq!(map.get(2), Some(16));
-        assert_eq!(map.get(3), Some(17));
-        assert_eq!(map.get(4), Some(18));
-    }
-
-    #[test]
-    #[should_panic(expected = "already exists")]
-    fn test_aux_map_duplicate_insert() {
-        let mut map = AuxMap::new(10);
-        map.insert(10, 20);
-        map.insert(10, 30);
-    }
-
-    #[test]
-    #[should_panic(expected = "not found")]
-    fn test_aux_map_replace_missing() {
-        let mut map = AuxMap::new(10);
-        map.replace(999, 20);
-    }
 }

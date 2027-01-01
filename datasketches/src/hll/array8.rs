@@ -17,15 +17,17 @@
 
 use std::sync::OnceLock;
 
-use crate::codec::SketchBytes;
-use crate::codec::SketchSlice;
+use crate::codec::BytesReader;
+use crate::codec::BytesWriter;
 use crate::codec::assert::insufficient_data;
 use crate::common::NumStdDev;
+use crate::common::inv_pow2::inv_pow2;
 use crate::error::Error;
 use crate::hll::Coupon;
 use crate::hll::HllType;
 use crate::hll::array4::AUX_TOKEN;
 use crate::hll::array6::num_bytes_for_k;
+use crate::hll::array6::pack_registers;
 use crate::hll::estimator::EstimateState;
 use crate::hll::estimator::Estimator;
 use crate::hll::serialization::COUPON_SIZE_BYTES;
@@ -63,42 +65,59 @@ impl Array8 {
         }
     }
 
-    #[inline]
-    pub fn get(&self, slot: u32) -> u8 {
-        self.bytes[slot as usize]
-    }
-
-    #[inline]
-    fn put(&mut self, slot: u32, value: u8) {
-        self.bytes[slot as usize] = value;
-    }
-
-    pub fn update(&mut self, coupon: Coupon) {
-        let mask = (1 << self.lg_config_k) - 1;
-        self.update_register(coupon.slot() & mask, coupon.value());
-    }
-
-    pub fn update_coupons(&mut self, coupons: impl Iterator<Item = Coupon>) {
-        let mask = (1 << self.lg_config_k) - 1;
-        for coupon in coupons {
-            self.update_register(coupon.slot() & mask, coupon.value());
+    pub fn from_parts(
+        lg_config_k: u8,
+        bytes: Box<[u8]>,
+        num_zeros: u32,
+        estimator: Estimator,
+    ) -> Self {
+        Self {
+            lg_config_k,
+            bytes,
+            estimation: OnceLock::from(Estimation {
+                num_zeros,
+                estimator,
+            }),
         }
     }
 
-    #[inline]
-    fn update_register(&mut self, slot: u32, new_value: u8) {
-        let old_value = self.get(slot);
+    pub fn estimation_parts(&self) -> (u32, &Estimator) {
+        let est = self.estimation();
+        (est.num_zeros, &est.estimator)
+    }
 
-        if new_value > old_value {
-            if let Some(estimation) = self.estimation.get_mut() {
-                estimation
-                    .estimator
-                    .update(self.lg_config_k, old_value, new_value);
-                if old_value == 0 {
-                    estimation.num_zeros -= 1;
-                }
+    #[inline(always)]
+    pub fn update(&mut self, coupon: Coupon) {
+        let mask = self.bytes.len() - 1;
+        let register = &mut self.bytes[coupon.slot() as usize & mask];
+        let old_value = *register;
+        let new_value = coupon.value();
+        if new_value <= old_value {
+            return;
+        }
+
+        if let Some(estimation) = self.estimation.get_mut() {
+            estimation
+                .estimator
+                .update(self.lg_config_k, old_value, new_value);
+            estimation.num_zeros -= u32::from(old_value == 0);
+        }
+        *register = new_value;
+    }
+
+    // Keep the dense loop separate from the caller's list and set promotion code.
+    #[inline(never)]
+    pub fn update_coupons(&mut self, coupons: impl Iterator<Item = Coupon>) {
+        if self.estimation.get_mut().is_none() {
+            let mask = self.bytes.len() - 1;
+            for coupon in coupons {
+                let register = &mut self.bytes[coupon.slot() as usize & mask];
+                *register = (*register).max(coupon.value());
             }
-            self.put(slot, new_value);
+        } else {
+            for coupon in coupons {
+                self.update(coupon);
+            }
         }
     }
 
@@ -148,8 +167,8 @@ impl Array8 {
         &self.bytes
     }
 
-    pub fn num_registers(&self) -> usize {
-        1 << self.lg_config_k
+    pub fn lg_config_k(&self) -> u8 {
+        self.lg_config_k
     }
 
     pub fn estimate_state(&self) -> EstimateState {
@@ -195,8 +214,8 @@ impl Array8 {
         self.invalidate_estimator();
     }
 
-    /// Register values come from a separate hash word, so folding slot indices needs no
-    /// adjustment to the values. Merging independent histories invalidates HIP.
+    /// Register values come from a separate hash word, so folding slot indices needs no adjustment
+    /// to the values. Merging independent histories invalidates HIP.
     pub fn merge_array_with_downsample(&mut self, src: &[u8], src_lg_k: u8) {
         assert!(
             src_lg_k > self.lg_config_k,
@@ -222,20 +241,33 @@ impl Array8 {
     }
 
     fn rebuild_estimation(&self) -> Estimation {
-        let num_zeros = self.bytes.iter().filter(|&&v| v == 0).count() as u32;
+        const LANES: usize = 8;
 
+        // Every term is a power of two and `k <= 2^21`, so both sums are exact in `f64` and do not
+        // depend on the order of addition.
+        let mut num_zeros = 0u32;
+        let mut lanes = [0.0f64; LANES];
         let mut kxq0_sum = 0.0;
         let mut kxq1_sum = 0.0;
-
-        for &val in self.bytes.iter() {
-            if val == 0 {
-                kxq0_sum += 1.0;
-            } else if val < 32 {
-                kxq0_sum += 1.0 / (1u64 << val) as f64;
+        for block in self.bytes.chunks(128) {
+            num_zeros += u32::from(block.iter().map(|&value| u8::from(value == 0)).sum::<u8>());
+            if block.iter().fold(0, |acc, &value| acc | value) < 32 {
+                for values in block.chunks_exact(LANES) {
+                    for (lane, &value) in lanes.iter_mut().zip(values) {
+                        *lane += inv_pow2(value);
+                    }
+                }
             } else {
-                kxq1_sum += 1.0 / (1u64 << val) as f64;
+                for &value in block {
+                    if value < 32 {
+                        kxq0_sum += inv_pow2(value);
+                    } else {
+                        kxq1_sum += inv_pow2(value);
+                    }
+                }
             }
         }
+        kxq0_sum += lanes.iter().sum::<f64>();
 
         let mut estimator = Estimator::new(self.lg_config_k);
         estimator.restore_kxq(kxq0_sum, kxq1_sum);
@@ -247,7 +279,8 @@ impl Array8 {
     }
 
     pub fn deserialize_registers(
-        mut cursor: SketchSlice,
+        cursor: &mut BytesReader<'_>,
+        cur_min: u8,
         lg_config_k: u8,
         ooo: bool,
     ) -> Result<Self, Error> {
@@ -259,25 +292,18 @@ impl Array8 {
         let kxq0 = cursor.read_f64_le().map_err(insufficient_data("kxq0"))?;
         let kxq1 = cursor.read_f64_le().map_err(insufficient_data("kxq1"))?;
 
-        // Read num_at_cur_min (for Array8, this is num_zeros since cur_min=0)
-        let num_zeros = cursor
+        let num_at_cur_min = cursor
             .read_u32_le()
-            .map_err(insufficient_data("num_zeros"))?;
+            .map_err(insufficient_data("num_at_cur_min"))?;
         let aux_count = cursor
             .read_u32_le()
             .map_err(insufficient_data("aux_count"))?;
-        if num_zeros as usize > k || aux_count != 0 {
-            return Err(Error::deserial(
-                "HLL8 zero count must not exceed k and auxiliary count must be zero",
-            ));
+        if cur_min > 63 || num_at_cur_min as usize > k || aux_count != 0 {
+            return Err(Error::deserial("invalid HLL8 minimum or register counts"));
         }
-        let payload = cursor.remaining();
-        let registers = payload.get(..k).ok_or_else(|| {
-            Error::insufficient_data_of(
-                "HLL8 payload",
-                format_args!("expected {k} bytes, got {}", payload.len()),
-            )
-        })?;
+        let registers = cursor
+            .read_slice(k)
+            .map_err(insufficient_data("HLL8 payload"))?;
         if registers
             .chunks(256)
             .any(|block| block.iter().fold(0u8, |acc, &value| acc | value) > 63)
@@ -285,27 +311,27 @@ impl Array8 {
             return Err(Error::deserial("HLL8 register value exceeds 63"));
         }
 
+        // Older Java and C++ unions stored the actual minimum. Registers only increase,
+        // so a positive minimum rules out zeros even if its count is stale.
+        let num_zeros = if cur_min == 0 { num_at_cur_min } else { 0 };
         let estimator = Estimator::from_serialized(hip_accum, kxq0, kxq1, ooo);
-
-        Ok(Self {
+        Ok(Self::from_parts(
             lg_config_k,
-            bytes: registers.into(),
-            estimation: OnceLock::from(Estimation {
-                num_zeros,
-                estimator,
-            }),
-        })
+            registers.into(),
+            num_zeros,
+            estimator,
+        ))
     }
 
-    pub fn serialize(&self, lg_config_k: u8) -> Vec<u8> {
+    pub fn serialize(&self) -> Vec<u8> {
         let estimation = self.estimation();
-        let k = 1usize << lg_config_k;
+        let k = 1usize << self.lg_config_k;
         let total_size = HLL_PREAMBLE_SIZE + k;
-        let mut bytes = SketchBytes::with_capacity(total_size);
+        let mut bytes = BytesWriter::with_capacity(total_size);
 
         write_hll_preamble(
             &mut bytes,
-            lg_config_k,
+            self.lg_config_k,
             HllType::Hll8,
             0,
             estimation.num_zeros,
@@ -313,29 +339,29 @@ impl Array8 {
             &estimation.estimator,
         );
 
-        bytes.write(&self.bytes);
+        bytes.write_slice(&self.bytes);
 
         bytes.into_bytes()
     }
 
-    pub fn serialize_as(&self, lg_config_k: u8, hll_type: HllType) -> Vec<u8> {
+    pub fn serialize_as(&self, hll_type: HllType) -> Vec<u8> {
         match hll_type {
-            HllType::Hll4 => self.serialize_as_hll4(lg_config_k),
-            HllType::Hll6 => self.serialize_as_hll6(lg_config_k),
-            HllType::Hll8 => self.serialize(lg_config_k),
+            HllType::Hll4 => self.serialize_as_hll4(),
+            HllType::Hll6 => self.serialize_as_hll6(),
+            HllType::Hll8 => self.serialize(),
         }
     }
 
-    fn serialize_as_hll6(&self, lg_config_k: u8) -> Vec<u8> {
+    fn serialize_as_hll6(&self) -> Vec<u8> {
         let estimation = self.estimation();
-        let k = 1u32 << lg_config_k;
+        let k = 1u32 << self.lg_config_k;
         let num_bytes = num_bytes_for_k(k);
         let total_size = HLL_PREAMBLE_SIZE + num_bytes;
-        let mut bytes = SketchBytes::with_capacity(total_size);
+        let mut bytes = BytesWriter::with_capacity(total_size);
 
         write_hll_preamble(
             &mut bytes,
-            lg_config_k,
+            self.lg_config_k,
             HllType::Hll6,
             0,
             estimation.num_zeros,
@@ -343,22 +369,16 @@ impl Array8 {
             &estimation.estimator,
         );
 
-        for chunk in self.bytes.chunks_exact(4) {
-            let v0 = chunk[0].min(63);
-            let v1 = chunk[1].min(63);
-            let v2 = chunk[2].min(63);
-            let v3 = chunk[3].min(63);
-            bytes.write(&[v0 | (v1 << 6), (v1 >> 2) | (v2 << 4), (v2 >> 4) | (v3 << 2)]);
-        }
-        // Array6 reads and writes 16-bit windows and expects one trailing padding byte.
-        bytes.write_u8(0);
+        let mut bytes = bytes.into_bytes();
+        bytes.resize(total_size, 0);
+        pack_registers(&self.bytes, &mut bytes[HLL_PREAMBLE_SIZE..]);
 
-        bytes.into_bytes()
+        bytes
     }
 
-    fn serialize_as_hll4(&self, lg_config_k: u8) -> Vec<u8> {
+    fn serialize_as_hll4(&self) -> Vec<u8> {
         let estimation = self.estimation();
-        let k = 1usize << lg_config_k;
+        let k = 1usize << self.lg_config_k;
 
         let cur_min = self.bytes.iter().copied().min().unwrap_or(0);
         let mut num_at_cur_min = 0u32;
@@ -370,11 +390,11 @@ impl Array8 {
 
         let num_bytes = k >> 1;
         let total_size = HLL_PREAMBLE_SIZE + num_bytes + (aux_count * COUPON_SIZE_BYTES);
-        let mut bytes = SketchBytes::with_capacity(total_size);
+        let mut bytes = BytesWriter::with_capacity(total_size);
 
         write_hll_preamble(
             &mut bytes,
-            lg_config_k,
+            self.lg_config_k,
             HllType::Hll4,
             cur_min,
             num_at_cur_min,
@@ -382,388 +402,31 @@ impl Array8 {
             &estimation.estimator,
         );
 
-        for pair in self.bytes.chunks_exact(2) {
+        let mut bytes = bytes.into_bytes();
+        bytes.resize(HLL_PREAMBLE_SIZE + num_bytes, 0);
+        for (pair, out) in self
+            .bytes
+            .chunks_exact(2)
+            .zip(&mut bytes[HLL_PREAMBLE_SIZE..])
+        {
             let lo = (pair[0] - cur_min).min(AUX_TOKEN);
             let hi = (pair[1] - cur_min).min(AUX_TOKEN);
-            bytes.write_u8(lo | (hi << 4));
+            *out = lo | (hi << 4);
         }
 
         if aux_count > 0 {
             for (slot, &val) in self.bytes.iter().enumerate() {
                 if val - cur_min >= AUX_TOKEN {
-                    bytes.write_u32_le(Coupon::pack(slot as u32, val).raw());
+                    bytes.extend_from_slice(&Coupon::pack(slot as u32, val).raw().to_le_bytes());
                 }
             }
         }
 
-        bytes.into_bytes()
+        bytes
     }
 
     /// Returns an estimate of memory usage in bytes.
     pub fn estimated_size(&self) -> usize {
         self.bytes.len()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use googletest::assert_that;
-    use googletest::prelude::gt;
-    use googletest::prelude::is_finite;
-    use googletest::prelude::lt;
-
-    use super::*;
-    use crate::hll::Coupon;
-
-    #[test]
-    fn test_array8_basic() {
-        let arr = Array8::new(10); // 1024 buckets
-
-        assert_eq!(arr.get(0), 0);
-        assert_eq!(arr.get(100), 0);
-        assert_eq!(arr.get(1023), 0);
-    }
-
-    #[test]
-    fn test_get_set() {
-        let mut arr = Array8::new(4); // 16 slots
-
-        for slot in 0..16 {
-            arr.put(slot, (slot * 17) as u8);
-        }
-
-        for slot in 0..16 {
-            assert_eq!(arr.get(slot), (slot * 17) as u8);
-        }
-
-        arr.put(0, 0);
-        arr.put(1, 127);
-        arr.put(2, 255);
-
-        assert_eq!(arr.get(0), 0);
-        assert_eq!(arr.get(1), 127);
-        assert_eq!(arr.get(2), 255);
-    }
-
-    #[test]
-    fn test_update_basic() {
-        let mut arr = Array8::new(4);
-
-        arr.update(Coupon::pack(0, 5));
-        assert_eq!(arr.get(0), 5);
-
-        arr.update(Coupon::pack(0, 3));
-        assert_eq!(arr.get(0), 5);
-
-        arr.update(Coupon::pack(0, 42));
-        assert_eq!(arr.get(0), 42);
-
-        arr.update(Coupon::pack(1, 63));
-        assert_eq!(arr.get(1), 63);
-    }
-
-    #[test]
-    fn test_hip_estimator() {
-        let mut arr = Array8::new(10); // 1024 buckets
-
-        assert_eq!(arr.estimate(), 0.0);
-
-        for i in 0..10_000u32 {
-            arr.update(Coupon::from_value(i));
-        }
-
-        let estimate = arr.estimate();
-
-        assert_that!(estimate, gt(0.0));
-        assert_that!(estimate, is_finite());
-
-        assert_that!(estimate, gt(1_000.0));
-        assert_that!(estimate, lt(100_000.0));
-    }
-
-    #[test]
-    fn test_full_value_range() {
-        let mut arr = Array8::new(8); // 256 slots
-
-        for val in 0..=255u8 {
-            arr.put(val as u32, val);
-        }
-
-        for val in 0..=255u8 {
-            assert_eq!(arr.get(val as u32), val);
-        }
-    }
-
-    #[test]
-    fn test_high_value_direct() {
-        let mut arr = Array8::new(6); // 64 slots
-
-        // Direct storage accepts byte values beyond the six-bit coupon range.
-        let test_values = [16, 32, 64, 128, 200, 255];
-
-        for (slot, &value) in test_values.iter().enumerate() {
-            arr.put(slot as u32, value);
-            assert_eq!(arr.get(slot as u32), value);
-        }
-
-        for (slot, &value) in test_values.iter().enumerate() {
-            assert_eq!(arr.get(slot as u32), value);
-        }
-    }
-
-    #[test]
-    fn test_kxq_register_split() {
-        let mut arr = Array8::new(8); // 256 buckets
-
-        arr.update(Coupon::pack(0, 10)); // value < 32, goes to kxq0
-        arr.update(Coupon::pack(1, 50)); // value >= 32, goes to kxq1
-
-        // Initial kxq0 = 256 (all zeros = 1.0 each)
-        assert_that!(arr.estimation().estimator.kxq0(), lt(256.0));
-
-        // kxq1 should have a positive value (from 1/2^50)
-        assert_that!(arr.estimation().estimator.kxq1(), gt(0.0));
-        assert_that!(arr.estimation().estimator.kxq1(), lt(1e-10));
-    }
-
-    #[test]
-    fn test_values_access() {
-        let mut arr = Array8::new(4); // 16 slots
-
-        arr.put(0, 10);
-        arr.put(5, 25);
-        arr.put(15, 63);
-
-        let vals = arr.values();
-        assert_eq!(vals.len(), 16);
-        assert_eq!(vals[0], 10);
-        assert_eq!(vals[5], 25);
-        assert_eq!(vals[15], 63);
-        assert_eq!(vals[1], 0); // Untouched slot
-    }
-
-    #[test]
-    fn test_merge_array_same_lgk() {
-        let mut dst = Array8::new(4); // 16 slots
-        let mut src = Array8::new(4); // 16 slots
-
-        dst.put(0, 10);
-        dst.put(1, 20);
-        dst.put(2, 30);
-
-        src.put(1, 15); // Smaller than dst[1]=20, should keep 20
-        src.put(2, 35); // Larger than dst[2]=30, should update to 35
-        src.put(3, 40); // New value
-
-        dst.merge_array_same_lgk(src.values());
-
-        assert_eq!(dst.get(0), 10, "dst[0] unchanged");
-        assert_eq!(dst.get(1), 20, "dst[1] kept max value");
-        assert_eq!(dst.get(2), 35, "dst[2] updated to larger value");
-        assert_eq!(dst.get(3), 40, "dst[3] got new value");
-
-        // Bulk merges require composite estimation.
-        assert!(dst.estimation().estimator.uses_composite_estimate());
-
-        assert_eq!(dst.estimation().num_zeros, 12);
-    }
-
-    #[test]
-    fn test_merge_array_with_downsample() {
-        let mut dst = Array8::new(4);
-        dst.put(0, 10);
-        let mut src = Array8::new(5);
-        src.put(0, 5);
-        src.put(1, 20);
-        src.put(17, 15);
-        src.put(18, 30);
-
-        dst.merge_array_with_downsample(src.values(), 5);
-
-        assert_eq!(&dst.values()[..3], &[10, 20, 30]);
-        assert!(dst.estimation().estimator.uses_composite_estimate());
-    }
-
-    #[test]
-    #[should_panic(expected = "Source and destination must have same lg_k")]
-    fn test_merge_same_lgk_panics_on_size_mismatch() {
-        let mut dst = Array8::new(4); // 16 slots
-        let src = Array8::new(5); // 32 slots - wrong size!
-
-        dst.merge_array_same_lgk(src.values());
-    }
-
-    #[test]
-    #[should_panic(expected = "Source lg_k must be greater")]
-    fn test_merge_downsample_panics_if_not_downsampling() {
-        let mut dst = Array8::new(5); // 32 slots
-        let src = Array8::new(4); // 16 slots - can't upsample!
-
-        dst.merge_array_with_downsample(src.values(), 4);
-    }
-
-    #[test]
-    fn test_rebuild_estimation() {
-        let mut arr = Array8::new(4); // 16 slots
-
-        arr.put(0, 10);
-        arr.put(1, 20);
-        arr.put(2, 30);
-
-        arr.put(3, 31);
-        arr.put(4, 32);
-        arr.put(5, 63);
-        arr.invalidate_estimator();
-
-        let estimation = arr.estimation();
-        assert_eq!(estimation.num_zeros, 10);
-        assert_eq!(
-            estimation.estimator.kxq0(),
-            10.0 + 2_f64.powi(-10) + 2_f64.powi(-20) + 2_f64.powi(-30) + 2_f64.powi(-31)
-        );
-        assert_eq!(
-            estimation.estimator.kxq1(),
-            2_f64.powi(-32) + 2_f64.powi(-63)
-        );
-    }
-
-    #[test]
-    fn test_merge_preserves_max_semantics() {
-        let mut dst = Array8::new(4);
-        let mut src = Array8::new(4);
-
-        for i in 0..16 {
-            dst.put(i, i as u8);
-        }
-
-        for i in 0..16 {
-            src.put(i, (15 - i) as u8);
-        }
-
-        dst.merge_array_same_lgk(src.values());
-
-        for i in 0..16 {
-            let expected = (i as u8).max((15 - i) as u8);
-            assert_eq!(
-                dst.get(i),
-                expected,
-                "slot {} should be max({}, {}) = {}",
-                i,
-                i,
-                15 - i,
-                expected
-            );
-        }
-    }
-
-    #[test]
-    fn test_serialize_as_hll6_matches_array6_bytes() {
-        use crate::hll::HllSketch;
-
-        for lg_k in [4u8, 6, 8] {
-            let k = 1usize << lg_k;
-            let mut arr8 = Array8::new(lg_k);
-            let mut arr6 = crate::hll::array6::Array6::new(lg_k);
-            for slot in 0..k {
-                let val = ((slot * 7) % 64) as u8;
-                if val > 0 {
-                    let coupon = Coupon::pack(slot as u32, val);
-                    arr8.update(coupon);
-                    arr6.update(coupon);
-                }
-            }
-            assert_eq!(arr8.serialize_as(lg_k, HllType::Hll6), arr6.serialize(lg_k));
-
-            // Composite / out-of-order mode matches too.
-            arr8.invalidate_estimator();
-            arr6.restore_estimate_state(EstimateState::Composite);
-            assert_eq!(arr8.serialize_as(lg_k, HllType::Hll6), arr6.serialize(lg_k));
-
-            let decoded = HllSketch::deserialize(&arr8.serialize_as(lg_k, HllType::Hll6)).unwrap();
-            assert_eq!(decoded.estimate(), arr6.estimate());
-            assert_eq!(decoded.composite_estimate(), arr6.composite_estimate());
-        }
-    }
-
-    #[test]
-    fn test_serialize_as_hll4_handles_shifted_cur_min_and_multi_aux() {
-        use crate::hll::HllSketch;
-        use crate::hll::array4::Array4;
-
-        fn canonical_hll4_bytes(sketch: &HllSketch) -> Vec<u8> {
-            let mut bytes = sketch.serialize();
-            bytes[4] = 0;
-            let aux_start = HLL_PREAMBLE_SIZE + (1usize << (sketch.lg_config_k() - 1));
-            let mut aux: Vec<u32> = bytes[aux_start..]
-                .chunks_exact(4)
-                .map(|chunk| u32::from_le_bytes(chunk.try_into().unwrap()))
-                .collect();
-            aux.sort_unstable();
-            for (dst, coupon) in bytes[aux_start..].chunks_exact_mut(4).zip(aux) {
-                dst.copy_from_slice(&coupon.to_le_bytes());
-            }
-            bytes
-        }
-
-        fn assert_hll4_eq(actual: &HllSketch, expected: &HllSketch) {
-            assert_eq!(actual.lg_config_k(), expected.lg_config_k());
-            assert_eq!(actual.target_type(), expected.target_type());
-            assert_eq!(actual.is_empty(), expected.is_empty());
-            assert_eq!(canonical_hll4_bytes(actual), canonical_hll4_bytes(expected));
-        }
-
-        let lg_k = 4u8;
-        let k = 1usize << lg_k;
-        let mut arr8 = Array8::new(lg_k);
-        let mut arr4 = Array4::new(lg_k);
-
-        // Set cur_min = 5, boundary delta 14 (slot 2 -> 19), and three exceptions (slots 1, 7, 15).
-        let values = [5u8, 20, 19, 6, 5, 12, 8, 25, 9, 5, 18, 7, 11, 14, 15, 63];
-        assert_eq!(values.len(), k);
-        for (slot, &val) in values.iter().enumerate() {
-            let coupon = Coupon::pack(slot as u32, val);
-            arr8.update(coupon);
-            arr4.update(coupon);
-        }
-
-        let direct_bytes = arr8.serialize_as(lg_k, HllType::Hll4);
-        assert_eq!(direct_bytes[6], 5); // cur_min == 5
-        assert_eq!(
-            u32::from_le_bytes(direct_bytes[36..40].try_into().unwrap()),
-            3
-        );
-
-        let decoded = HllSketch::deserialize(&direct_bytes).unwrap();
-        let expected = HllSketch::from_mode(lg_k, crate::hll::mode::Mode::Array4(arr4.clone()));
-        assert_hll4_eq(&decoded, &expected);
-        assert_eq!(decoded.estimate(), expected.estimate());
-        assert_eq!(decoded.composite_estimate(), expected.composite_estimate());
-        for std_dev in [NumStdDev::One, NumStdDev::Two, NumStdDev::Three] {
-            assert_eq!(decoded.lower_bound(std_dev), expected.lower_bound(std_dev));
-            assert_eq!(decoded.upper_bound(std_dev), expected.upper_bound(std_dev));
-        }
-
-        // Composite / out-of-order state matches too.
-        arr8.invalidate_estimator();
-        arr4.restore_estimate_state(EstimateState::Composite);
-        let direct_ooo = arr8.serialize_as(lg_k, HllType::Hll4);
-        let decoded_ooo = HllSketch::deserialize(&direct_ooo).unwrap();
-        let expected_ooo = HllSketch::from_mode(lg_k, crate::hll::mode::Mode::Array4(arr4));
-        assert_hll4_eq(&decoded_ooo, &expected_ooo);
-        assert_eq!(decoded_ooo.estimate(), expected_ooo.estimate());
-        assert_eq!(
-            decoded_ooo.composite_estimate(),
-            expected_ooo.composite_estimate()
-        );
-        for std_dev in [NumStdDev::One, NumStdDev::Two, NumStdDev::Three] {
-            assert_eq!(
-                decoded_ooo.lower_bound(std_dev),
-                expected_ooo.lower_bound(std_dev)
-            );
-            assert_eq!(
-                decoded_ooo.upper_bound(std_dev),
-                expected_ooo.upper_bound(std_dev)
-            );
-        }
     }
 }

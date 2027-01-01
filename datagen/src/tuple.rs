@@ -18,7 +18,6 @@
 use std::io;
 use std::path::Path;
 
-use datasketches::tuple::DefaultUpdatePolicy;
 use datasketches::tuple::TupleSketchBuilder;
 
 use crate::N_STD;
@@ -26,9 +25,7 @@ use crate::write_snapshot;
 
 pub fn generate(output_dir: &Path) -> io::Result<()> {
     for n in N_STD {
-        let mut sketch = TupleSketchBuilder::new(DefaultUpdatePolicy::<i32>::default())
-            .build()
-            .unwrap();
+        let mut sketch = TupleSketchBuilder::default().build::<i32>().unwrap();
         for i in 0..n {
             sketch.update(i as i64, i as i32);
         }

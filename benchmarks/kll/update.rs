@@ -19,7 +19,9 @@ use std::hint::black_box;
 
 use benchmarks::Bencher;
 use benchmarks::Runner;
+use datasketches::kll::KllSketch;
 
+use super::support::DEFAULT_K;
 use super::support::build_sketch;
 use super::support::values;
 
@@ -29,6 +31,18 @@ fn update(bencher: Bencher, len: usize) {
 }
 
 pub fn register(runner: &mut Runner) {
+    for weight in [1_u64, 8, 64, 255, 256, 4096] {
+        runner.case(format!("kll::update::weighted/{weight}"), 50, |b| {
+            b.bench_local(|| {
+                let mut sketch = KllSketch::new(DEFAULT_K).unwrap();
+                for i in 0..50_000 {
+                    sketch.update_with_weight(black_box((i * 919_i64) % 4093), weight);
+                }
+                assert_eq!(sketch.total_weight(), 50_000 * weight);
+                sketch
+            });
+        });
+    }
     for &(len, rounds) in &[(1_000, 30_000), (10_000, 2_000), (100_000, 100)] {
         runner.case(format!("kll::update::update/{len:?}"), rounds, |b| {
             update(b, len)

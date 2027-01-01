@@ -18,29 +18,27 @@
 //! Canonical floating-point hash value wrappers.
 //!
 //! [`CanonicalFloat`] maps `f32` and `f64` values through a canonical `f64` bit pattern before
-//! hashing. Signed zero values hash the same, all NaN values use one canonical NaN bit pattern,
-//! and equal `f32`/`f64` values hash the same.
+//! hashing. Signed zero values hash the same, all NaN values use one canonical NaN bit pattern, and
+//! equal `f32`/`f64` values hash the same.
 
 use std::hash::Hash;
 use std::hash::Hasher;
 
-use crate::hash::value::HashStrategy;
-use crate::hash::value::Value;
-
 /// A floating-point value wrapper that uses canonical floating-point hashing.
 ///
-/// See the [module level documentation](super) for more.
-pub type CanonicalFloat<T> = Value<T, CanonicalFloatStrategy>;
+/// Equality compares the same canonical `f64` bit patterns used by [`Hash`]. Wrapped `-0.0` and
+/// `+0.0` compare equal, and all wrapped `NaN` values of the same type compare equal.
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy)]
+pub struct CanonicalFloat<T>(T);
 
-/// Hashing strategy for [`CanonicalFloat`].
-#[doc(hidden)]
-pub struct CanonicalFloatStrategy;
+impl_value_wrapper!(CanonicalFloat);
 
 /// Creates a canonical hashable value from an `f32` value.
 ///
-/// `f32` values are converted to `f64` before hashing. Values that are not exactly representable
-/// in `f32` may hash differently from the corresponding `f64` value. Signed zero values hash the
-/// same, and all NaN values use one canonical NaN bit pattern.
+/// `f32` values are converted to `f64` before hashing. Values that are not exactly representable in
+/// `f32` may hash differently from the corresponding `f64` value. Signed zero values hash the same,
+/// and all NaN values use one canonical NaN bit pattern.
 ///
 /// # Examples
 ///
@@ -48,6 +46,14 @@ pub struct CanonicalFloatStrategy;
 /// use datasketches::hash::value::calculate_hash;
 /// use datasketches::hash::value::canonical_float;
 ///
+/// assert_eq!(
+///     canonical_float::from_f32(-0.0),
+///     canonical_float::from_f32(0.0)
+/// );
+/// assert_eq!(
+///     canonical_float::from_f32(f32::NAN),
+///     canonical_float::from_f32(-f32::NAN)
+/// );
 /// assert_eq!(
 ///     calculate_hash(canonical_float::from_f32(0.0)),
 ///     calculate_hash(canonical_float::from_f32(-0.0))
@@ -77,6 +83,14 @@ pub fn from_f32(v: f32) -> CanonicalFloat<f32> {
 /// use datasketches::hash::value::canonical_float;
 ///
 /// assert_eq!(
+///     canonical_float::from_f64(-0.0),
+///     canonical_float::from_f64(0.0)
+/// );
+/// assert_eq!(
+///     canonical_float::from_f64(f64::NAN),
+///     canonical_float::from_f64(-f64::NAN)
+/// );
+/// assert_eq!(
 ///     calculate_hash(canonical_float::from_f64(0.0)),
 ///     calculate_hash(canonical_float::from_f64(-0.0))
 /// );
@@ -94,27 +108,45 @@ pub fn from_f64(v: f64) -> CanonicalFloat<f64> {
     CanonicalFloat::new(v)
 }
 
-impl HashStrategy<f32> for CanonicalFloatStrategy {
-    #[inline(always)]
-    fn hash<H: Hasher>(value: &f32, state: &mut H) {
-        let value = *value as f64;
-        let canonical_value = from_f64(value);
-        canonical_value.hash(state);
+#[inline(always)]
+fn canonical_bits(value: f64) -> u64 {
+    if value.is_nan() {
+        // Canonical NaN used by datasketches-java via Double.doubleToLongBits().
+        0x7ff8000000000000u64
+    } else {
+        // Adding positive zero maps -0.0 to +0.0 under roundTiesToEven.
+        (value + 0.0).to_bits()
     }
 }
 
-impl HashStrategy<f64> for CanonicalFloatStrategy {
+impl PartialEq for CanonicalFloat<f32> {
     #[inline(always)]
-    fn hash<H: Hasher>(value: &f64, state: &mut H) {
-        let canonical = if value.is_nan() {
-            // Canonical NaN used by datasketches-java via Double.doubleToLongBits().
-            0x7ff8000000000000u64
-        } else {
-            // -0.0 + 0.0 == +0.0 under IEEE754 roundTiesToEven rounding mode,
-            // which Rust guarantees. Thus, by adding a positive zero we
-            // canonicalize signed zero without any branches in one instruction.
-            (value + 0.0).to_bits()
-        };
-        canonical.hash(state);
+    fn eq(&self, other: &Self) -> bool {
+        canonical_bits(f64::from(self.0)) == canonical_bits(f64::from(other.0))
+    }
+}
+
+impl Eq for CanonicalFloat<f32> {}
+
+impl Hash for CanonicalFloat<f32> {
+    #[inline(always)]
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        canonical_bits(f64::from(self.0)).hash(state);
+    }
+}
+
+impl PartialEq for CanonicalFloat<f64> {
+    #[inline(always)]
+    fn eq(&self, other: &Self) -> bool {
+        canonical_bits(self.0) == canonical_bits(other.0)
+    }
+}
+
+impl Eq for CanonicalFloat<f64> {}
+
+impl Hash for CanonicalFloat<f64> {
+    #[inline(always)]
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        canonical_bits(self.0).hash(state);
     }
 }

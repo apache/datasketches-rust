@@ -20,8 +20,7 @@ use datasketches::hll::HllType;
 use datasketches::hll::HllUnion;
 use googletest::assert_that;
 use googletest::prelude::near;
-
-const HLL_TYPES: [HllType; 3] = [HllType::Hll4, HllType::Hll6, HllType::Hll8];
+use tests_integration::HLL_TYPES;
 
 fn make_sketch(hll_type: HllType, values: impl Iterator<Item = u64>) -> HllSketch {
     let mut sketch = HllSketch::new(11, hll_type).unwrap();

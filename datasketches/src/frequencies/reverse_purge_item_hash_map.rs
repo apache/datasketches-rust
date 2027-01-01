@@ -17,8 +17,8 @@
 
 //! Reverse purge hash map for generic items.
 //!
-//! This linear-probing hash map supports a reverse purge operation that removes
-//! keys with non-positive counts by scanning clusters from the back to the front.
+//! This linear-probing hash map supports a reverse purge operation that removes keys with
+//! non-positive counts by scanning clusters from the back to the front.
 
 use std::borrow::Borrow;
 use std::hash::Hash;
@@ -46,6 +46,24 @@ impl<T> ReversePurgeItemHashMap<T> {
     pub fn num_active(&self) -> usize {
         self.num_active
     }
+
+    /// Returns the log2 of the underlying array length.
+    pub fn lg_length(&self) -> u8 {
+        self.lg_length
+    }
+
+    /// Returns active keys and values in storage order.
+    pub fn active_entries(&self) -> Vec<(&T, u64)> {
+        let mut entries = Vec::with_capacity(self.num_active);
+        for i in 0..self.keys.len() {
+            if self.states[i] > 0 {
+                if let Some(key) = self.keys[i].as_ref() {
+                    entries.push((key, self.values[i]));
+                }
+            }
+        }
+        entries
+    }
 }
 
 impl<T: Eq + Hash> ReversePurgeItemHashMap<T> {
@@ -68,8 +86,8 @@ impl<T: Eq + Hash> ReversePurgeItemHashMap<T> {
 
     /// Returns the value for `key`, or zero if the key is not present.
     ///
-    /// The key may be any borrowed form of `T` (e.g. `&str` for a `String` map),
-    /// matching the `HashMap::get` convention.
+    /// The key may be any borrowed form of `T` (e.g. `&str` for a `String` map), matching the
+    /// `HashMap::get` convention.
     pub fn get<Q>(&self, key: &Q) -> u64
     where
         T: Borrow<Q>,
@@ -85,14 +103,7 @@ impl<T: Eq + Hash> ReversePurgeItemHashMap<T> {
     /// Adds `adjust_amount` to the value for `key`, inserting if absent.
     pub fn adjust_or_put_value(&mut self, key: T, adjust_amount: u64) {
         let (probe, drift) = self.find_probe_or_empty(&key);
-        if self.states[probe] == 0 {
-            self.keys[probe] = Some(key);
-            self.values[probe] = adjust_amount;
-            self.states[probe] = drift as u16;
-            self.num_active += 1;
-        } else {
-            self.values[probe] += adjust_amount;
-        }
+        self.adjust_at_probe(probe, drift, adjust_amount, || key);
     }
 
     /// Adds `adjust_amount` to the value for a borrowed `key`, inserting if absent.
@@ -102,8 +113,18 @@ impl<T: Eq + Hash> ReversePurgeItemHashMap<T> {
         Q: Eq + Hash + ToOwned<Owned = T> + ?Sized,
     {
         let (probe, drift) = self.find_probe_or_empty(key);
+        self.adjust_at_probe(probe, drift, adjust_amount, || key.to_owned());
+    }
+
+    fn adjust_at_probe(
+        &mut self,
+        probe: usize,
+        drift: usize,
+        adjust_amount: u64,
+        make_key: impl FnOnce() -> T,
+    ) {
         if self.states[probe] == 0 {
-            self.keys[probe] = Some(key.to_owned());
+            self.keys[probe] = Some(make_key());
             self.values[probe] = adjust_amount;
             self.states[probe] = drift as u16;
             self.num_active += 1;
@@ -207,11 +228,6 @@ impl<T: Eq + Hash> ReversePurgeItemHashMap<T> {
         self.keys.len()
     }
 
-    /// Returns the log2 of the underlying array length.
-    pub fn lg_length(&self) -> u8 {
-        self.lg_length
-    }
-
     /// Returns the maximum number of keys before a purge or resize.
     pub fn capacity(&self) -> usize {
         self.load_threshold
@@ -222,19 +238,6 @@ impl<T: Eq + Hash> ReversePurgeItemHashMap<T> {
         self.keys.capacity() * size_of::<Option<T>>()
             + self.values.capacity() * size_of::<u64>()
             + self.states.capacity() * size_of::<u16>()
-    }
-
-    /// Returns active keys and values in storage order.
-    pub fn active_entries(&self) -> Vec<(&T, u64)> {
-        let mut entries = Vec::with_capacity(self.num_active);
-        for i in 0..self.keys.len() {
-            if self.states[i] > 0 {
-                if let Some(key) = self.keys[i].as_ref() {
-                    entries.push((key, self.values[i]));
-                }
-            }
-        }
-        entries
     }
 
     /// Returns an iterator over active keys and values.

@@ -23,9 +23,8 @@ use googletest::prelude::each;
 use googletest::prelude::eq;
 use googletest::prelude::ge;
 use googletest::prelude::le;
-
-use super::ReqF64;
-use super::req_f64;
+use tests_integration::ReqF64;
+use tests_integration::req_f64;
 
 #[test]
 fn iterator_weights_sum_to_n_and_items_are_in_range() {

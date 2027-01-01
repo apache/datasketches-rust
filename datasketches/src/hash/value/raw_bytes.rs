@@ -20,19 +20,29 @@
 //! [`RawBytes`] hashes byte slices as their contents and strings as UTF-8 bytes, without length
 //! prefixes or terminators.
 
+use std::hash::Hash;
 use std::hash::Hasher;
-
-use crate::hash::value::HashStrategy;
-use crate::hash::value::Value;
 
 /// A byte or string value wrapper that hashes raw bytes.
 ///
 /// See the [module level documentation](super) for more.
-pub type RawBytes<T> = Value<T, RawBytesStrategy>;
+///
+/// # Examples
+///
+/// ```
+/// use datasketches::hash::value::calculate_hash;
+/// use datasketches::hash::value::raw_bytes::RawBytes;
+///
+/// let hash = calculate_hash(RawBytes::new("abc"));
+/// assert_eq!(calculate_hash(RawBytes::new(b"abc")), hash);
+/// assert_eq!(calculate_hash(RawBytes::new([b'a', b'b', b'c'])), hash);
+/// assert_eq!(calculate_hash(RawBytes::new(&String::from("abc"))), hash);
+/// ```
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy)]
+pub struct RawBytes<T>(T);
 
-/// Hashing strategy for [`RawBytes`].
-#[doc(hidden)]
-pub struct RawBytesStrategy;
+impl_value_wrapper!(RawBytes);
 
 /// Creates a raw-byte hashable value from a byte vector.
 ///
@@ -122,20 +132,18 @@ pub fn from_str(v: &str) -> RawBytes<&str> {
     RawBytes::new(v)
 }
 
-macro_rules! impl_raw_bytes {
-    ($t:ty, |$v:ident| $as_slice:expr) => {
-        impl HashStrategy<$t> for RawBytesStrategy {
-            #[inline(always)]
-            fn hash<H: Hasher>(value: &$t, state: &mut H) {
-                let $v = value;
-                let slice = $as_slice;
-                state.write(slice);
-            }
-        }
-    };
+impl<T: AsRef<[u8]>> PartialEq for RawBytes<T> {
+    #[inline(always)]
+    fn eq(&self, other: &Self) -> bool {
+        self.0.as_ref() == other.0.as_ref()
+    }
 }
 
-impl_raw_bytes!(Vec<u8>, |v| v.as_slice());
-impl_raw_bytes!(&[u8], |v| v);
-impl_raw_bytes!(String, |v| v.as_bytes());
-impl_raw_bytes!(&str, |v| v.as_bytes());
+impl<T: AsRef<[u8]>> Eq for RawBytes<T> {}
+
+impl<T: AsRef<[u8]>> Hash for RawBytes<T> {
+    #[inline(always)]
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        state.write(self.0.as_ref());
+    }
+}

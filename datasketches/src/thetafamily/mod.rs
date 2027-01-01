@@ -15,7 +15,13 @@
 // specific language governing permissions and limitations
 // under the License.
 
+#[cfg(feature = "aod")]
+pub mod aod;
+#[cfg(feature = "aos")]
+pub mod aos;
 mod common;
+#[cfg(any(feature = "aos", feature = "theta", feature = "tuple"))]
+mod entry;
 #[cfg(feature = "theta")]
 pub mod theta;
 #[cfg(feature = "tuple")]

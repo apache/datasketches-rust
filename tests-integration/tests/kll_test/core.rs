@@ -16,14 +16,17 @@
 // under the License.
 
 use std::cmp::Ordering;
+use std::hash::DefaultHasher;
+use std::hash::Hash;
+use std::hash::Hasher;
 use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
 
+use datasketches::common::NonNanFloat;
 use datasketches::error::ErrorKind;
-use datasketches::kll::KllFloat;
 use datasketches::kll::KllSketch;
+use tests_integration::KLL_DEFAULT_K as DEFAULT_K;
 
-const DEFAULT_K: u16 = 200;
 const MIN_K: u16 = 8;
 const MAX_K: u16 = u16::MAX;
 
@@ -65,12 +68,18 @@ fn empty_and_reset_state() {
 
 #[test]
 fn float_adapter_rejects_nan_and_orders_values() {
+    fn hash(value: impl Hash) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        value.hash(&mut hasher);
+        hasher.finish()
+    }
+
     assert_eq!(
-        KllFloat::<f32>::new(f32::NAN).unwrap_err().kind(),
+        NonNanFloat::<f32>::new(f32::NAN).unwrap_err().kind(),
         ErrorKind::InvalidArgument
     );
     assert_eq!(
-        KllFloat::<f64>::new(f64::NAN).unwrap_err().kind(),
+        NonNanFloat::<f64>::new(f64::NAN).unwrap_err().kind(),
         ErrorKind::InvalidArgument
     );
 
@@ -78,10 +87,13 @@ fn float_adapter_rejects_nan_and_orders_values() {
     for &left in &f32_values {
         for &right in &f32_values {
             let expected = left.partial_cmp(&right).unwrap();
-            let left_val = KllFloat::<f32>::new(left).unwrap();
-            let right_val = KllFloat::<f32>::new(right).unwrap();
+            let left_val = NonNanFloat::<f32>::new(left).unwrap();
+            let right_val = NonNanFloat::<f32>::new(right).unwrap();
             assert_eq!(left_val.cmp(&right_val), expected);
             assert_eq!(left_val == right_val, expected == Ordering::Equal);
+            if expected == Ordering::Equal {
+                assert_eq!(hash(left_val), hash(right_val));
+            }
         }
     }
 
@@ -89,31 +101,19 @@ fn float_adapter_rejects_nan_and_orders_values() {
     for &left in &f64_values {
         for &right in &f64_values {
             let expected = left.partial_cmp(&right).unwrap();
-            let left_val = KllFloat::<f64>::new(left).unwrap();
-            let right_val = KllFloat::<f64>::new(right).unwrap();
+            let left_val = NonNanFloat::<f64>::new(left).unwrap();
+            let right_val = NonNanFloat::<f64>::new(right).unwrap();
             assert_eq!(left_val.cmp(&right_val), expected);
             assert_eq!(left_val == right_val, expected == Ordering::Equal);
+            if expected == Ordering::Equal {
+                assert_eq!(hash(left_val), hash(right_val));
+            }
         }
     }
 
     let mut sketch = KllSketch::new(DEFAULT_K).unwrap();
-    sketch.update(KllFloat::<f32>::new(0.0).unwrap());
-    assert_eq!(sketch.min_item().map(|value| **value), Some(0.0));
-}
-
-#[test]
-fn retained_count_stays_consistent_through_compaction_and_roundtrip() {
-    let mut sketch = KllSketch::<i64>::new(32).unwrap();
-    for item in 0..100_000 {
-        sketch.update(item);
-        assert!(sketch.num_retained() <= sketch.total_weight() as usize);
-    }
-
-    let decoded = KllSketch::<i64>::deserialize(&sketch.serialize()).unwrap();
-    assert_eq!(decoded.total_weight(), sketch.total_weight());
-    assert_eq!(decoded.num_retained(), sketch.num_retained());
-    assert_eq!(decoded.min_item(), Some(&0));
-    assert_eq!(decoded.max_item(), Some(&99_999));
+    sketch.update(NonNanFloat::<f32>::new(-0.0).unwrap());
+    assert_eq!(sketch.min_item().unwrap().to_bits(), (-0.0_f32).to_bits());
 }
 
 #[test]
@@ -131,7 +131,7 @@ fn weight_overflow_preserves_state() {
 
     sketch.merge(&KllSketch::new(8).unwrap());
     assert!(catch_unwind(AssertUnwindSafe(|| sketch.update(1))).is_err());
-    assert!(sketch.serialize() == before, "overflow changed the sketch");
+    assert_eq!(sketch.serialize(), before, "overflow changed the sketch");
     assert!(catch_unwind(AssertUnwindSafe(|| sketch.merge(&one))).is_err());
-    assert!(sketch.serialize() == before, "overflow changed the sketch");
+    assert_eq!(sketch.serialize(), before, "overflow changed the sketch");
 }

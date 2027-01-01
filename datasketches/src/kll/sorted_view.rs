@@ -19,6 +19,11 @@ use std::cmp::Ordering;
 use std::fmt;
 
 use crate::common::SearchCriteria;
+use crate::common::quantile::SortedViewEntry as Entry;
+use crate::common::quantile::accumulate_weights;
+use crate::common::quantile::pmf_from_cdf;
+use crate::common::quantile::validate_rank;
+use crate::common::quantile::validate_split_points;
 use crate::error::Error;
 
 /// An owned, sorted snapshot of a KLL sketch.
@@ -42,23 +47,13 @@ impl<T: fmt::Debug> fmt::Debug for SortedView<T> {
     }
 }
 
-#[derive(Debug, Clone)]
-struct Entry<T> {
-    item: T,
-    cumulative_weight: u64,
-}
-
 impl<T: Clone + Ord> SortedView<T> {
     fn from_weighted_sorted(entries: Vec<Entry<T>>, extrema: Option<(&T, &T)>) -> Self {
         let mut entries = match extrema {
             Some((min_item, max_item)) => include_extrema(entries, min_item, max_item),
             None => entries,
         };
-        let mut total_weight = 0u64;
-        for entry in &mut entries {
-            total_weight += entry.cumulative_weight;
-            entry.cumulative_weight = total_weight;
-        }
+        let total_weight = accumulate_weights(&mut entries);
         Self {
             entries,
             total_weight,
@@ -72,16 +67,36 @@ impl<T: Clone + Ord> SortedView<T> {
 
     /// Returns the number of weighted entries in the view.
     ///
-    /// When compaction has discarded the stream minimum or maximum, the view inserts the missing
-    /// extrema with unit weight, so `len` may exceed
+    /// When compaction has discarded the stream minimum or maximum, the view
+    /// inserts the missing extrema with unit weight, so `len` may exceed
     /// [`KllSketch::num_retained`](super::KllSketch::num_retained) by up to `2`.
+    #[doc(alias = "getNumRetained")]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
     /// Returns the total stream weight represented by the view.
+    #[doc(alias = "getN")]
     pub fn total_weight(&self) -> u64 {
         self.total_weight
+    }
+
+    /// Returns the items and their individual weights in nondecreasing order.
+    ///
+    /// Equal items may appear more than once. The weights include any adjustments for missing
+    /// stream extrema and sum to [`Self::total_weight`].
+    #[must_use = "iterators are lazy and do nothing unless consumed"]
+    pub fn iter(&self) -> impl Iterator<Item = (&T, u64)> {
+        let mut previous = 0;
+        self.entries.iter().map(move |entry| {
+            let weight = entry.cumulative_weight - previous;
+            previous = entry.cumulative_weight;
+            (&entry.item, weight)
+        })
+    }
+
+    pub(crate) fn into_entries(self) -> Vec<Entry<T>> {
+        self.entries
     }
 
     /// Returns the approximate normalized rank of `item`.
@@ -110,24 +125,24 @@ impl<T: Clone + Ord> SortedView<T> {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`, even if the view is
-    /// empty.
+    /// Returns `InvalidArgument` if `rank` is NaN or outside `[0.0, 1.0]`,
+    /// even if the view is empty.
     pub fn quantile(&self, rank: f64, criteria: SearchCriteria) -> Result<Option<T>, Error> {
-        if !(0.0..=1.0).contains(&rank) {
-            return Err(Error::invalid_argument(format!(
-                "rank must be in [0.0, 1.0], got {rank}"
-            )));
-        }
+        validate_rank(rank)?;
+        Ok(self.quantile_at_valid_rank(rank, criteria))
+    }
+
+    pub(super) fn quantile_at_valid_rank(&self, rank: f64, criteria: SearchCriteria) -> Option<T> {
         if self.is_empty() {
-            return Ok(None);
+            return None;
         }
 
         // Large stream weights can lose precision in `f64`, so keep the exact endpoints.
         if rank == 0.0 {
-            return Ok(Some(self.entries[0].item.clone()));
+            return Some(self.entries[0].item.clone());
         }
         if rank == 1.0 {
-            return Ok(Some(self.entries[self.entries.len() - 1].item.clone()));
+            return Some(self.entries[self.entries.len() - 1].item.clone());
         }
 
         let weight = if criteria == SearchCriteria::Inclusive {
@@ -141,9 +156,21 @@ impl<T: Clone + Ord> SortedView<T> {
             upper_bound_by_weight(&self.entries, weight)
         };
 
-        Ok(Some(
-            self.entries[index.min(self.entries.len() - 1)].item.clone(),
-        ))
+        Some(self.entries[index.min(self.entries.len() - 1)].item.clone())
+    }
+
+    pub(super) fn quantiles_at_valid_ranks(
+        &self,
+        ranks: &[f64],
+        criteria: SearchCriteria,
+    ) -> Vec<T> {
+        ranks
+            .iter()
+            .map(|&rank| {
+                self.quantile_at_valid_rank(rank, criteria)
+                    .expect("checked non-empty view")
+            })
+            .collect()
     }
 
     /// Returns approximate quantiles for all `ranks`.
@@ -154,31 +181,21 @@ impl<T: Clone + Ord> SortedView<T> {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`, even if the view is
-    /// empty.
+    /// Returns `InvalidArgument` if any rank is NaN or outside `[0.0, 1.0]`,
+    /// even if the view is empty.
     pub fn quantiles(
         &self,
         ranks: &[f64],
         criteria: SearchCriteria,
     ) -> Result<Option<Vec<T>>, Error> {
-        for &rank in ranks {
-            if !(0.0..=1.0).contains(&rank) {
-                return Err(Error::invalid_argument(format!(
-                    "rank must be in [0.0, 1.0], got {rank}"
-                )));
-            }
-        }
+        ranks.iter().copied().try_for_each(validate_rank)?;
         if self.is_empty() {
             return Ok(None);
         }
-        let quantiles = ranks
-            .iter()
-            .map(|&rank| {
-                self.quantile(rank, criteria)
-                    .map(|quantile| quantile.expect("checked non-empty view"))
-            })
-            .collect::<Result<_, _>>()?;
-        Ok(Some(quantiles))
+        if ranks.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        Ok(Some(self.quantiles_at_valid_ranks(ranks, criteria)))
     }
 
     /// Returns the approximate cumulative distribution over `split_points`.
@@ -188,23 +205,34 @@ impl<T: Clone + Ord> SortedView<T> {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if the split points are not strictly increasing, even if the view
-    /// is empty.
+    /// Returns `InvalidArgument` if the split points are not strictly increasing,
+    /// even if the view is empty.
     pub fn cdf(
         &self,
         split_points: &[T],
         criteria: SearchCriteria,
     ) -> Result<Option<Vec<f64>>, Error> {
-        check_split_points(split_points)?;
+        validate_split_points(split_points)?;
         if self.is_empty() {
             return Ok(None);
         }
+        if split_points.is_empty() {
+            return Ok(Some(vec![1.0]));
+        }
+        Ok(Some(self.cdf_at_valid_split_points(split_points, criteria)))
+    }
+
+    pub(super) fn cdf_at_valid_split_points(
+        &self,
+        split_points: &[T],
+        criteria: SearchCriteria,
+    ) -> Vec<f64> {
         let mut ranks = Vec::with_capacity(split_points.len() + 1);
         for item in split_points {
             ranks.push(self.rank(item, criteria).expect("checked non-empty view"));
         }
         ranks.push(1.0);
-        Ok(Some(ranks))
+        ranks
     }
 
     /// Returns the approximate probability mass over `split_points`.
@@ -214,20 +242,14 @@ impl<T: Clone + Ord> SortedView<T> {
     ///
     /// # Errors
     ///
-    /// Returns `InvalidArgument` if the split points are not strictly increasing, even if the view
-    /// is empty.
+    /// Returns `InvalidArgument` if the split points are not strictly increasing,
+    /// even if the view is empty.
     pub fn pmf(
         &self,
         split_points: &[T],
         criteria: SearchCriteria,
     ) -> Result<Option<Vec<f64>>, Error> {
-        let Some(mut buckets) = self.cdf(split_points, criteria)? else {
-            return Ok(None);
-        };
-        for index in (1..buckets.len()).rev() {
-            buckets[index] -= buckets[index - 1];
-        }
-        Ok(Some(buckets))
+        Ok(self.cdf(split_points, criteria)?.map(pmf_from_cdf))
     }
 }
 
@@ -271,10 +293,9 @@ pub fn build_sorted_view<T: Clone + Ord>(
     SortedView::from_weighted_sorted(runs.pop().unwrap_or_default(), extrema)
 }
 
-/// Transfers one unit of weight from the nearest retained neighbor to each missing stream
-/// extremum, matching `datasketches-java` (`IncludeMinMax`) and `datasketches-cpp`
-/// (`quantiles_sorted_view`) while replacing unit-weight neighbors in place so every entry keeps
-/// positive weight.
+/// Transfers one unit of weight from the nearest retained neighbor to each missing stream extremum,
+/// matching `datasketches-java` (`IncludeMinMax`) and `datasketches-cpp` (`quantiles_sorted_view`)
+/// while replacing unit-weight neighbors in place so every entry keeps positive weight.
 fn include_extrema<T: Clone + Ord>(
     mut entries: Vec<Entry<T>>,
     min_item: &T,
@@ -353,18 +374,6 @@ fn merge_sorted_entries<T: Ord>(left: Vec<Entry<T>>, right: Vec<Entry<T>>) -> Ve
     merged.extend(left);
     merged.extend(right);
     merged
-}
-
-fn check_split_points<T: Ord>(split_points: &[T]) -> Result<(), Error> {
-    for (index, pair) in split_points.windows(2).enumerate() {
-        if pair[0].cmp(&pair[1]) != Ordering::Less {
-            return Err(Error::invalid_argument(format!(
-                "split points at indices {index} and {} must be strictly increasing",
-                index + 1
-            )));
-        }
-    }
-    Ok(())
 }
 
 fn lower_bound<T: Ord>(entries: &[Entry<T>], item: &T) -> usize {

@@ -23,6 +23,11 @@ use datasketches::hll::HllSketch;
 use datasketches::hll::HllType;
 use datasketches::hll::HllUnion;
 
+use super::LG_K;
+use super::bench_estimate;
+
+const PARTIALS: usize = 64;
+
 fn partials(lg_k: u8, count: usize, rows: usize) -> Vec<HllSketch> {
     (0..count)
         .map(|partial| {
@@ -33,6 +38,42 @@ fn partials(lg_k: u8, count: usize, rows: usize) -> Vec<HllSketch> {
             sketch
         })
         .collect()
+}
+
+fn register_merges(runner: &mut Runner, rows: usize, memory_rounds: usize, wire_rounds: usize) {
+    let distinct = PARTIALS * rows;
+    runner.case(
+        format!("hll::union::memory/{PARTIALS}x{rows}"),
+        memory_rounds,
+        |b| {
+            let sketches = partials(LG_K, PARTIALS, rows);
+            bench_estimate(b, distinct, || {
+                let mut union = HllUnion::new(LG_K).unwrap();
+                for sketch in black_box(&sketches) {
+                    union.update(sketch);
+                }
+                union.estimate()
+            });
+        },
+    );
+    // Encode once per repetition and decode the partials in every round.
+    runner.case(
+        format!("hll::union::serialized/{PARTIALS}x{rows}"),
+        wire_rounds,
+        |b| {
+            let inputs: Vec<_> = partials(LG_K, PARTIALS, rows)
+                .iter()
+                .map(HllSketch::serialize)
+                .collect();
+            bench_estimate(b, distinct, || {
+                let mut union = HllUnion::new(LG_K).unwrap();
+                for bytes in black_box(&inputs) {
+                    union.update(&HllSketch::deserialize(bytes).unwrap());
+                }
+                union.estimate()
+            });
+        },
+    );
 }
 
 fn empty_from_dense(bencher: Bencher, lg_k: u8) {
@@ -108,6 +149,8 @@ fn downsampled_dense_partials(bencher: Bencher, lg_k: u8) {
 }
 
 pub fn register(runner: &mut Runner) {
+    register_merges(runner, 100, 16_000, 12_000);
+    register_merges(runner, 100_000, 13_000, 5_500);
     for &(lg_k, rounds) in &[(12, 2_000_000), (18, 70_000)] {
         runner.case(
             format!("hll::union::empty_from_dense/{lg_k:?}"),

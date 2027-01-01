@@ -15,6 +15,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
+mod aod;
+mod aos;
 mod bloom;
 mod countmin;
 mod cpc;
@@ -24,6 +26,7 @@ mod frequencies;
 mod hash_inputs;
 mod hll;
 mod kll;
+mod quantiles;
 mod req;
 mod tdigest;
 mod theta;
@@ -33,6 +36,8 @@ mod xor;
 
 fn main() {
     let mut runner = benchmarks::Runner::from_args();
+    aod::register(&mut runner);
+    aos::register(&mut runner);
     bloom::register(&mut runner);
     countmin::register(&mut runner);
     cpc::register(&mut runner);
@@ -41,6 +46,7 @@ fn main() {
     frequencies::register(&mut runner);
     hll::register(&mut runner);
     kll::register(&mut runner);
+    quantiles::register(&mut runner);
     req::register(&mut runner);
     tdigest::register(&mut runner);
     theta::register(&mut runner);

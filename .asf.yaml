@@ -17,6 +17,93 @@
 
 # All configurations could be found here: https://github.com/apache/infrastructure-asfyaml/
 
+project:
+  metadata:
+    key: datasketches-rust
+    committee: datasketches
+    name: Apache DataSketches Rust
+    homepage: https://datasketches.apache.org
+    download_page: https://datasketches.apache.org/docs/Community/Downloads.html
+    repositories: ["https://github.com/apache/datasketches-rust.git"]
+    programming_languages: [Rust]
+  policy:
+    github_repository_name: datasketches-rust
+    github_compose_workflow_path: [.github/workflows/release-compose.yml]
+    source_artifact_paths: ["apache-datasketches-rust-*-src.zip"]
+    release_checklist: |
+      Verify the SHA-512 checksum and detached signature using the DataSketches KEYS file.
+      Optional for voters (required for the release manager): rebuild the ZIP from the RC commit on trusted hardware and compare it byte for byte with this revision using Step 3 of RELEASE.md.
+      Run the package and workspace checks on the extracted ZIP as described in Step 3 of RELEASE.md.
+      https://github.com/apache/datasketches-rust/blob/main/RELEASE.md#step-3-independently-reproduce-and-verify-the-staged-candidate
+    vote_mode: email
+    min_hours: 72
+    vote_recipients:
+      to: dev@datasketches.apache.org
+    start_vote_subject: "[VOTE] Release Apache DataSketches Rust {{TAG}}"
+    start_vote_template: |
+      Hello everyone,
+
+      Please vote on releasing Apache DataSketches Rust {{VERSION}},
+      staged on ATR as revision {{REVISION}} from commit {{COMMIT}}.
+
+      Source ZIP and ATR checks
+      {{REVIEW_URL}}
+
+      File manifest and checksums
+      {{MANIFEST_URL}}
+
+      Changelog
+      https://github.com/apache/datasketches-rust/blob/{{COMMIT}}/CHANGELOG.md
+
+      The pre-release package is available for testing at
+      https://crates.io/crates/datasketches
+
+      Please verify the source ZIP against the DataSketches KEYS file
+      {{KEYS_FILE}}
+
+      The automated release signing key has fingerprint
+      2F97 2250 FC0A 6118 4188 34C1 E255 DED0 84E7 F910
+      {{FIRST_ROUND_THREAD}}
+      Please reply to this email with your vote. The vote will remain
+      open for at least {{DURATION}} hours.
+
+      [ ] +1 Approve the release
+      [ ] +0 No opinion
+      [ ] -1 Do not approve the release (please explain why)
+
+      Best regards,
+      {{YOUR_FULL_NAME}} ({{YOUR_ASF_ID}})
+    announce_recipients:
+      to: dev@datasketches.apache.org
+      cc: [announce@apache.org]
+    announce_release_subject: "[ANNOUNCE] Apache DataSketches Rust {{VERSION}} released"
+    announce_release_template: |
+      The Apache DataSketches team is pleased to announce the release of
+      Apache DataSketches Rust {{VERSION}}.
+
+      A software library of stochastic streaming algorithms (sketches) in Rust.
+
+      Downloads
+      {{DOWNLOAD_PAGE}}
+
+      Source ZIP, signature and checksum
+      {{DOWNLOAD_URL}}
+
+      Changelog
+      https://github.com/apache/datasketches-rust/blob/{{VERSION}}/CHANGELOG.md
+
+      Rust package
+      https://crates.io/crates/datasketches/{{VERSION}}
+
+      API documentation
+      https://docs.rs/datasketches/{{VERSION}}/datasketches/
+
+      On behalf of the Apache DataSketches team,
+      {{YOUR_FULL_NAME}} ({{YOUR_ASF_ID}})
+    download_path_suffix: "rust/{{VERSION}}"
+  features:
+    atr_sync: true
+
 github:
   description: A software library of stochastic streaming algorithms, a.k.a. sketches.
   homepage: https://datasketches.apache.org
@@ -30,12 +117,46 @@ github:
     discussions: true
   enabled_merge_buttons:
     squash: true
+    squash_commit_message: PR_TITLE
     merge: false
     rebase: false
   pull_requests:
     allow_auto_merge: true
     allow_update_branch: true
     del_branch_on_merge: true
+  environments:
+    release:
+      required_reviewers:
+        - id: notfilippo
+          type: User
+        - id: tisonkun
+          type: User
+        - id: ariesdevil
+          type: User
+      wait_timer: 0
+      prevent_self_review: false
+      deployment_branch_policy:
+        protected_branches: false
+        policies:
+          - name: "*.*.*"
+            type: tag
+  rulesets:
+    - name: release-tags
+      target: tag
+      enforcement: active
+      conditions:
+        ref_name:
+          include: ["refs/tags/*.*.*"]
+          exclude: []
+      bypass_actors:
+        - actor_id: 4
+          actor_type: RepositoryRole
+          bypass_mode: always
+      rules:
+        - type: creation
+        - type: update
+        - type: deletion
+        - type: non_fast_forward
   protected_branches:
     main:
       required_status_checks:

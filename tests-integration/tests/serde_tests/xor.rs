@@ -22,6 +22,8 @@ use datasketches::xor::XorFilter;
 use datasketches::xor::XorFilterBuilder;
 use datasketches::xor::XorFilterType;
 
+use crate::assert_deserialize_frames;
+use crate::decode_hex;
 use crate::serialization_test_data;
 
 // Generated from datasketches-java commit 1ed3eab435a4767d672ce5797eb53f66b14d78bb.
@@ -61,28 +63,6 @@ fn java_images_round_trip_byte_for_byte() {
                 restored.contains(value),
                 "{ty:?} image did not contain {value}"
             );
-        }
-    }
-}
-
-#[test]
-fn serialization_round_trips_standard_fingerprint_types() {
-    for ty in [
-        XorFilterType::Xor8,
-        XorFilterType::Xor16,
-        XorFilterType::Xor32,
-    ] {
-        for count in [0, 1, 10_000_u64] {
-            let hashes: Vec<_> = (0..count).collect();
-            let original = XorFilter::from_hashes(&hashes, ty).unwrap();
-            let bytes = original.serialize();
-
-            let restored = XorFilter::deserialize(&bytes).unwrap();
-            assert_eq!(restored.filter_type(), ty);
-            assert_eq!(restored.serialize(), bytes);
-            for hash in 0..count {
-                assert!(restored.contains_hash(hash));
-            }
         }
     }
 }
@@ -147,7 +127,7 @@ fn unsafe_lengths_are_rejected_before_indexing() {
 }
 
 #[test]
-fn trailing_storage_is_ignored() {
+fn trailing_storage_is_rejected() {
     for kind in [
         XorFilterType::Xor8,
         XorFilterType::Xor16,
@@ -159,22 +139,10 @@ fn trailing_storage_is_ignored() {
         bytes.extend_from_slice(&[0xaa; 16]);
 
         assert_eq!(
-            XorFilter::deserialize(&bytes).unwrap().serialize(),
-            original.serialize()
+            XorFilter::deserialize(&bytes).unwrap_err().kind(),
+            ErrorKind::InvalidData
         );
     }
-}
-
-fn decode_hex(input: &str) -> Vec<u8> {
-    assert_eq!(input.len() % 2, 0);
-    input
-        .as_bytes()
-        .chunks_exact(2)
-        .map(|digits| {
-            let digits = std::str::from_utf8(digits).unwrap();
-            u8::from_str_radix(digits, 16).unwrap()
-        })
-        .collect()
 }
 
 #[test]
@@ -263,7 +231,31 @@ fn rust_snapshots_round_trip() {
                 );
             }
 
-            assert_eq!(filter.serialize(), bytes, "roundtrip: {filename}");
+            assert_eq!(filter.serialize(), bytes, "round trip for {filename}");
         }
     }
+}
+
+#[test]
+fn deserialize_frame_returns_remainder_and_rejects_invalid_data() {
+    let hashes: Vec<_> = (0..100_u64).collect();
+    let first = XorFilter::from_hashes(&hashes, XorFilterType::Xor8)
+        .unwrap()
+        .serialize();
+    let second = XorFilter::from_hashes(&hashes, XorFilterType::Xor32)
+        .unwrap()
+        .serialize();
+    let bytes = [first.as_slice(), second.as_slice()].concat();
+    assert_eq!(
+        XorFilter::deserialize(&bytes).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+    let (decoded_first, decoded_second) = assert_deserialize_frames(
+        &first,
+        &second,
+        XorFilter::deserialize_frame,
+        XorFilter::deserialize_frame,
+    );
+    assert_eq!(decoded_first.filter_type(), XorFilterType::Xor8);
+    assert_eq!(decoded_second.filter_type(), XorFilterType::Xor32);
 }
