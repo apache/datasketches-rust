@@ -19,6 +19,8 @@
 
 pub(super) mod a_not_b;
 pub(super) mod binomial_bounds;
+#[cfg(feature = "theta")]
+pub(super) mod bounds_on_ratios;
 pub(super) mod constants;
 pub(super) mod hash_table;
 pub(super) mod intersection;
