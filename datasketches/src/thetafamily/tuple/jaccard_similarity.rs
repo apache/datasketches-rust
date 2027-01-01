@@ -22,6 +22,8 @@ use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::hash::DEFAULT_UPDATE_SEED;
 use crate::hash::compute_seed_hash;
+#[cfg(feature = "theta")]
+use crate::theta::ThetaSketchView;
 use crate::thetafamily::entry::jaccard_similarity;
 use crate::tuple::TupleSketchView;
 
@@ -115,5 +117,72 @@ impl TupleJaccardSimilarity {
         T: 'b,
     {
         jaccard_similarity::exactly_equal(self.seed, sketch_a.into(), sketch_b.into())
+    }
+
+    /// Computes the Jaccard similarity index for `tuple_sketch` and `theta_sketch`.
+    ///
+    /// Both sketches must use the same key encoding and hash seed. Summary values in `tuple_sketch`
+    /// do not participate in the comparison.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if both sketches are logically non-empty and the seed hash of either does
+    /// not match this operator's configured seed. Empty-input fast paths return an exact result
+    /// without checking seed compatibility.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use datasketches::theta::ThetaSketchBuilder;
+    /// use datasketches::tuple::TupleJaccardSimilarity;
+    /// use datasketches::tuple::TupleSketchBuilder;
+    ///
+    /// let mut visitors = ThetaSketchBuilder::default().build().unwrap();
+    /// visitors.update("alice");
+    /// visitors.update("bob");
+    ///
+    /// let mut purchases = TupleSketchBuilder::default().build::<u64>().unwrap();
+    /// purchases.update("alice", 3);
+    /// purchases.update("carol", 1);
+    ///
+    /// let result = TupleJaccardSimilarity::default()
+    ///     .compute_with_theta(&purchases, &visitors)
+    ///     .unwrap();
+    /// assert_eq!(result.estimate(), 1.0 / 3.0);
+    /// ```
+    #[cfg(feature = "theta")]
+    pub fn compute_with_theta<'a, 'b, S>(
+        &self,
+        tuple_sketch: impl Into<TupleSketchView<'a, S>>,
+        theta_sketch: impl Into<ThetaSketchView<'b>>,
+    ) -> Result<JaccardSimilarity, Error>
+    where
+        S: 'a,
+    {
+        jaccard_similarity::compute(self.seed, tuple_sketch.into(), theta_sketch.into())
+    }
+
+    /// Returns whether `tuple_sketch` and `theta_sketch` are exactly equal.
+    ///
+    /// Two logically empty sketches compare equal, while exactly one logically empty sketch
+    /// compares unequal. Otherwise, the retained hash keys and theta must match. Both sketches must
+    /// use the same key encoding and hash seed. Summary values in `tuple_sketch` do not participate
+    /// in the comparison. This compares sketch state, not the original input populations.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if both sketches are logically non-empty and the seed hash of either does
+    /// not match this operator's configured seed. Empty-input fast paths return an exact result
+    /// without checking seed compatibility.
+    #[cfg(feature = "theta")]
+    pub fn exactly_equal_with_theta<'a, 'b, S>(
+        &self,
+        tuple_sketch: impl Into<TupleSketchView<'a, S>>,
+        theta_sketch: impl Into<ThetaSketchView<'b>>,
+    ) -> Result<bool, Error>
+    where
+        S: 'a,
+    {
+        jaccard_similarity::exactly_equal(self.seed, tuple_sketch.into(), theta_sketch.into())
     }
 }
