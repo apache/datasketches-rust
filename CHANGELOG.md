@@ -4,6 +4,11 @@ All significant changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Bug fixes
+
+* `HllSketch::deserialize` now reads HLL8 images of DataSketches Java unions that live in a `MemorySegment`. These images are marked as having out-of-date header fields, which were used as stored and gave estimates that could be several times too low.
+* `HllSketch::deserialize` now rejects images whose stored register count does not match the registers with `InvalidData`. Such images could panic on a later update or give a wrong estimate.
+
 ## v0.8.0 (2026-12-30)
 
 ### Breaking changes

@@ -46,6 +46,7 @@ use crate::hll::serialization::HASH_SET_PREINTS;
 use crate::hll::serialization::HLL_PREINTS;
 use crate::hll::serialization::LIST_PREINTS;
 use crate::hll::serialization::OUT_OF_ORDER_FLAG_MASK;
+use crate::hll::serialization::REBUILD_FLAG_MASK;
 use crate::hll::serialization::SERIAL_VERSION;
 use crate::hll::serialization::TGT_HLL4;
 use crate::hll::serialization::TGT_HLL6;
@@ -428,6 +429,7 @@ impl HllSketch {
         let empty = (flags & EMPTY_FLAG_MASK) != 0;
         let compact = (flags & COMPACT_FLAG_MASK) != 0;
         let ooo = (flags & OUT_OF_ORDER_FLAG_MASK) != 0;
+        let rebuild = (flags & REBUILD_FLAG_MASK) != 0;
 
         // Each mode reader starts after the shared eight-byte header.
         let mode = match extract_cur_mode(mode_byte) {
@@ -476,11 +478,17 @@ impl HllSketch {
                         Mode::Array4(array)
                     }
                     HllType::Hll6 => {
-                        let array = Array6::deserialize_registers(cursor, lg_config_k, ooo)?;
+                        let array = Array6::deserialize_registers(cursor, state, lg_config_k, ooo)?;
                         Mode::Array6(array)
                     }
                     HllType::Hll8 => {
-                        let array = Array8::deserialize_registers(cursor, state, lg_config_k, ooo)?;
+                        let array = Array8::deserialize_registers(
+                            cursor,
+                            state,
+                            lg_config_k,
+                            ooo,
+                            rebuild,
+                        )?;
                         Mode::Array8(array)
                     }
                 }

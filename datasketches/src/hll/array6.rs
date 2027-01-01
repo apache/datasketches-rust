@@ -26,6 +26,7 @@ use crate::hll::array8::Array8;
 use crate::hll::estimator::EstimateState;
 use crate::hll::estimator::Estimator;
 use crate::hll::serialization::HLL_PREAMBLE_SIZE;
+use crate::hll::serialization::ensure_zero_count;
 use crate::hll::serialization::write_hll_preamble;
 
 const VAL_MASK_6: u16 = 0x3F;
@@ -160,6 +161,7 @@ impl Array6 {
 
     pub fn deserialize_registers(
         cursor: &mut BytesReader<'_>,
+        cur_min: u8,
         lg_config_k: u8,
         ooo: bool,
     ) -> Result<Self, Error> {
@@ -172,14 +174,13 @@ impl Array6 {
         let kxq0 = cursor.read_f64_le().map_err(insufficient_data("kxq0"))?;
         let kxq1 = cursor.read_f64_le().map_err(insufficient_data("kxq1"))?;
 
-        // Read num_at_cur_min (for Array6, this is num_zeros since cur_min=0)
-        let num_zeros = cursor
+        let num_at_cur_min = cursor
             .read_u32_le()
-            .map_err(insufficient_data("num_zeros"))?;
+            .map_err(insufficient_data("num_at_cur_min"))?;
         let aux_count = cursor
             .read_u32_le()
             .map_err(insufficient_data("aux_count"))?;
-        if num_zeros > k || aux_count != 0 {
+        if num_at_cur_min > k || aux_count != 0 {
             return Err(Error::deserial(
                 "HLL6 zero count must not exceed k and auxiliary count must be zero",
             ));
@@ -191,12 +192,15 @@ impl Array6 {
 
         let estimator = Estimator::from_serialized(hip_accum, kxq0, kxq1, ooo);
 
-        Ok(Self {
+        let mut array = Self {
             lg_config_k,
             bytes,
-            num_zeros,
+            num_zeros: 0,
             estimator,
-        })
+        };
+        array.num_zeros = (0..k).map(|slot| u32::from(array.get(slot) == 0)).sum();
+        ensure_zero_count(cur_min, num_at_cur_min, array.num_zeros)?;
+        Ok(array)
     }
 
     pub fn serialize(&self) -> Vec<u8> {

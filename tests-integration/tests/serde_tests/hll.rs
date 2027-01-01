@@ -401,6 +401,121 @@ fn hll8_restores_legacy_union_with_a_positive_minimum() {
 }
 
 #[test]
+fn hll8_rebuilds_stale_union_header_from_registers() {
+    // Java main at 21c257b: a `HllUnion` with lg_k = 5 in a writable `MemorySegment`, updated with
+    // four HLL_8 sketches of the long values 0..16, 16..32, 32..48, and 48..64 (exclusive). These
+    // are the bytes of the segment. Flag 32 says that the header is out of date: it counts 21 zero
+    // registers instead of 3, and its KxQ is stale too.
+    let image = [
+        10, 1, 7, 5, 0, 48, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 96, 56, 64, 0, 0, 0, 0,
+        0, 0, 0, 0, 21, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 7, 1, 2, 3, 5, 1, 0, 5, 1, 1, 2, 7, 4, 4, 1,
+        1, 1, 3, 2, 1, 6, 3, 3, 1, 2, 2, 0, 6, 1,
+    ];
+    let sketch = HllSketch::deserialize(&image).unwrap();
+
+    // Expected values are from `HllSketch.heapify` of the same bytes in Java.
+    assert_that!(sketch.estimate(), near(63.552940904428965, 1e-9));
+    assert_that!(
+        sketch.lower_bound(NumStdDev::One),
+        near(53.77560309391477, 1e-9)
+    );
+    assert_that!(
+        sketch.upper_bound(NumStdDev::One),
+        near(77.72463808833722, 1e-9)
+    );
+
+    let bytes = sketch.serialize();
+    assert_eq!(bytes[5] & 32, 0);
+    assert_eq!(bytes[32..36], 3_u32.to_le_bytes());
+    assert_eq!(bytes[40..], image[40..]);
+}
+
+#[test]
+fn rebuild_flag_only_applies_to_hll8() {
+    for hll_type in HLL_TYPES {
+        let mut sketch = HllSketch::new(8, hll_type).unwrap();
+        for value in 0..100 {
+            sketch.update(value);
+        }
+        let valid = sketch.serialize();
+
+        let mut flagged = valid.clone();
+        flagged[5] |= 32;
+        assert_eq!(
+            HllSketch::deserialize(&flagged).unwrap().serialize(),
+            valid,
+            "{hll_type:?}"
+        );
+
+        // KxQ0 and the count as in an empty sketch.
+        flagged[16..24].copy_from_slice(&256_f64.to_le_bytes());
+        flagged[32..36].copy_from_slice(&256_u32.to_le_bytes());
+        let decoded = HllSketch::deserialize(&flagged);
+        if hll_type == HllType::Hll8 {
+            assert_eq!(decoded.unwrap().serialize(), valid);
+        } else {
+            assert_eq!(
+                decoded.unwrap_err().kind(),
+                ErrorKind::InvalidData,
+                "{hll_type:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn hll_header_count_must_match_registers() {
+    for hll_type in HLL_TYPES {
+        for count in [100, 10_000] {
+            let mut sketch = HllSketch::new(8, hll_type).unwrap();
+            for value in 0..count {
+                sketch.update(value);
+            }
+            let valid = sketch.serialize();
+            let stored = u32::from_le_bytes(valid[32..36].try_into().unwrap());
+            for bad in [0, stored.wrapping_sub(1), stored + 1, 256] {
+                if bad == stored {
+                    continue;
+                }
+                let mut image = valid.clone();
+                image[32..36].copy_from_slice(&bad.to_le_bytes());
+                let error = HllSketch::deserialize(&image).unwrap_err();
+                assert_eq!(
+                    error.kind(),
+                    ErrorKind::InvalidData,
+                    "{hll_type:?}, count={count}, bad={bad}"
+                );
+            }
+
+            // Older HLL6 and HLL8 union results can have a positive minimum with a stale count.
+            // That is only possible if no register is zero.
+            if hll_type != HllType::Hll4 {
+                let mut legacy = valid.clone();
+                legacy[6] = 1;
+                legacy[32..36].copy_from_slice(&7_u32.to_le_bytes());
+                let decoded = HllSketch::deserialize(&legacy);
+                if stored == 0 {
+                    assert_eq!(decoded.unwrap().serialize(), valid, "{hll_type:?}");
+                } else {
+                    assert_eq!(decoded.unwrap_err().kind(), ErrorKind::InvalidData);
+                }
+            }
+        }
+    }
+
+    // The minimum of an HLL4 image is its smallest register, so its count cannot be zero.
+    let mut no_minimum = HllSketch::new(4, HllType::Hll4).unwrap();
+    for value in 0..100 {
+        no_minimum.update(value);
+    }
+    let mut image = no_minimum.serialize();
+    image[32..36].copy_from_slice(&0_u32.to_le_bytes());
+    image[40..48].fill(0x11);
+    let error = HllSketch::deserialize(&image).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
+}
+
+#[test]
 fn hll8_rejects_register_values_above_63() {
     let mut sketch = HllSketch::new(9, HllType::Hll8).unwrap();
     for value in 0..100 {

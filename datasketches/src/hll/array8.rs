@@ -32,6 +32,7 @@ use crate::hll::estimator::EstimateState;
 use crate::hll::estimator::Estimator;
 use crate::hll::serialization::COUPON_SIZE_BYTES;
 use crate::hll::serialization::HLL_PREAMBLE_SIZE;
+use crate::hll::serialization::ensure_zero_count;
 use crate::hll::serialization::write_hll_preamble;
 
 /// Registers stored one per byte.
@@ -283,6 +284,7 @@ impl Array8 {
         cur_min: u8,
         lg_config_k: u8,
         ooo: bool,
+        rebuild: bool,
     ) -> Result<Self, Error> {
         let k = 1usize << lg_config_k;
 
@@ -311,9 +313,20 @@ impl Array8 {
             return Err(Error::deserial("HLL8 register value exceeds 63"));
         }
 
-        // Older Java and C++ unions stored the actual minimum. Registers only increase,
-        // so a positive minimum rules out zeros even if its count is stale.
-        let num_zeros = if cur_min == 0 { num_at_cur_min } else { 0 };
+        if rebuild {
+            let mut array = Self {
+                lg_config_k,
+                bytes: registers.into(),
+                estimation: OnceLock::new(),
+            };
+            if !ooo {
+                array.restore_estimate_state(EstimateState::Hip(hip_accum));
+            }
+            return Ok(array);
+        }
+
+        let num_zeros = registers.iter().map(|&value| u32::from(value == 0)).sum();
+        ensure_zero_count(cur_min, num_at_cur_min, num_zeros)?;
         let estimator = Estimator::from_serialized(hip_accum, kxq0, kxq1, ooo);
         Ok(Self::from_parts(
             lg_config_k,
