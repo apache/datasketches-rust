@@ -68,3 +68,5 @@ pub use self::sketch::ThetaSketchBuilder;
 pub use self::sketch::ThetaSketchView;
 pub use self::union::ThetaUnion;
 pub use self::union::ThetaUnionBuilder;
+pub use super::common::bounds_on_ratios::ThetaRatioBounds;
+pub use super::common::bounds_on_ratios::bounds_on_ratio;

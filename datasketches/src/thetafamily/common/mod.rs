@@ -19,6 +19,8 @@
 
 #[allow(dead_code)] // proportion bounds are only used by Theta and Tuple Jaccard similarity
 pub mod binomial_bounds;
+#[cfg(feature = "theta")]
+pub mod bounds_on_ratios;
 #[allow(dead_code)] // compact and read-only flags are only used by Theta and Tuple codecs
 pub mod constants;
 pub mod fold_hash;
