@@ -123,28 +123,43 @@ fn count_b_equals_count_a_when_b_equals_a() {
 }
 
 #[test]
-fn theta_b_greater_than_theta_a_errors_even_when_a_empty() {
-    // Build A with a small population (high theta) and B with a large population (lower theta),
-    // then call with A and B swapped so thetaB > thetaA.
-    let small = sketch_with_range(0, 10);
-    let large = sketch_with_range(0, 10_000);
-
-    // Swap: pass the small sketch as A and large as B -> thetaB > thetaA.
-    let err = bounds_on_ratio(&small.compact(true), &large.compact(true)).unwrap_err();
-    assert_eq!(err.kind(), ErrorKind::InvalidArgument);
-
-    // Also when A is empty (degenerate theta_a == MAX_THETA, but B has lower theta so still >? no:
-    // MAX_THETA >= any theta, so empty A never triggers this). Construct a real thetaB > thetaA
-    // with empty A by giving A a sampling_probability that lowers its theta below B's.
+fn theta_b_greater_than_theta_a_errors() {
+    // A genuinely empty sketch always has theta_a == MAX_THETA, so theta_b can never exceed it;
+    // the only way to reach theta_b > theta_a is for A to be in estimation mode with a theta
+    // below B's. Build such an A by giving it a very small sampling probability.
     let mut a = ThetaSketchBuilder::default()
         .sampling_probability(1e-6)
         .build()
         .unwrap();
     a.update(1u64);
-    // a is non-empty in estimation mode with a very low theta.
-    let b = sketch_with_range(0, 100); // thetaB much higher than a's theta
+    // a is in estimation mode with a very low theta; b stays exact (theta_b == MAX_THETA).
+    let b = sketch_with_range(0, 100);
+    assert!(b.theta64() > a.theta64());
+
     let err = bounds_on_ratio(&a.compact(true), &b.compact(true)).unwrap_err();
     assert_eq!(err.kind(), ErrorKind::InvalidArgument);
+    // The error must come from the theta-ordering check, not a coincidental later failure.
+    assert!(
+        format!("{err}").contains("theta of B"),
+        "expected theta-ordering error, got: {err}"
+    );
+
+    // Swapping a non-empty high-theta A with a low-theta B does NOT satisfy theta_b > theta_a,
+    // so it must not report a theta-ordering error; it computes (or hits the binomial k > n
+    // guard) instead. This guards against the ordering check firing on valid orderings.
+    let small = sketch_with_range(0, 10); // exact: theta_a == MAX_THETA
+    let large = sketch_with_range(0, 10_000); // estimation: theta_b < MAX_THETA
+    assert!(large.theta64() < small.theta64());
+    let res = bounds_on_ratio(&small.compact(true), &large.compact(true));
+    // Either it computes degenerate/normal bounds or it fails on k > n, but never on the
+    // theta-ordering message.
+    if let Err(e) = res {
+        assert_eq!(e.kind(), ErrorKind::InvalidArgument);
+        assert!(
+            !format!("{e}").contains("theta of B"),
+            "theta-ordering check fired on a valid ordering: {e}"
+        );
+    }
 }
 
 #[test]
