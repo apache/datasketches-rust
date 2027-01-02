@@ -49,6 +49,45 @@ impl AuxFormat {
     }
 }
 
+#[inline]
+fn raw_register(registers: &[u8], slot: u32) -> u8 {
+    let byte = registers[(slot >> 1) as usize];
+    if slot & 1 == 0 { byte & 15 } else { byte >> 4 }
+}
+
+fn count_exceptions(registers: &[u8]) -> u32 {
+    let count = |byte: u8| u8::from(byte & 15 == AUX_TOKEN) + u8::from(byte >> 4 == AUX_TOKEN);
+    registers
+        // Two registers per byte keep the sum of a chunk within `u8`, which vectorizes well.
+        .chunks(64)
+        .map(|chunk| u32::from(chunk.iter().map(|&byte| count(byte)).sum::<u8>()))
+        .sum()
+}
+
+fn decode_coupons(bytes: &[u8]) -> impl Iterator<Item = Coupon> + '_ {
+    bytes
+        .chunks_exact(COUPON_SIZE_BYTES)
+        .map(|chunk| Coupon(u32::from_le_bytes(chunk.try_into().unwrap())))
+}
+
+/// Returns whether `bytes` starts with `count` auxiliary entries that no register needs.
+///
+/// If no register is an exception, Java writes a compact image with a too high auxiliary count
+/// either without entries or with all of them. An outdated entry was once an exception, so its
+/// value is at least `AUX_TOKEN` but no longer exceeds its register. The header of a following
+/// sketch decodes to a smaller value.
+fn starts_with_outdated_entries(bytes: &[u8], count: usize, registers: &[u8], cur_min: u8) -> bool {
+    let Some(bytes) = bytes.get(..count * COUPON_SIZE_BYTES) else {
+        return false;
+    };
+    decode_coupons(bytes).all(|coupon| {
+        let (slot, value) = (coupon.slot(), coupon.value());
+        value >= AUX_TOKEN
+            && slot < 2 * registers.len() as u32
+            && value.saturating_sub(cur_min) <= raw_register(registers, slot)
+    })
+}
+
 /// Registers stored as four-bit offsets from their current minimum.
 #[derive(Debug, Clone)]
 pub struct Array4 {
@@ -139,8 +178,7 @@ impl Array4 {
     fn get_raw(&self, slot: u32) -> u8 {
         debug_assert!(slot >> 1 < self.bytes.len() as u32);
 
-        let byte = self.bytes[(slot >> 1) as usize];
-        if slot & 1 == 0 { byte & 15 } else { byte >> 4 }
+        raw_register(&self.bytes, slot)
     }
 
     pub fn get(&self, slot: u32) -> u8 {
@@ -368,8 +406,11 @@ impl Array4 {
                 "HLL4 register or auxiliary count exceeds k",
             ));
         }
-        let (aux_slots, compact) = match aux_format {
-            AuxFormat::Compact => (aux_count as usize, true),
+        let registers = cursor
+            .read_slice(num_bytes)
+            .map_err(insufficient_data("HLL4 registers"))?;
+        let aux_slots = match aux_format {
+            AuxFormat::Compact => aux_count as usize,
             AuxFormat::Updatable { lg_arr } => {
                 let min_lg_arr = lg_aux_arr_ints(lg_config_k);
                 let lg_arr = if lg_arr == 0 && aux_count == 0 {
@@ -379,45 +420,61 @@ impl Array4 {
                 } else {
                     return Err(Error::deserial(format!("invalid HLL4 lg_arr: {lg_arr}")));
                 };
-                (1usize << lg_arr, false)
+                1usize << lg_arr
             }
         };
-        let required_bytes = aux_slots
+        let mut aux_len = aux_slots
             .checked_mul(COUPON_SIZE_BYTES)
-            .and_then(|aux_bytes| num_bytes.checked_add(aux_bytes))
-            .ok_or_else(|| Error::deserial("HLL4 payload length overflows"))?;
-        let payload = cursor
-            .read_slice(required_bytes)
-            .map_err(insufficient_data("HLL4 payload"))?;
-        let (register_bytes, aux_bytes) = payload.split_at(num_bytes);
-        let bytes = register_bytes.into();
+            .ok_or_else(|| Error::deserial("HLL4 auxiliary length overflows"))?;
 
+        // Keep only the entries that a register needs. Java can leave `aux_count` too high after
+        // raising `cur_min`.
+        let following = cursor.remaining();
         let mut aux_map = None;
         if aux_count > 0 {
             let mut aux = AuxMap::new(lg_config_k);
-            let mut decoded_count = 0;
-            for chunk in aux_bytes.chunks_exact(COUPON_SIZE_BYTES) {
-                let coupon = Coupon(u32::from_le_bytes(chunk.try_into().unwrap()));
-                if coupon.is_empty() && !compact {
+            for coupon in decode_coupons(&following[..aux_len.min(following.len())]) {
+                let slot = coupon.slot() & (k as u32 - 1);
+                let value = coupon.value();
+                if coupon.is_empty() || raw_register(registers, slot) != AUX_TOKEN {
                     continue;
                 }
-                let slot = coupon.slot() & ((1 << lg_config_k) - 1);
-                let value = coupon.value();
-                if value == 0 || aux.get(slot).is_some() {
+                if value.saturating_sub(cur_min) < AUX_TOKEN || aux.get(slot).is_some() {
                     return Err(Error::deserial(
-                        "HLL4 auxiliary entries must be non-empty and unique",
+                        "HLL4 auxiliary entries must be unique and exceed the register range",
                     ));
                 }
                 aux.insert(slot, value);
-                decoded_count += 1;
             }
-            if decoded_count != aux_count as usize {
-                return Err(Error::deserial(format!(
-                    "HLL4 auxiliary count is {aux_count}, decoded {decoded_count}"
-                )));
+
+            // Scan the registers only if the entries do not confirm the count.
+            if aux.len() != aux_count as usize {
+                let num_exceptions = count_exceptions(registers);
+                if aux.len() != num_exceptions as usize {
+                    return Err(Error::deserial(format!(
+                        "HLL4 registers need {num_exceptions} auxiliary entries, decoded {}",
+                        aux.len()
+                    )));
+                }
+                if num_exceptions == 0
+                    && matches!(aux_format, AuxFormat::Compact)
+                    && !starts_with_outdated_entries(
+                        following,
+                        aux_count as usize,
+                        registers,
+                        cur_min,
+                    )
+                {
+                    aux_len = 0;
+                }
             }
-            aux_map = Some(aux);
-        } else if aux_bytes.iter().any(|&b| b != 0) {
+            aux_map = (aux.len() > 0).then_some(aux);
+        }
+
+        let aux_bytes = cursor
+            .read_slice(aux_len)
+            .map_err(insufficient_data("HLL4 auxiliary entries"))?;
+        if aux_count == 0 && aux_bytes.iter().any(|&b| b != 0) {
             return Err(Error::deserial(
                 "HLL4 empty auxiliary table contains a nonzero slot",
             ));
@@ -427,7 +484,7 @@ impl Array4 {
 
         Ok(Self {
             lg_config_k,
-            bytes,
+            bytes: registers.into(),
             cur_min,
             num_at_cur_min,
             aux_map,

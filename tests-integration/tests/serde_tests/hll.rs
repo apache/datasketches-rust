@@ -401,6 +401,73 @@ fn hll8_restores_legacy_union_with_a_positive_minimum() {
 }
 
 #[test]
+fn hll4_reads_java_images_with_unneeded_aux_entries() {
+    // Java 9.1.0, lg_k = 4, updated in a MemorySegment with the long values 156000..=156240.
+    // The last rise of the minimum left no register that needs an auxiliary entry, but the header
+    // still counts one.
+    let image = [
+        10, 1, 7, 4, 2, 8, 4, 2, 5, 68, 179, 170, 71, 119, 115, 64, 0, 0, 0, 0, 16, 160, 223, 63,
+        0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 1, 0, 0, 0, 16, 33, 34, 5, 2, 3, 30, 2,
+    ];
+    let entry = [12, 0, 0, 72];
+    // Java writes the outdated entry after reading the updatable image back.
+    let with_entry = [&image[..], &entry].concat();
+    let mut updatable = [&with_entry[..], &[0; 12]].concat();
+    updatable[5] = 0;
+
+    let mut expected = HllSketch::new(4, HllType::Hll4).unwrap();
+    for value in 156_000..=156_240_i64 {
+        expected.update(value);
+    }
+    let next = expected.serialize();
+    for image in [&image[..], &with_entry, &updatable] {
+        let mut sketch = HllSketch::deserialize(image).unwrap();
+        assert_hll_sketches_eq(&sketch, &expected, "unneeded auxiliary entry");
+        assert_deserialize_frames(
+            image,
+            &next,
+            HllSketch::deserialize_frame,
+            HllSketch::deserialize_frame,
+        );
+
+        let mut expected = expected.clone();
+        for value in 0..10_000 {
+            sketch.update(value);
+            expected.update(value);
+        }
+        assert_hll_sketches_eq(&sketch, &expected, "updates after an outdated entry");
+    }
+}
+
+#[test]
+fn hll4_ignores_aux_padding_and_rejects_invalid_entries() {
+    let path = serialization_test_data("java_generated_files", "hll4_n100000_java.sk");
+    let image = fs::read(path).unwrap();
+    let aux_count = u32::from_le_bytes(image[36..40].try_into().unwrap());
+    assert!(aux_count > 0);
+
+    // Java fills the places of outdated entries with zeros.
+    let mut padded = image.clone();
+    padded[36..40].copy_from_slice(&(aux_count + 1).to_le_bytes());
+    padded.extend_from_slice(&[0; 4]);
+    assert_hll_sketches_eq(
+        &HllSketch::deserialize(&padded).unwrap(),
+        &HllSketch::deserialize(&image).unwrap(),
+        "auxiliary count too high",
+    );
+
+    let last_entry = image.len() - 4;
+    let mut empty = image.clone();
+    empty[last_entry..].fill(0);
+    let mut too_small = image.clone();
+    too_small[last_entry + 3] = 1 << 2; // register value 1
+    for invalid in [empty, too_small] {
+        let error = HllSketch::deserialize(&invalid).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidData);
+    }
+}
+
+#[test]
 fn hll8_rejects_register_values_above_63() {
     let mut sketch = HllSketch::new(9, HllType::Hll8).unwrap();
     for value in 0..100 {
