@@ -4,6 +4,10 @@ All significant changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Bug fixes
+
+* `HllSketch` now reads `Hll4` images from DataSketches Java whose auxiliary count is too high, which Java writes for sketches updated in off-heap memory. Previously such images were rejected, or a later update could panic in builds with debug assertions.
+
 ## v0.8.0 (2026-12-30)
 
 ### Breaking changes
